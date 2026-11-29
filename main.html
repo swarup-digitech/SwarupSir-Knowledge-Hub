@@ -318,7 +318,7 @@ function loadTeacherApp(){
   if(!__teacherAppPromise){
     __teacherAppPromise=new Promise((resolve,reject)=>{
       const s=document.createElement("script");
-      s.src="teacher-app.js?v=81";
+      s.src="teacher-app.js?v=82";
       s.onload=()=>{
         // V15: Custom Adaptive Assignment module (optional — teacher tools still work without it)
         const c=document.createElement("script");
@@ -1013,7 +1013,6 @@ async function init(){
       if(portal==="SUBSCRIPTION") return studentSubscription();
       if(String(profile.course||"").toUpperCase()==="SCHOOL"){
         if(portal==="SCHOOL_ASSIGNMENTS") return studentHome();
-        if(portal==="SCHOOL_MOCK") return studentMockTests();
         if(portal==="SCHOOL_ASSESSMENTS") return schoolStudentAssessments();
         return schoolStudentHome();
       }
@@ -1034,7 +1033,6 @@ async function init(){
     const course=String(p.course||"").trim().toUpperCase();
     if(course==="SCHOOL"){
       if(portal==="SCHOOL_ASSIGNMENTS") return studentHome();
-      if(portal==="SCHOOL_MOCK") return studentMockTests();
       if(portal==="SCHOOL_ASSESSMENTS") return schoolStudentAssessments();
       return schoolStudentHome();
     }
@@ -1068,7 +1066,6 @@ async function init(){
     if(schoolTeacherMode){
       if(action==="newAssignment") return newAssignment();
       if(action==="manageAssignments") return schoolAssignmentManagement();
-      if(action==="mockTestManagement") return mockTestManagement();
       if(action==="teacherResultsDashboard") return teacherResultsDashboard();
       if(action==="manageStudentAccounts") return manageStudentAccounts();
       if(action==="manageFees") return manageStudentFees();
@@ -2274,26 +2271,10 @@ async function schoolStudentHome(){
       }).length;
     }
 
-    // Mock-test assigned count. Keep this lightweight and independent.
-    let pendingMocks=0;
-    try{
-      const {data:mockStudents,error:me2}=await sb.from("mock_test_students")
-        .select("mock_test_id").eq("student_id",current.id);
-      if(!me2 && (mockStudents||[]).length){
-        const mockIds=[...new Set(mockStudents.map(x=>x.mock_test_id).filter(Boolean))];
-        const {data:mockTests}=await sb.from("mock_tests")
-          .select("id,deadline").in("id",mockIds);
-        const {data:mockAttempts}=await sb.from("mock_test_attempts")
-          .select("mock_test_id,submitted_at").eq("student_id",current.id).in("mock_test_id",mockIds);
-        const done=new Set((mockAttempts||[]).map(x=>x.mock_test_id));
-        pendingMocks=(mockTests||[]).filter(x=>!done.has(x.id)).length;
-      }
-    }catch(_){}
-
-    const totalPending=pendingAssignments.length+pendingAssessments+pendingMocks;
+    const totalPending=pendingAssignments.length+pendingAssessments;
     const summary=totalPending
-      ? `📌 You have <b>${pendingAssignments.length}</b> pending assignment${pendingAssignments.length===1?"":"s"}, <b>${pendingMocks}</b> pending Mock Test${pendingMocks===1?"":"s"} and <b>${pendingAssessments}</b> pending assessment${pendingAssessments===1?"":"s"}.`
-      : `📌 You have no pending assignments, Mock Tests or assessments.`;
+      ? `📌 You have <b>${pendingAssignments.length}</b> pending assignment${pendingAssignments.length===1?"":"s"} and <b>${pendingAssessments}</b> pending assessment${pendingAssessments===1?"":"s"}.`
+      : `📌 You have no pending assignments or assessments.`;
 
     const content=document.getElementById("school-dashboard-content");
     if(!content)return;
@@ -2324,17 +2305,6 @@ async function schoolStudentHome(){
     }else{
       content.innerHTML=`
         <div class="notice" style="font-size:16px">${summary}</div>
-
-        <section class="card" style="border:2px solid #7c3aed;background:#faf5ff">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-            <div>
-              <h2 style="margin:0;color:#6d28d9">🎯 Mock Tests</h2>
-              <p class="muted" style="margin:6px 0 0">Separate from assignments • 80 Questions • 100 Marks • 2 Hours</p>
-              <p style="margin:10px 0 0"><b>${pendingMocks}</b> pending Mock Test${pendingMocks===1?"":"s"}</p>
-            </div>
-            <button onclick="location.href='/main.html?mode=student&portal=SCHOOL_MOCK'">View Mock Tests</button>
-          </div>
-        </section>
 
         <section class="card" style="border:2px solid #0f766e;background:#f0fdfa">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
@@ -2671,13 +2641,14 @@ async function studentHome(){
 
   render(`<div class="wrap">${header("My Assignments")}
     
+    ${String(profile?.course||"").trim().toUpperCase()==="SCHOOL"?"":`
     <div class="card" style="border:2px solid #7c3aed;background:#faf5ff">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <div><h2 style="margin:0;color:#6d28d9">🎯 Mock Tests</h2>
         <p class="muted" style="margin:6px 0 0">Separate from assignments • 80 Questions • 100 Marks • 2 Hours</p></div>
         <button onclick="studentMockTests()">View Mock Tests</button>
       </div>
-    </div>
+    </div>`}
     <div class="card omr-result-card">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <div>

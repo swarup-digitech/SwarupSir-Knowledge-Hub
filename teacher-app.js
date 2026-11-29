@@ -1243,12 +1243,15 @@ function mockPassageThumb(set){
  const q=(set.questions||[])[0]||{};const t=String(q.passage_text||'').replace(/\s+/g,' ').trim();
  return `<b>${esc(q.passage_title||set.label)}</b><div class="small muted">${esc(t.length>130?t.slice(0,130)+'…':t)}</div><div class="small">${(set.questions||[]).length} questions</div>`;
 }
+/* Mock Tests belong to the JNVST course: School classes are never offered. */
+function mockJnvstClasses(list){return (list||[]).filter(c=>String(c.course||'').trim().toUpperCase()!=='SCHOOL')}
 async function generateMockTestPage(language){
  if(language) window.mockGeneratorLanguage=language;
  const generatorLanguage=window.mockGeneratorLanguage||'ASSAMESE';
- const {data:classes,error}=await sb.from('classes').select('id,name').eq('teacher_id',current.id).order('name');
+ const {data:allClasses,error}=await sb.from('classes').select('id,name,course').eq('teacher_id',current.id).order('name');
  if(error)return notify(error.message);
- if(!classes?.length)return notify('Create a class first.');
+ const classes=mockJnvstClasses(allClasses);
+ if(!classes.length)return notify('Create a JNVST class first.');
  const {data:bank,error:be}=await sbFetchAll(()=>sb.from('mock_question_bank').select('*').eq('teacher_id',current.id).eq('active',true).order('created_at',{ascending:true}));
  if(be)return notify(be.message);
  let lessonRows=[];try{const {data:ls}=await sb.from('jnvst_subject_lessons').select('id,lesson_code,lesson_name,parent_lesson_id,subject_id').eq('teacher_id',current.id);lessonRows=ls||[]}catch(_){}
@@ -7407,8 +7410,10 @@ async function mockPreviewSave(){
   mockPreviewPage(P.test.id);
 }
 async function mockAssignDialog(testId){
-  const {data:classes}=await sb.from('classes').select('id,name').eq('teacher_id',current.id).order('name');
-  if(!classes?.length)return notify('Create a class first.');
+  const {data:allClasses,error}=await sb.from('classes').select('id,name,course').eq('teacher_id',current.id).order('name');
+  if(error)return notify(error.message);
+  const classes=mockJnvstClasses(allClasses);
+  if(!classes.length)return notify('Create a JNVST class first.');
   document.getElementById('mockAssignDlg')?.remove();const m=document.createElement('div');m.id='mockAssignDlg';
   m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
   m.innerHTML=`<div style="background:#fff;border-radius:14px;max-width:460px;width:100%;padding:16px"><h3 style="margin-top:0">👥 Assign this Mock Test</h3><p class="small muted">Every student of the ticked classes gets the test (students already assigned are skipped).</p>
