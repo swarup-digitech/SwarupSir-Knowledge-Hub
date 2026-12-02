@@ -21,10 +21,7 @@ async function loadPreviousMockTests(){
   const box=document.getElementById('previousMockTests');
   if(!box)return;
   box.innerHTML='<p class="muted">Loading previous Mock Tests…</p>';
-  const base='id,title,language,time_limit_seconds,status,results_released,created_at';
-  let {data:tests,error}=await sb.from('mock_tests').select(base+',delivery_mode,series_group_id,series_code,exam_code').eq('teacher_id',current.id).order('created_at',{ascending:false});
-  if(error){({data:tests,error}=await sb.from('mock_tests').select(base+',delivery_mode,series_group_id,series_code').eq('teacher_id',current.id).order('created_at',{ascending:false}));}
-  if(error){({data:tests,error}=await sb.from('mock_tests').select(base).eq('teacher_id',current.id).order('created_at',{ascending:false}));}   // V37 columns not installed yet
+  const {data:tests,error}=await sb.from('mock_tests').select('id,title,language,time_limit_seconds,status,results_released,created_at').eq('teacher_id',current.id).order('created_at',{ascending:false});
   if(error){box.innerHTML=message(error.message);return;}
   if(!tests?.length){box.innerHTML='<p class="muted">No Mock Tests have been created yet.</p>';return;}
   const ids=tests.map(t=>t.id);
@@ -33,90 +30,28 @@ async function loadPreviousMockTests(){
   const rc=new Map(),ac=new Map();
   (recipients||[]).forEach(r=>rc.set(r.mock_test_id,(rc.get(r.mock_test_id)||0)+1));
   (attempts||[]).forEach(a=>ac.set(a.mock_test_id,(ac.get(a.mock_test_id)||0)+1));
-  const seen=new Set(),html=[];
-  tests.forEach(t=>{
+  box.innerHTML=tests.map(t=>{
     const lang=t.language==='ENGLISH'?'English':t.language==='ASSAMESE'?'Assamese':'Common';
-    const created=t.created_at?new Date(t.created_at).toLocaleString():'—';
-    if(t.delivery_mode==='OFFLINE'){
-      // V37.2: all sets (A–D) of one pen-paper test are shown as ONE group
-      const gid=t.series_group_id||t.id;if(seen.has(gid))return;seen.add(gid);
-      const sets=tests.filter(x=>x.delivery_mode==='OFFLINE'&&(x.series_group_id||x.id)===gid).sort((a,b)=>String(a.series_code||'A').localeCompare(String(b.series_code||'A')));
-      const name=String(sets[0].title||'Mock Test').replace(/\s+—\s+Series\s+[A-D]\s*$/,'');
-      const code=sets.find(x=>x.exam_code)?.exam_code||'';
-      html.push(`<div class="assignment" style="margin:8px 0">
-        <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
-          <div><h3 style="margin:0 0 5px">${esc(name)} <span class="tag" style="background:#ccfbf1;color:#0f766e">✍️ PEN-PAPER · OMR</span></h3>
-            <div class="small muted">${[...new Set(sets.map(s=>s.language==='ASSAMESE'?'Assamese':s.language==='ENGLISH'?'English':'Common'))].join(' + ')} · 120 minutes · Sets: <b>${[...new Set(sets.map(s=>String(s.series_code||'A').toUpperCase()))].join(', ')}</b> · not shown to students · Created ${created}</div>
-            ${code?`<div class="small" style="margin-top:3px">Exam code: <code>${esc(code)}</code>. Booklets print <b>${new Set(sets.map(s=>s.language)).size>1?`<code>${esc(code)}-E</code> (English) and <code>${esc(code)}-A</code> (Assamese)`:esc(code)}</b>. Scan English and Assamese sheets as separate batches and type the printed code as the <b>Exam name</b> in the OMR software.</div>`:''}
-          </div>
-          <div class="actions">
-            ${sets.map(s=>`<button onclick="generateMockTestPDF('${s.id}')">🖨 Set ${esc(String(s.series_code||'A').toUpperCase())} ${s.language==='ASSAMESE'?'Assamese':s.language==='ENGLISH'?'English':''} PDF</button>`).join('')}
-            <button style="background:#16a34a" onclick="mockAnswerKeyPDF('${gid}')">🔑 Answer Key (PDF)</button>
-            <button class="secondary" onclick="mockAnswerKeyExcel('${gid}')">⬇ Key (Excel)</button>
-            <button onclick="mockOmrImportPage('${gid}')">📥 Import OMR</button>
-            <button class="secondary" onclick="mockTeacherResults(${esc(JSON.stringify(sets.map(s=>s.id)))})">👁 View Results</button>
-            <button class="secondary" onclick="toggleMockGroupRelease('${gid}',${sets.every(s=>s.results_released)?'false':'true'})">${sets.every(s=>s.results_released)?'🔒 Hide Results':'✓ Approve Results'}</button>
-            <button class="secondary" onclick="mockPreviewPage('${sets[0].id}')">🔍 Preview / Edit</button>
-            <button class="secondary" onclick="mockKeyEditPage('${gid}')">✎ Edit Key</button>
-            <button style="background:#0f766e" onclick="mockDiscussionPdf('${gid}')">📽 Discussion PDF</button>
-            <button class="danger" onclick="deleteMockOmrImport('${gid}')">🗑 Delete OMR import</button>
-            <button class="secondary" onclick="editMockGroup('${gid}')">✎ Edit name</button>
-            <button class="danger" onclick="deleteMockGroup('${gid}')">🗑 Delete all sets</button>
-          </div>
-        </div>
-      </div>`);
-      return;
-    }
     const mins=Math.round(Number(t.time_limit_seconds||7200)/60);
-    html.push(`<div class="assignment" style="margin:8px 0">
+    return `<div class="assignment" style="margin:8px 0">
       <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
-        <div><h3 style="margin:0 0 5px">${esc(t.title||'Mock Test')} <span class="tag" style="background:#dbeafe;color:#1d4ed8">🖥 ONLINE</span></h3>
-          <div class="small muted">${lang} · ${mins} minutes · ${(rc.get(t.id)||0)} student(s) · ${(ac.get(t.id)||0)} attempt(s) · Created ${created}</div>
+        <div><h3 style="margin:0 0 5px">${esc(t.title||'Mock Test')}</h3>
+          <div class="small muted">${lang} · ${mins} minutes · ${rc.get(t.id)||0} student(s) · ${ac.get(t.id)||0} attempt(s) · Created ${t.created_at?new Date(t.created_at).toLocaleString():'—'}</div>
         </div>
         <div class="actions">
           <button onclick="generateMockTestPDF('${t.id}')">🖨 Question Paper PDF</button>
           <button class="secondary" onclick="editMockTest('${t.id}')">✎ Edit</button>
-          <button class="secondary" onclick="mockPreviewPage('${t.id}')">🔍 Preview / Edit</button>
-          <button class="secondary" onclick="mockAssignDialog('${t.id}')">👥 Assign</button>
-          <button class="secondary" onclick="mockTeacherResults(['${t.id}'])">👁 View Results</button>
-          <button class="secondary" onclick="mockKeyEditPage('${t.id}')">✎ Edit Key</button>
           <button class="secondary" onclick="toggleMockResultsRelease('${t.id}',${t.results_released?'false':'true'})">${t.results_released?'🔒 Hide Results':'✓ Approve Results'}</button>
           <button class="danger" onclick="deleteMockTest('${t.id}')">🗑 Delete</button>
         </div>
       </div>
-    </div>`);
-  });
-  box.innerHTML=html.join('');
-}
-async function editMockGroup(gid){
-  const {data:ts,error}=await sb.from('mock_tests').select('id,title').eq('teacher_id',current.id).or(`series_group_id.eq.${gid},id.eq.${gid}`);
-  if(error||!ts?.length)return notify(error?.message||'Mock Test not found.');
-  const cur=String(ts[0].title||'').replace(/\s+—\s+Series\s+[A-D]\s*$/,'');
-  const title=prompt('Edit the name of this Pen-paper Mock Test (all sets):',cur);if(title===null)return;
-  if(!title.trim())return notify('Name cannot be empty.');
-  const {error:ue}=await sb.from('mock_tests').update({title:title.trim()}).eq('teacher_id',current.id).or(`series_group_id.eq.${gid},id.eq.${gid}`);
-  if(ue)return notify('Could not update: '+ue.message);
-  notify('Name updated for all sets.');loadPreviousMockTests();
-}
-async function deleteMockGroup(gid){
-  const {data:ts,error}=await sb.from('mock_tests').select('id,title,series_code').eq('teacher_id',current.id).or(`series_group_id.eq.${gid},id.eq.${gid}`);
-  if(error||!ts?.length)return notify(error?.message||'Mock Test not found.');
-  if(!confirm(`Delete the Pen-paper Mock Test "${String(ts[0].title||'').replace(/\s+—\s+Series\s+[A-D]\s*$/,'')}" with all ${ts.length} set(s) and their questions?\n\nMistakes already imported into the Mistake Bank are kept.\n\nThis cannot be undone.`))return;
-  const {error:de}=await sb.from('mock_tests').delete().eq('teacher_id',current.id).or(`series_group_id.eq.${gid},id.eq.${gid}`);
-  if(de)return notify('Could not delete: '+de.message);
-  notify('Mock Test deleted.');loadPreviousMockTests();
+    </div>`;
+  }).join('');
 }
 async function toggleMockResultsRelease(id,release){
   const action=release?'make results visible to students':'hide results from students';
   if(!confirm(`Are you sure you want to ${action}?`))return;
   const {error}=await sb.from('mock_tests').update({results_released:!!release}).eq('id',id).eq('teacher_id',current.id);
-  if(error)return notify('Could not update result approval: '+error.message);
-  notify(release?'Results approved. Students can now view their results.':'Results hidden from students.');
-  loadPreviousMockTests();
-}
-async function toggleMockGroupRelease(gid,release){
-  if(!confirm(release?'Make the results of all sets visible to students?':'Hide the results of all sets from students?'))return;
-  const {error}=await sb.from('mock_tests').update({results_released:!!release}).eq('teacher_id',current.id).or(`series_group_id.eq.${gid},id.eq.${gid}`);
   if(error)return notify('Could not update result approval: '+error.message);
   notify(release?'Results approved. Students can now view their results.':'Results hidden from students.');
   loadPreviousMockTests();
@@ -173,7 +108,6 @@ function mockTestManagement(){
         <div class="card"><h2>🎯 Generate Mock Test</h2><p class="muted">Select sets from MAT, EVS, Arithmetic and Language to create the complete test.</p><button onclick="generateMockTestPage()">Generate & Assign Test</button></div><div class="card"><h2>🖨️ Question Paper Generator</h2><p class="muted">Create a teacher-only question paper from one or more topics, or select complete Language/EVS passage sets. Download the designed paper and matching Excel answer key.</p><button onclick="questionPaperGeneratorPage()">Generate Question Paper</button> <button class="secondary" onclick="window.customTestHome?customTestHome():notify('Custom Test is not available. Please reload the page.')">📝 Custom Test</button> <button class="secondary" onclick="window.customAdaptivePaperHome?customAdaptivePaperHome():notify('Please reload the page.')">🎯 Custom Adaptive Papers</button></div>
         <div class="card"><h2>📊 Mock Test Results</h2><p class="muted">View student Mock Test attempts and scores separately from Assignment Results.</p><button onclick="mockTeacherResults()">View Mock Results</button></div>
         <div class="card"><h2>📥 Import OMR Results</h2><p class="muted">Upload the OMR software Excel for a paper made with the Question Paper Generator. Mistakes are added to each student's Mistake Bank.</p><button onclick="omrImportPage()">Import OMR Excel</button></div>
-        <div class="card"><h2>📥 Import OMR — Pen-paper Mock Test</h2><p class="muted">Upload the OMR software Excel of a Pen-paper Mock Test (sets A–D). The test is found from the Exam name; each student's set is shown in a column. Mistakes go to the Mistake Bank.</p><button onclick="mockOmrImportPage()">Import Mock Test OMR</button></div>
         <div class="card" style="border:1px solid #ddd6fe"><h2>🎯 Custom Adaptive Papers</h2><p class="muted">A personal question paper for every student, built from that student's own earlier results (60% from their mistakes). Check and change any question, then print.</p><button onclick="window.customAdaptivePaperHome?customAdaptivePaperHome():notify('Custom Adaptive Paper is not available. Please reload the page.')">Create Personal Papers</button></div>
         <div class="card" style="border:1px solid #99f6e4"><h2>🧾 Personal OMR Sheets</h2><p class="muted">Print each student's own OMR sheet, scan the filled sheets (phone photo or scanner) and feed the answers into the Mistake Bank. Result PDFs for students.</p><button onclick="window.customOmrHome?customOmrHome():notify('Personal OMR sheets are not available. Please reload the page.')">Open</button></div>
       </div>
@@ -317,7 +251,7 @@ function renderMockBankManager(){
     </div>
     <div class="card">
       <div class="small muted" style="margin-bottom:10px">Edit any question, change its answer, update the passage, add/replace an image, or deactivate/delete it. Deactivated questions are not used when generating a new test.</div>
-      <div style="overflow:auto"><table><thead><tr><th>#</th><th>Medium</th><th>Part</th><th>Topic</th><th>Question</th><th>Passage</th><th>Preview</th><th>Status</th><th>Left test</th><th>Action</th></tr></thead><tbody>${rows.map((q,i)=>{const rawQ=String(q.question_text||'').trim();const shownQ=rawQ||'[PDF/image question]';const optionRows=['A','B','C','D'].map(o=>{const v=q['option_'+o.toLowerCase()];return v!=null&&String(v).trim()?`<div class="mock-bank-option"><span class="mock-bank-option-label">${o}.</span>${jnvstMathPreview(String(v))}</div>`:''}).filter(Boolean).join('');return `<tr><td>${i+1}</td><td>${esc(mockBankDisplayLanguage(q.language))}</td><td>${esc(mockPartLabel(q.part_code))}</td><td>${esc(q.topic||'—')}</td><td style="min-width:300px;max-width:480px"><div class="mock-bank-question-text">${jnvstMathPreview(shownQ.slice(0,300))}</div>${optionRows?`<div class="mock-bank-options">${optionRows}</div>`:''}</td><td>${esc((q.passage_title||q.passage_id||'').slice(0,40)||'—')}</td><td class="mock-question-preview-cell">${q.image_url?`<img class="mock-question-thumb" src="${esc(q.image_url)}" alt="Question ${i+1} preview" loading="lazy" onclick="openMockQuestionImage('${esc(q.image_url)}','Question ${i+1}')" title="Click to enlarge">`:'<span class="mock-question-preview-empty">No image</span>'}</td><td>${q.active===false?'Inactive':'Active'}</td><td><div class="actions"><button onclick="editMockQuestion('${q.id}')">Edit</button><button class="secondary" onclick="toggleMockQuestion('${q.id}',${q.active===false?'true':'false'})">${q.active===false?'Activate':'Deactivate'}</button><button class="danger" onclick="deleteMockQuestion('${q.id}')">Delete</button></div></td></tr>`}).join('')||'<tr><td colspan="9">No questions match the selected filters.</td></tr>'}</tbody></table></div>
+      <div style="overflow:auto"><table><thead><tr><th>#</th><th>Medium</th><th>Part</th><th>Topic</th><th>Question</th><th>Passage</th><th>Preview</th><th>Status</th><th>Action</th></tr></thead><tbody>${rows.map((q,i)=>{const rawQ=String(q.question_text||'').trim();const shownQ=rawQ||'[PDF/image question]';const optionRows=['A','B','C','D'].map(o=>{const v=q['option_'+o.toLowerCase()];return v!=null&&String(v).trim()?`<div class="mock-bank-option"><span class="mock-bank-option-label">${o}.</span>${jnvstMathPreview(String(v))}</div>`:''}).filter(Boolean).join('');return `<tr><td>${i+1}</td><td>${esc(mockBankDisplayLanguage(q.language))}</td><td>${esc(mockPartLabel(q.part_code))}</td><td>${esc(q.topic||'—')}</td><td style="min-width:300px;max-width:480px"><div class="mock-bank-question-text">${jnvstMathPreview(shownQ.slice(0,300))}</div>${optionRows?`<div class="mock-bank-options">${optionRows}</div>`:''}</td><td>${esc((q.passage_title||q.passage_id||'').slice(0,40)||'—')}</td><td class="mock-question-preview-cell">${q.image_url?`<img class="mock-question-thumb" src="${esc(q.image_url)}" alt="Question ${i+1} preview" loading="lazy" onclick="openMockQuestionImage('${esc(q.image_url)}','Question ${i+1}')" title="Click to enlarge">`:'<span class="mock-question-preview-empty">No image</span>'}</td><td>${q.active===false?'Inactive':'Active'}</td><td><div class="actions"><button onclick="editMockQuestion('${q.id}')">Edit</button><button class="secondary" onclick="toggleMockQuestion('${q.id}',${q.active===false?'true':'false'})">${q.active===false?'Activate':'Deactivate'}</button><button class="danger" onclick="deleteMockQuestion('${q.id}')">Delete</button></div></td></tr>`}).join('')||'<tr><td colspan="9">No questions match the selected filters.</td></tr>'}</tbody></table></div>
     </div>
     <div class="card" style="background:#f8fafc"><h3>Availability & Set Validation</h3>${MOCK_PLAN.map(x=>{const c=counts[x.part]||0;const complete=x.unit==='passage'?Object.entries(groups).filter(([k,g])=>k.startsWith(x.part+'::')&&g===(x.passageCount||x.count)).length:Math.floor(c/x.count);const remainder=x.unit==='passage'?c-(complete*(x.passageCount||x.count)):c%x.count;return `<div class="small" style="padding:6px 0"><b>${esc(x.label)}</b>: ${c} active · ${complete} complete set(s) of ${x.count}${remainder?' · '+remainder+' question(s) not in a complete set':' · ready'}</div>`}).join('')}</div>
     <div class="actions"><button onclick="mockBulkUpload()">Bulk Upload</button><button onclick="generateMockTestPage()">Generate Test</button><button class="secondary" onclick="mockTestManagement()">← Back</button></div>
@@ -1230,332 +1164,123 @@ function mockSortQuestions(a,b){
  if(ao!==bo)return ao-bo;
  return String(a.id||'').localeCompare(String(b.id||''));
 }
-/* ===== V36: Generate Mock Test — choose the question for every slot; MAT blocks in random order ===== */
-function mockShuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
-function mockQThumb(q){
- const img=q.image_url?`<img src="${esc(q.image_url)}" loading="lazy" style="max-width:100%;max-height:74px;object-fit:contain;background:#fff;border:1px solid #e2e8f0;border-radius:6px">`:'';
- const t=String(q.question_text||'').replace(/\s+/g,' ').replace(/[$\\]/g,'').trim();
- const txt=t?`<div class="small">${esc(t.length>110?t.slice(0,110)+'…':t)}</div>`:'';
- return (img+txt)||'<span class="muted small">(no preview)</span>';
-}
-function mockQLabel(q){const n=q.question_order||q.source_question_no;return `${q.set_id||'—'}${n?` · Q${n}`:''}`}
-function mockPassageThumb(set){
- const q=(set.questions||[])[0]||{};const t=String(q.passage_text||'').replace(/\s+/g,' ').trim();
- return `<b>${esc(q.passage_title||set.label)}</b><div class="small muted">${esc(t.length>130?t.slice(0,130)+'…':t)}</div><div class="small">${(set.questions||[]).length} questions</div>`;
-}
-/* Mock Tests belong to the JNVST course: School classes are never offered. */
-function mockJnvstClasses(list){return (list||[]).filter(c=>String(c.course||'').trim().toUpperCase()!=='SCHOOL')}
 async function generateMockTestPage(language){
  if(language) window.mockGeneratorLanguage=language;
  const generatorLanguage=window.mockGeneratorLanguage||'ASSAMESE';
- const {data:allClasses,error}=await sb.from('classes').select('id,name,course').eq('teacher_id',current.id).order('name');
+ const {data:classes,error}=await sb.from('classes').select('id,name').eq('teacher_id',current.id).order('name');
  if(error)return notify(error.message);
- const classes=mockJnvstClasses(allClasses);
- if(!classes.length)return notify('Create a JNVST class first.');
+ if(!classes?.length)return notify('Create a class first.');
  const {data:bank,error:be}=await sbFetchAll(()=>sb.from('mock_question_bank').select('*').eq('teacher_id',current.id).eq('active',true).order('created_at',{ascending:true}));
  if(be)return notify(be.message);
- let lessonRows=[];try{const {data:ls}=await sb.from('jnvst_subject_lessons').select('id,lesson_code,lesson_name,parent_lesson_id,subject_id').eq('teacher_id',current.id);lessonRows=ls||[]}catch(_){}
  const byPart={};(bank||[]).forEach(q=>{const lang=String(q.language||'').toUpperCase();if(q.section_code==='MAT'){if(lang==='COMMON'||!lang)(byPart[q.part_code]||=[]).push(q)}else if(lang===generatorLanguage){(byPart[q.part_code]||=[]).push(q)}});
- Object.values(byPart).forEach(a=>a.sort(mockSortQuestions));
- const setInfo={},shortages=[];
+ const setInfo={};
+ const shortages=[];
  for(const plan of MOCK_PLAN){
-  const sets=mockBuildSets(byPart[plan.part]||[],plan);setInfo[plan.part]=sets;
-  const enough=plan.unit==='passage'?sets.length>=(plan.groupCount||1):(byPart[plan.part]||[]).length>=plan.count;
-  if(!enough)shortages.push(plan);
+  const sets=mockBuildSets(byPart[plan.part]||[],plan);
+  setInfo[plan.part]=sets;
+  if(!sets.length)shortages.push(plan);
  }
- if(shortages.length)return notify('Question bank is incomplete:\n\n'+shortages.map(x=>x.unit==='passage'?`${x.label}: need at least ${x.groupCount||1} complete passage group(s) of ${x.passageCount||x.count} questions`:`${x.label}: need at least ${x.count} questions`).join('\n'));
- const otherLang=generatorLanguage==='ENGLISH'?'ASSAMESE':'ENGLISH';
- const otherBy={};(bank||[]).forEach(q=>{if(q.section_code!=='MAT'&&String(q.language||'').toUpperCase()===otherLang)(otherBy[q.part_code]||=[]).push(q)});
- Object.values(otherBy).forEach(a=>a.sort(mockSortQuestions));
- const otherSets={};for(const plan of MOCK_PLAN){if(plan.section!=='MAT')otherSets[plan.part]=mockBuildSets(otherBy[plan.part]||[],plan)}
- window.mockGen={lessons:new Map(lessonRows.map(l=>[String(l.id),l])),chap:{},language:generatorLanguage,byPart,sets:setInfo,slots:{},other:{lang:otherLang,byPart:otherBy,sets:otherSets}};
- window.mockPairOverride={};
- MOCK_PLAN.forEach(p=>mockGenFillFromSet(p.part,1,true));
- render(`<div class="wrap">${header('Generate Mock Test')}<div class="card" style="background:#f0fdfa;border:2px solid #0d9488;margin-bottom:14px">
-   <h3 style="margin-top:0">🖥 / ✍️ Is this Mock Test Online or Pen-paper?</h3>
-   <label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="mtMode" value="ONLINE" checked onchange="mockGenMode()" style="width:auto;margin-top:4px"><span><b>Online</b> — students take the test in the app. <b>One paper for everyone</b> (one question set). Assign it to classes/students below.</span></label>
-   <label style="display:flex;gap:8px;align-items:flex-start"><input type="radio" name="mtMode" value="OFFLINE" onchange="mockGenMode()" style="width:auto;margin-top:4px"><span><b>Pen-paper</b> — printed question paper + OMR sheet. You can make <b>several question sets (A, B, C, D)</b>, each with its own question order. The test is <b>not shown to students</b>. After the exam, press <b>Import OMR</b> on the test to put each student's mistakes in the Mistake Bank.</span></label>
-  </div>
-  <div class="card">
-  <label>Exam name (Test Title)</label><input id="mtTitle" value="Mock Test"><div id="mockExamHint" class="small muted" style="display:none;margin:-4px 0 8px">Pen-paper: an <b>exam code</b> is made automatically and printed on every booklet. Booklets print the code followed by <b>-E</b> (English) or <b>-A</b> (Assamese). Type the printed code as the <b>Exam name</b> in the OMR software (scan English and Assamese sheets as separate batches) so the OMR Excel finds this test and its language by itself.</div>
+ if(shortages.length)return notify('Question bank is incomplete or has no complete set/passage group:\n\n'+shortages.map(x=>x.unit==='passage'?`${x.label}: need at least 1 complete passage group of ${x.count} questions`:`${x.label}: need at least ${x.count} usable questions for one complete set`).join('\n'));
+ const sectionGroups=[
+  ['MAT','Mental Ability Test (MAT)'],
+  ['EVS','Environmental Studies (EVS)'],
+  ['ARITHMETIC','Arithmetic'],
+  ['LANGUAGE','Language']
+ ];
+ render(`<div class="wrap">${header('Generate Mock Test')}<div class="card">
+  <label>Test Title</label><input id="mtTitle" value="Mock Test">
   <label>Time Limit</label><input value="2 Hours (120 minutes)" disabled>
-  <label>Test Language</label><select id="mtLanguage" onchange="generateMockTestPage(this.value)"><option value="ASSAMESE" ${generatorLanguage==='ASSAMESE'?'selected':''}>Assamese</option><option value="ENGLISH" ${generatorLanguage==='ENGLISH'?'selected':''}>English</option></select>
-  <div class="notice small"><b>MAT is common:</b> MAT questions are shared by both languages. EVS, Arithmetic and Language are taken only from the chosen language bank.</div>
-  <div class="card" style="background:#f8fafc;border:2px solid #7c3aed;margin-top:15px">
-   <h3>🔀 Mental Ability order</h3>
-   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="mtShuffleMat" checked style="width:auto"> <b>Random order of the 5 MAT blocks</b></label>
-   <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="mtShuffleInside" checked style="width:auto"> <b>Also shuffle the 4 questions inside each block</b></label>
-   <div id="mockSeriesBlock" style="display:none"><label style="margin-top:8px">Question sets for the pen-paper test (each set gets its own block order and question order)</label><select id="mtSeries" style="width:auto;min-width:260px"><option value="4" selected>4 sets — A, B, C, D</option><option value="3">3 sets — A, B, C</option><option value="2">2 sets — A, B</option><option value="1">1 set only</option></select></div>
-   <p class="small muted" style="margin:6px 0 0">The five MAT blocks (4 questions each) are put in a random order. The 4 questions of a block always stay together (their order inside the block can be shuffled). An online test is a single paper for all students. A pen-paper test can have several sets (kept together under one name, shown as Set A, B, C, D); the printed booklet carries the set letter, which the OMR sheet's Exam Set must match. Students and the printed paper show <b>PART I – V with a direction</b>, not the name of the pattern. Untick the first box to keep the syllabus order.</p>
-  </div>
+  <label>Test Language</label><select id="mtLanguage" onchange="generateMockTestPage(this.value)"><option value="ASSAMESE" ${generatorLanguage==='ASSAMESE'?'selected':''}>Assamese</option><option value="ENGLISH" ${generatorLanguage==='ENGLISH'?'selected':''}>English</option></select><div class="notice small"><b>MAT is common:</b> MAT questions are shared by both languages. EVS, Arithmetic and Language will be selected only from the chosen language bank.</div><label>Question Selection</label><select id="mtMode"><option value="fixed">Fixed test — same 80 questions for all assigned students</option></select>
   <div class="card" style="background:#f8fafc;border:2px solid #2563eb;margin-top:15px">
-   <h3>📚 Choose the question for every slot</h3>
-   <p class="small muted">Each slot is one question of the paper. Press <b>Change</b> to pick any question from your bank. Picking a question already used in another slot of the same block swaps the two. Passages (EVS and Language) are chosen as complete groups of 5.</p>
+   <h3>📚 Select Question Sets</h3>
+   <p class="small muted">Choose exactly which set/group should be used from each question bank. The selected sets are copied into the generated test and will be the same for all assigned students.</p>
    <div class="actions" style="margin-bottom:10px">
-    <button type="button" class="secondary" onclick="mockGenFillAll('set1')">Set 1 for all</button>
-    <button type="button" class="secondary" onclick="mockGenFillAll('randomSet')">Random sets</button>
-    <button type="button" class="secondary" onclick="mockGenFillAll('randomQ')">Random questions (mix sets)</button>
-    <span id="mockGenCount" class="small muted" style="align-self:center"></span>
+    <button type="button" class="secondary" onclick="document.querySelectorAll('.mock-set-select').forEach(x=>x.selectedIndex=0)">Set 1 for all</button>
+    <button type="button" class="secondary" onclick="document.querySelectorAll('.mock-set-select').forEach(x=>x.value='random')">Random available set</button>
    </div>
-   <div id="mockSlotsHost"></div>
+   ${sectionGroups.map(([code,name])=>`<div style="margin:12px 0 6px"><b>${esc(name)}</b></div>${MOCK_PLAN.filter(x=>x.section===code).map(x=>`<div class="assignment" style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin:6px 0;padding:9px"><div><b>${esc(x.label)}</b><div class="small muted">${x.section==='LANGUAGE'&&x.groupCount?`${x.groupCount} passages × ${x.passageCount} questions`:`${x.count} question(s) per set`}</div></div><select id="mockSet_${x.part}" class="mock-set-select" style="min-width:210px;width:auto"><option value="random">Random set</option>${setInfo[x.part].map(st=>`<option value="${st.number}" ${st.number===1?'selected':''}>${esc(st.label)}</option>`).join('')}</select></div>`).join('')}`).join('')}
   </div>
-  <div id="mockAssignBlock"><h3>Assign To</h3><p class="small muted">Select multiple classes. For each class choose entire class or selected students.</p>
+  <h3>Assign To</h3><p class="small muted">Select multiple classes. For each class choose entire class or selected students.</p>
   <div class="actions" style="margin-bottom:10px"><button type="button" class="secondary" onclick="document.querySelectorAll('.mock-class').forEach(x=>x.checked=true);loadMockAssignStudents()">Select all classes</button><button type="button" class="secondary" onclick="document.querySelectorAll('.mock-class').forEach(x=>x.checked=false);loadMockAssignStudents()">Clear all</button></div>
   <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px">${classes.map(c=>`<label style="padding:9px;border:1px solid #dbe3ee;border-radius:10px;background:#fff"><input class="mock-class" type="checkbox" value="${c.id}" onchange="loadMockAssignStudents()" style="width:auto;margin-right:8px"><b>${esc(c.name)}</b></label>`).join('')}</div>
-  <div id="mockAssignPicker" class="card" style="background:#f8fafc;margin-top:15px"><span class="muted">Select classes above.</span></div></div>
-  <div class="actions"><button id="mockCreateBtn" onclick="createMockTest()">Generate & Assign 80-Question Test</button><button class="secondary" onclick="mockTestManagement()">Cancel</button></div>
-  <p class="small muted">Online test: leave all classes unticked to save it as a <b>draft</b> — preview and correct it first, then assign it with the <b>👥 Assign</b> button.</p>
- </div></div>`);
- mockGenRender();
-}
-/* slots: question-id strings for question units, set numbers (as strings) for passage units */
-function mockGenMode(){
- const off=document.querySelector('input[name="mtMode"]:checked')?.value==='OFFLINE';
- const a=document.getElementById('mockAssignBlock');if(a)a.style.display=off?'none':'';
- const eh=document.getElementById('mockExamHint');if(eh)eh.style.display=off?'':'none';
- const sb2=document.getElementById('mockSeriesBlock');if(sb2)sb2.style.display=off?'':'none';
- const b=document.getElementById('mockCreateBtn');if(b)b.textContent=off?'Generate Pen-paper 80-Question Test':'Generate & Assign 80-Question Test';
-}
-function mockGenSlotCount(plan){return plan.unit==='passage'?(plan.groupCount||1):plan.count}
-function mockGenFillFromSet(part,setNumber,silent){
- const g=window.mockGen,plan=mockPlanByPart[part],sets=g.sets[part]||[],n=mockGenSlotCount(plan);
- if(plan.unit==='passage'){const first=sets.find(s=>s.number===Number(setNumber))||sets[0];const rest=sets.filter(s=>s!==first);g.slots[part]=[first,...rest].slice(0,n).map(s=>String(s.number))}
- else{const s=sets.find(x=>x.number===Number(setNumber))||sets[0];g.slots[part]=(s?s.questions:[]).slice(0,n).map(q=>q.id)}
- if(!silent)mockGenRender();
-}
-/* V56: chapter filter — a lesson includes its sub-lessons */
-function mockGenChain(q){const L=window.mockGen.lessons,out=[];let id=String(q.lesson_id||''),n=0;while(id&&L.has(id)&&n++<8){out.push(id);id=String(L.get(id).parent_lesson_id||'')}if(!out.length&&q.lesson_id)out.push(String(q.lesson_id));return out}
-function mockGenInChapter(q,chap){return !chap||mockGenChain(q).includes(String(chap))}
-function mockGenChapterOptions(part,cur){
-  const g=window.mockGen,cnt=new Map(),pool=g.byPart[part]||[];
-  pool.forEach(q=>mockGenChain(q).forEach(id=>cnt.set(id,(cnt.get(id)||0)+1)));
-  const depth=id=>{let d=0,x=g.lessons.get(id);while(x&&x.parent_lesson_id&&d<6){d++;x=g.lessons.get(String(x.parent_lesson_id))}return d};
-  const name=id=>{const l=g.lessons.get(id);return l?((l.lesson_code?l.lesson_code+' · ':'')+l.lesson_name):'Chapter '+id.slice(0,6)};
-  const ids=[...cnt.keys()].sort((a,b)=>String(g.lessons.get(a)?.lesson_code||name(a)).localeCompare(String(g.lessons.get(b)?.lesson_code||name(b)),undefined,{numeric:true}));
-  const noChap=pool.filter(q=>!q.lesson_id).length;
-  return `<option value="">All chapters</option>`+ids.map(id=>`<option value="${esc(id)}" ${String(cur||'')===id?'selected':''}>${'\u00A0\u00A0'.repeat(depth(id))}${esc(name(id))} (${cnt.get(id)})</option>`).join('')+(noChap?`<option value="__none" ${cur==='__none'?'selected':''}>No chapter set (${noChap})</option>`:'');
-}
-function mockGenChapterPool(part){const g=window.mockGen,c=g.chap[part]||'';const pool=g.byPart[part]||[];return !c?pool:c==='__none'?pool.filter(q=>!q.lesson_id):pool.filter(q=>mockGenInChapter(q,c))}
-function mockGenSetChapter(part,v){window.mockGen.chap[part]=v;mockGenRender()}
-function mockGenFillRandom(part,mode){
- const g=window.mockGen,plan=mockPlanByPart[part],n=mockGenSlotCount(plan);
- const chapOn=!!(g.chap[part]);
- if(plan.unit==='passage'){const ok=chapOn?g.sets[part].filter(s=>s.questions.some(q=>mockGenChapterPool(part).includes(q))):g.sets[part];g.slots[part]=mockShuffle(ok.length?ok:g.sets[part]).slice(0,n).map(s=>String(s.number))}
- else if(chapOn)g.slots[part]=mockShuffle(mockGenChapterPool(part)).slice(0,n).map(q=>q.id);
- else if(mode==='randomSet'){const s=g.sets[part];g.slots[part]=s.length?mockShuffle(s)[0].questions.slice(0,n).map(q=>q.id):[]}
- else g.slots[part]=mockShuffle(g.byPart[part]||[]).slice(0,n).map(q=>q.id);
-}
-function mockGenFillAll(mode){
- MOCK_PLAN.forEach(p=>{if(mode==='set1')mockGenFillFromSet(p.part,1,true);else mockGenFillRandom(p.part,mode)});
- mockGenRender();
-}
-function mockGenPlanRandom(part){mockGenFillRandom(part,'randomQ');mockGenRender()}
-function mockGenApplySet(part){const v=document.getElementById('mockFill_'+part)?.value;mockGenFillFromSet(part,v)}
-function mockGenClear(part,idx){window.mockGen.slots[part][idx]=null;mockGenRender()}
-function mockGenCard(plan){
- const g=window.mockGen,slots=g.slots[plan.part]||[],n=mockGenSlotCount(plan),sets=g.sets[plan.part]||[];
- const isPass=plan.unit==='passage';
- const rows=Array.from({length:n},(_,i)=>{
-  const v=slots[i];let body='<span class="muted small">— empty —</span>',tag='';
-  if(isPass){const s=sets.find(x=>String(x.number)===String(v));if(s){body=mockPassageThumb(s);tag=esc(s.label)}}
-  else{const q=(g.byPart[plan.part]||[]).find(x=>x.id===v);if(q){body=mockQThumb(q);tag=esc(mockQLabel(q))}}
-  const slotName=plan.section==='LANGUAGE'?`Passage ${i+1}`:plan.unit==='passage'?'Passage':`Slot ${i+1}`;
-  return `<div style="display:flex;gap:10px;align-items:center;padding:7px 0;border-top:1px solid #e5e7eb"><div style="width:74px;font-weight:700">${slotName}</div><div style="flex:1;min-width:0">${body}</div><div class="small muted" style="width:120px;text-align:right">${tag}</div><div class="actions" style="margin:0;flex:none"><button type="button" class="secondary" onclick="mockGenPick('${plan.part}',${i})">Change</button><button type="button" class="secondary" onclick="mockGenClear('${plan.part}',${i})" title="Clear this slot">✕</button></div></div>`}).join('');
- const filled=slots.filter(Boolean).length;
- const fill=isPass?'':`<select id="mockFill_${plan.part}" style="width:auto;min-width:130px">${sets.map(s=>`<option value="${s.number}">${esc(s.label)}</option>`).join('')}</select><button type="button" class="secondary" onclick="mockGenApplySet('${plan.part}')">Fill from set</button>`;
- return `<div class="assignment" style="margin:8px 0;padding:10px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:4px"><b>${esc(plan.label)}</b><span class="small ${filled===n?'':'muted'}" style="${filled===n?'color:#166534':'color:#b91c1c'}">${filled}/${n} chosen</span><span class="small muted">· ${isPass?sets.length+' passage(s) in bank':(g.byPart[plan.part]||[]).length+' question(s) in bank'}</span><span style="flex:1"></span>${fill}<select style="width:auto;max-width:240px" title="Chapter filter: used by Random and shown first in Change" onchange="mockGenSetChapter('${plan.part}',this.value)">${mockGenChapterOptions(plan.part,g.chap[plan.part])}</select><button type="button" class="secondary" onclick="mockGenPlanRandom('${plan.part}')">🎲 Random${g.chap[plan.part]?' from chapter':''}</button></div>${rows}</div>`;
-}
-function mockGenRender(){
- const g=window.mockGen,host=document.getElementById('mockSlotsHost');if(!host)return;
- const secs=[['MAT','Mental Ability Test (MAT) — 5 blocks × 4 questions'],['EVS','Environmental Studies (EVS)'],['ARITHMETIC','Arithmetic'],['LANGUAGE','Language']];
- host.innerHTML=secs.map(([code,name])=>`<div style="margin:14px 0 4px"><b style="font-size:16px">${esc(name)}</b></div>${MOCK_PLAN.filter(x=>x.section===code).map(mockGenCard).join('')}`).join('');
- let ok=0,tot=0;MOCK_PLAN.forEach(p=>{const n=mockGenSlotCount(p);tot+=n;ok+=(g.slots[p.part]||[]).filter(Boolean).length});
- const c=document.getElementById('mockGenCount');if(c)c.textContent=`${ok}/${tot} slots chosen`;
-}
-function mockGenPick(part,idx){
- const g=window.mockGen,plan=mockPlanByPart[part];
- let m=document.getElementById('mockPickModal');if(m)m.remove();
- m=document.createElement('div');m.id='mockPickModal';
- m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow:auto';
- m.innerHTML=`<div style="background:#fff;border-radius:14px;max-width:1000px;width:100%;padding:16px"><div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap"><h3 style="margin:0">${esc(plan.label)} — choose for ${plan.unit==='passage'?(plan.section==='LANGUAGE'?'Passage '+(idx+1):'this passage'):'Slot '+(idx+1)}</h3><span style="flex:1"></span><select id="mockPickChap" onchange="mockGenPickList('${part}',${idx})" style="width:auto;max-width:260px">${mockGenChapterOptions(part,g.chap[part])}</select><input id="mockPickFilter" placeholder="Search set id or text…" oninput="mockGenPickList('${part}',${idx})" style="width:230px"><button type="button" class="secondary" onclick="document.getElementById('mockPickModal').remove()">Close</button></div><div id="mockPickList" style="display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10px;margin-top:12px"></div></div>`;
- m.addEventListener('click',e=>{if(e.target===m)m.remove()});
- document.body.appendChild(m);mockGenPickList(part,idx);
-}
-function mockGenPickList(part,idx){
- const g=window.mockGen,plan=mockPlanByPart[part],isPass=plan.unit==='passage',slots=g.slots[part]||[];
- const f=(document.getElementById('mockPickFilter')?.value||'').toLowerCase().trim();
- const items=isPass?g.sets[part].map(s=>({key:String(s.number),label:s.label,html:mockPassageThumb(s),text:(s.label+' '+((s.questions[0]||{}).passage_title||'')+' '+((s.questions[0]||{}).passage_text||'')).toLowerCase()}))
-  :(g.byPart[part]||[]).map(q=>({key:q.id,label:mockQLabel(q),html:mockQThumb(q),text:(mockQLabel(q)+' '+(q.question_text||'')+' '+(q.topic||'')).toLowerCase()}));
- const chap=document.getElementById('mockPickChap')?.value||'';const okQ=chap?(q=>chap==='__none'?!q.lesson_id:mockGenInChapter(q,chap)):null;
- const qOf=isPass?Object.fromEntries(g.sets[part].map(s=>[String(s.number),s.questions])):null;
- const shown=items.filter(x=>(!f||x.text.includes(f))&&(!okQ||(isPass?(qOf[x.key]||[]).some(okQ):okQ((g.byPart[part]||[]).find(q=>q.id===x.key)||{})))).slice(0,300);
- const host=document.getElementById('mockPickList');if(!host)return;
- host.innerHTML=shown.length?shown.map(x=>{const at=slots.indexOf(x.key),cur=at===idx,used=at>=0&&!cur;return `<button type="button" onclick="mockGenChoose('${part}',${idx},'${x.key}')" style="text-align:left;background:${cur?'#dbeafe':'#fff'};color:#0f172a;border:2px solid ${cur?'#2563eb':used?'#cbd5e1':'#e2e8f0'};border-radius:10px;padding:8px;cursor:pointer"><div class="small" style="margin-bottom:4px"><b>${esc(x.label)}</b> ${cur?'<span style="color:#2563eb">· this slot</span>':used?`<span class="muted">· used in ${isPass?'another passage':'slot '+(at+1)}</span>`:''}</div>${x.html}</button>`}).join(''):'<div class="muted">No matching questions.</div>';
- if(items.length>300&&!f)host.insertAdjacentHTML('beforeend','<div class="small muted">Showing the first 300 — type in the search box to narrow.</div>');
-}
-function mockGenChoose(part,idx,key){
- const S=window.mockGen.slots[part];const j=S.indexOf(key);
- if(j>=0&&j!==idx){const t=S[idx];S[idx]=S[j];S[j]=t}else S[idx]=key;
- document.getElementById('mockPickModal')?.remove();mockGenRender();
+  <div id="mockAssignPicker" class="card" style="background:#f8fafc;margin-top:15px"><span class="muted">Select classes above.</span></div>
+  <div class="card" style="background:#f8fafc"><h3>Question Blueprint</h3>${MOCK_PLAN.map(x=>`<div class="assignment" style="margin:6px 0;padding:9px"><b>${esc(x.label)}</b> — ${x.section==='LANGUAGE'&&x.groupCount?`${x.groupCount} passages × ${x.passageCount} questions`:`${x.count} ${x.unit==='passage'?'questions from 1 complete passage group':'questions'}`} · <b>${setInfo[x.part].length} set(s) available</b></div>`).join('')}</div>
+  <div class="actions"><button onclick="createMockTest()">Generate & Assign 80-Question Test</button><button class="secondary" onclick="mockTestManagement()">Cancel</button></div>
+ </div></div>`)
 }
 async function loadMockAssignStudents(){const box=document.getElementById('mockAssignPicker');if(!box)return;const ids=[...document.querySelectorAll('.mock-class:checked')].map(x=>x.value);if(!ids.length){box.innerHTML='<span class="muted">Select classes above.</span>';return}box.innerHTML='Loading students…';const {data:m,error}=await sb.from('class_students').select('class_id,student_id').in('class_id',ids);if(error){box.innerHTML=message(error.message);return}const sids=[...new Set((m||[]).map(x=>x.student_id))];const {data:students,error:e}=await sb.from('profiles').select('id,full_name,username').in('id',sids).order('full_name');if(e){box.innerHTML=message(e.message);return}const by=new Map();(m||[]).forEach(x=>{if(!by.has(x.class_id))by.set(x.class_id,[]);by.get(x.class_id).push(x.student_id)});box.innerHTML=ids.map(cid=>{const name=document.querySelector(`.mock-class[value="${cid}"]`)?.parentElement.querySelector('b')?.textContent||cid;const list=(by.get(cid)||[]).map(id=>students.find(s=>s.id===id)).filter(Boolean);return `<div class="assignment"><h3>${esc(name)}</h3><label><input type="radio" name="mockMode_${cid}" value="class" checked onchange="document.getElementById('mockStudents_${cid}').style.display='none'" style="width:auto;margin-right:6px">Entire class</label> <label><input type="radio" name="mockMode_${cid}" value="students" onchange="document.getElementById('mockStudents_${cid}').style.display='block'" style="width:auto;margin-right:6px">Selected students</label><div id="mockStudents_${cid}" style="display:none;margin-top:8px">${list.map(s=>`<label style="display:block;padding:5px"><input class="mock-student" data-class-id="${cid}" type="checkbox" value="${s.id}" style="width:auto;margin-right:6px">${esc(s.full_name)} <span class="muted small">${esc(s.username||'')}</span></label>`).join('')||'<span class="muted">No students.</span>'}</div></div>`}).join('')}
-/* ===== V40: every pen-paper set is made in English AND Assamese ===== */
-function mockQPreview(q){return String(q?.question_text||q?.passage_title||q?.passage_text||'').replace(/\s+/g,' ').trim().slice(0,90)||'(no text)'}
-function mockFindQuestionPair(q,g){
-  // 1) the link made by the bilingual upload; 2) otherwise a unique look-alike (same lesson/topic/group/order and same correct option)
-  const pool=g.other.byPart[q.part_code]||[],pid=String(q.language_pair_id||'').trim();
-  if(pid){const hit=pool.filter(x=>String(x.language_pair_id||'').trim()===pid);if(hit.length===1)return {q:hit[0]};}
-  const same=(a,b)=>!String(a||'').trim()||!String(b||'').trim()||String(a).trim().toLowerCase()===String(b).trim().toLowerCase();
-  const c=pool.filter(x=>same(x.lesson_id,q.lesson_id)&&same(x.topic,q.topic)&&same(x.variation_group,q.variation_group)&&same(x.question_order,q.question_order)&&String(x.correct_option||'').toUpperCase()===String(q.correct_option||'').toUpperCase());
-  return c.length===1?{q:c[0]}:{candidates:pool};
-}
-function mockFindGroupPair(set,plan,g){
-  const key=(x)=>(x.questions||[]).map(q=>String(q.correct_option||'').toUpperCase()).join('');
-  const pool=g.other.sets[plan.part]||[],sig=key(set),f=set.questions[0]||{};
-  const same=(a,b)=>!String(a||'').trim()||!String(b||'').trim()||String(a).trim().toLowerCase()===String(b).trim().toLowerCase();
-  const c=pool.filter(s=>s.questions.length===set.questions.length&&key(s)===sig&&same(s.questions[0]?.lesson_id,f.lesson_id)&&same(s.questions[0]?.topic,f.topic)&&same(s.questions[0]?.variation_group,f.variation_group));
-  return c.length===1?{set:c[0]}:{candidates:pool};
-}
-// Returns {pairs:{key:counterpart}, problems:[...]}; key = 'q:<id>' or 'g:<part>:<number>'.
-function mockResolvePairs(chosen,g){
-  const pairs={},problems=[],used=new Set();
-  const ov=window.mockPairOverride||{};
-  for(const plan of MOCK_PLAN){
-    if(plan.section==='MAT')continue;
-    if(plan.unit==='passage'){
-      for(const set of chosen[plan.part]){
-        const key=`g:${plan.part}:${set.number}`;let res=null;
-        if(ov[key]){const s=(g.other.sets[plan.part]||[]).find(x=>String(x.number)===String(ov[key]));if(s)res={set:s}}
-        if(!res)res=mockFindGroupPair(set,plan,g);
-        if(res.set){pairs[key]=res.set;used.add(key+'>'+res.set.number)}
-        else problems.push({key,kind:'g',plan,label:`${plan.label}: ${mockQPreview(set.questions[0])}`,candidates:res.candidates.map(s=>({value:String(s.number),label:`${s.label} — ${mockQPreview(s.questions[0])} (${s.questions.length} Qs)`}))});
-      }
-    }else{
-      for(const q of chosen[plan.part]){
-        const key='q:'+q.id;let res=null;
-        if(ov[key]){const o=(g.other.byPart[plan.part]||[]).find(x=>x.id===ov[key]);if(o)res={q:o}}
-        if(!res)res=mockFindQuestionPair(q,g);
-        if(res.q){pairs[key]=res.q}
-        else problems.push({key,kind:'q',plan,label:`${plan.label}: ${mockQPreview(q)}`,candidates:res.candidates.map(x=>({value:x.id,label:mockQPreview(x)}))});
-      }
-    }
-  }
-  // the same other-language question must not be used twice
-  const seen=new Map();
-  Object.entries(pairs).forEach(([k,v])=>{const id=k.startsWith('g:')?k.split(':')[1]+':'+v.number:v.id;if(seen.has(id))problems.push({key:k,kind:k[0],plan:null,label:'Two chosen questions point to the same '+g.other.lang+' question — choose again',candidates:[],dup:true});seen.set(id,k)});
-  return {pairs,problems};
-}
-function mockPairDialog(problems,g,onDone){
-  const old=document.getElementById('mockPairDlg');if(old)old.remove();
-  const L=g.other.lang==='ASSAMESE'?'Assamese':'English';
-  const d=document.createElement('div');d.id='mockPairDlg';d.style.cssText='position:fixed;inset:0;z-index:99990;background:#0f172acc;display:flex;align-items:center;justify-content:center;padding:16px';
-  d.innerHTML=`<div style="background:#fff;border-radius:16px;max-width:760px;width:100%;max-height:90vh;overflow:auto;padding:20px"><h2 style="margin-top:0">Match the ${L} questions</h2><p class="muted">Pen-paper sets are made in English <b>and</b> Assamese. For these questions the ${L} version could not be found automatically — choose the matching one.</p>${problems.map((p,i)=>`<div class="card" style="margin:8px 0"><div class="small"><b>${esc(p.label)}</b></div>${p.candidates.length?`<select data-pk="${esc(p.key)}" style="width:100%"><option value="">— choose the ${L} question —</option>${p.candidates.map(c=>`<option value="${esc(c.value)}">${esc(c.label)}</option>`).join('')}</select>`:'<div class="notice small">No '+L+' question found in the bank. Add it (bilingual upload) and try again.</div>'}</div>`).join('')}<div class="actions"><button id="mockPairGo">Continue</button><button class="secondary" onclick="document.getElementById('mockPairDlg').remove()">Cancel</button></div></div>`;
-  document.body.appendChild(d);
-  document.getElementById('mockPairGo').onclick=()=>{const sels=[...d.querySelectorAll('select[data-pk]')];if(sels.length!==problems.length||sels.some(s=>!s.value))return notify('Choose a matching '+L+' question for every item.');sels.forEach(s=>{window.mockPairOverride[s.dataset.pk]=s.value});d.remove();onDone()};
-}
 async function createMockTest(){
  const title=document.getElementById('mtTitle').value.trim();
  if(!title)return notify('Enter a test title.');
- const offline=document.querySelector('input[name="mtMode"]:checked')?.value==='OFFLINE';
  const selected=[...document.querySelectorAll('.mock-class:checked')].map(x=>x.value);
- // V55: an online test may be created without classes (a draft): preview/edit it first, then use 👥 Assign
- const g=window.mockGen;
- if(!g)return notify('Please open Generate Mock Test again.');
- // V36: every slot must be filled, and no question may be used twice.
- const missing=[];
- for(const plan of MOCK_PLAN){const n=mockGenSlotCount(plan),s=g.slots[plan.part]||[];if(s.filter(Boolean).length!==n)missing.push(`${plan.label}: ${s.filter(Boolean).length}/${n} chosen`);if(new Set(s.filter(Boolean)).size!==s.filter(Boolean).length)missing.push(`${plan.label}: the same question is used twice`)}
- if(missing.length)return notify('Please complete the slots first:\n\n'+missing.join('\n'));
+ if(!selected.length)return notify('Select at least one class.');
  let studentIds=[];
- if(!offline)try{
-  for(const cid of selected){
-   const mode=document.querySelector(`input[name="mockMode_${cid}"]:checked`)?.value||'class';
-   if(mode==='class'){
-    const {data:m,error}=await sb.from('class_students').select('student_id').eq('class_id',cid);
-    if(error)throw error;studentIds.push(...(m||[]).map(x=>x.student_id));
-   }else studentIds.push(...[...document.querySelectorAll(`.mock-student[data-class-id="${cid}"]:checked`)].map(x=>x.value));
-  }
- }catch(e){return notify('Could not read students: '+(e.message||e))}
+ for(const cid of selected){
+  const mode=document.querySelector(`input[name="mockMode_${cid}"]:checked`)?.value||'class';
+  if(mode==='class'){
+   const {data:m,error}=await sb.from('class_students').select('student_id').eq('class_id',cid);
+   if(error)throw error;studentIds.push(...(m||[]).map(x=>x.student_id));
+  }else studentIds.push(...[...document.querySelectorAll(`.mock-student[data-class-id="${cid}"]:checked`)].map(x=>x.value));
+ }
  studentIds=[...new Set(studentIds)];
+ if(!studentIds.length)return notify('No students were selected.');
  try{
+  const {data:bank,error:be}=await sbFetchAll(()=>sb.from('mock_question_bank').select('*').eq('teacher_id',current.id).eq('active',true).order('created_at',{ascending:true}));
+  if(be)throw be;
   const selectedLanguage=document.getElementById('mtLanguage')?.value||'ASSAMESE';
-  // Resolve the chosen slots into question lists.
-  const chosen={};
+  const byPart={};(bank||[]).forEach(q=>{const lang=String(q.language||'').toUpperCase();if(q.section_code==='MAT'){if(lang==='COMMON'||!lang)(byPart[q.part_code]||=[]).push(q)}else if(lang===selectedLanguage){(byPart[q.part_code]||=[]).push(q)}});
+  const chosenSets={};
   for(const plan of MOCK_PLAN){
-   const s=g.slots[plan.part];
-   if(plan.unit==='passage'){
-    chosen[plan.part]=s.map(num=>{const set=(g.sets[plan.part]||[]).find(x=>String(x.number)===String(num));if(!set)throw new Error(`${plan.label}: a chosen passage is no longer available.`);return set});
+   const sets=mockBuildSets(byPart[plan.part]||[],plan);
+   if(!sets.length)throw new Error(`${plan.label} has no complete set available.`);
+   const value=document.getElementById(`mockSet_${plan.part}`)?.value||'random';
+   if(plan.section==='LANGUAGE' && plan.groupCount){
+    const wanted=Number(plan.groupCount);
+    if(sets.length<wanted)throw new Error(`${plan.label}: need ${wanted} complete passages of ${plan.passageCount||5} questions; only ${sets.length} available.`);
+    let chosen;
+    if(value==='random'){
+      const shuffled=[...sets].sort(()=>Math.random()-0.5);
+      chosen=shuffled.slice(0,wanted);
+    }else{
+      const first=sets.find(x=>String(x.number)===String(value));
+      if(!first)throw new Error(`${plan.label}: selected passage is no longer available.`);
+      const rest=sets.filter(x=>x!==first).sort((a,b)=>String(a.set_id).localeCompare(String(b.set_id)));
+      chosen=[first,...rest].slice(0,wanted);
+    }
+    chosenSets[plan.part]=chosen;
    }else{
-    chosen[plan.part]=s.map(id=>{const q=(g.byPart[plan.part]||[]).find(x=>x.id===id);if(!q)throw new Error(`${plan.label}: a chosen question is no longer available.`);return q});
+    const set=value==='random'?sets[Math.floor(Math.random()*sets.length)]:sets.find(x=>String(x.number)===String(value));
+    if(!set)throw new Error(`${plan.label}: selected set is no longer available.`);
+    chosenSets[plan.part]=set;
    }
   }
-  // V40: pen-paper = every set in both languages. Find the counterpart of each chosen question first.
-  let pairs={};
-  if(offline){
-   const pr=mockResolvePairs(chosen,g);
-   if(pr.problems.length){mockPairDialog(pr.problems,g,()=>createMockTest());return}
-   pairs=pr.pairs;
-  }
-  const otherLang=g.other?.lang||(selectedLanguage==='ENGLISH'?'ASSAMESE':'ENGLISH');
-  const langs=offline?[selectedLanguage,otherLang]:[selectedLanguage];
-  // V36: the five MAT blocks go in a random order (each block of 4 stays together); V36.1: questions inside a block are shuffled too,
-  // and every booklet series (A–D) gets its own block order.
-  const matParts=MOCK_PLAN.filter(x=>x.section==='MAT').map(x=>x.part);
-  const shuffleMat=!!document.getElementById('mtShuffleMat')?.checked;
-  const shuffleInside=!!document.getElementById('mtShuffleInside')?.checked;
-  const nSeries=offline?Math.min(4,Math.max(1,Number(document.getElementById('mtSeries')?.value)||1)):1;   // V37.1: online = one paper for everyone; sets only for pen-paper
-  const codes=['A','B','C','D'].slice(0,nSeries);
-  const groupId=offline?crypto.randomUUID():null;
-  const _d=new Date(),examCode=offline?`MOCK-${_d.getFullYear()}${String(_d.getMonth()+1).padStart(2,'0')}${String(_d.getDate()).padStart(2,'0')}-${Array.from({length:4},()=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random()*32)]).join('')}`:'';   // V37.2: printed on the booklet, typed as Exam name in the OMR software   // V37: ties the A–D series of one offline test together
-  const orders=[];
-  if(shuffleMat){let guard=0;while(orders.length<nSeries&&guard++<500){const o=mockShuffle(matParts);if(!orders.some(x=>x.join()===o.join()))orders.push(o)}}
-  while(orders.length<nSeries)orders.push(matParts.slice());
-  const roman=['I','II','III','IV','V'];
-  // students are spread over the series at random, as equally as possible
-  const pupils=mockShuffle(studentIds),bySeries=codes.map(()=>[]);
-  pupils.forEach((s,i)=>bySeries[i%nSeries].push(s));
-  const row=(test,q,passageText)=>({mock_test_id:test.id,bank_question_id:q.id,question_number:0,section_code:mockSubjectOfQ(q),part_code:q.part_code,question_text:q.question_text,option_a:q.option_a,option_b:q.option_b,option_c:q.option_c,option_d:q.option_d,correct_option:q.correct_option,passage_id:q.passage_id||null,passage_title:q.passage_title||null,passage_text:passageText!==undefined?(passageText||q.passage_text||null):q.passage_text,image_url:q.image_url,marks:1.25});
-  const createdIds=[],summaryLines=[];
-  try{
-   for(let si=0;si<nSeries;si++){
-    const matOrder=orders[si];
-    const orderedPlans=[...matOrder.map(p=>mockPlanByPart[p]),...MOCK_PLAN.filter(x=>x.section!=='MAT')];
-    const seriesTitle=title;   // V37.2: all sets keep the same name; the set letter is stored in series_code
-    // one question sequence per set; the other language reuses the same order with the counterpart questions
-    const seq=[];
-    for(const plan of orderedPlans){
-     if(plan.unit==='passage'){
-      for(const group of chosen[plan.part]){
-       const gq=group.questions||[],pg=pairs[`g:${plan.part}:${group.number}`],aq=pg?pg.questions:[];
-       const pt=gq.map(x=>String(x.passage_text||'').trim()).find(Boolean)||'',apt=aq.map(x=>String(x.passage_text||'').trim()).find(Boolean)||'';
-       gq.forEach((q,k)=>seq.push({q,alt:aq[k]||null,pt,apt}));
-      }
-     }else{
-      const list=(plan.section==='MAT'&&shuffleInside)?mockShuffle(chosen[plan.part]):chosen[plan.part];
-      list.forEach(q=>seq.push({q,alt:plan.section==='MAT'?q:(pairs['q:'+q.id]||null)}));
-     }
+  const {data:test,error:te}=await sb.from('mock_tests').insert({teacher_id:current.id,title,language:selectedLanguage,time_limit_seconds:7200,status:'published'}).select().single();
+  if(te)throw te;
+  let qrows=[];
+  for(const plan of MOCK_PLAN){
+   const selectedGroups=plan.section==='LANGUAGE' && plan.groupCount ? chosenSets[plan.part] : [chosenSets[plan.part]];
+   const selectedQs=selectedGroups.flatMap(g=>g.questions);
+   const expected=plan.count;
+   if(selectedQs.length!==expected)throw new Error(`${plan.label}: selected groups must contain exactly ${expected} questions.`);
+   if(plan.unit==='passage'){
+    // Store the complete passage on every question in the passage group.
+    // This also repairs banks where only one question row contains the passage text.
+    for(const group of selectedGroups){
+     const groupQuestions=group.questions||[];
+     const passageText=groupQuestions.map(x=>String(x.passage_text||'').trim()).find(Boolean)||'';
+     groupQuestions.forEach(q=>qrows.push({mock_test_id:test.id,bank_question_id:q.id,question_number:0,section_code:q.section_code,part_code:q.part_code,question_text:q.question_text,option_a:q.option_a,option_b:q.option_b,option_c:q.option_c,option_d:q.option_d,correct_option:q.correct_option,passage_id:q.passage_id||null,passage_title:q.passage_title||null,passage_text:passageText||q.passage_text||null,image_url:q.image_url,marks:1.25}));
     }
-    if(seq.length!==80)throw new Error(`The paper has ${seq.length} questions instead of 80.`);
-    if(offline&&seq.some(x=>!x.alt))throw new Error('Some questions have no '+otherLang+' version. Match them and try again.');
-    for(const lg of langs){
-     const primary=lg===selectedLanguage;
-     const {data:test,error:te}=await sb.from('mock_tests').insert({teacher_id:current.id,title:seriesTitle,language:lg,time_limit_seconds:7200,status:'published',...(offline?{delivery_mode:'OFFLINE',series_group_id:groupId,series_code:codes[si],exam_code:examCode}:{})}).select().single();
-     if(te)throw te;createdIds.push(test.id);
-     const qrows=seq.map((it,i)=>{const q=primary?it.q:it.alt,r=row(test,q,primary?it.pt:it.apt);r.question_number=i+1;return r});
-     const {error:qe}=await sb.from('mock_test_questions').insert(qrows);if(qe)throw qe;
-     if(!offline){
-      const recipients=bySeries[si].map(student_id=>({mock_test_id:test.id,student_id}));
-      if(recipients.length){const {error:re}=await sb.from('mock_test_students').insert(recipients);if(re)throw re}
-     }
-    }
-    const recipients=offline?[]:bySeries[si];
-    summaryLines.push(`${nSeries>1?'Series '+codes[si]+(offline?': ':' ('+recipients.length+' student(s)): '):''}`+matOrder.map((p,i)=>`Part ${roman[i]}=${mockPlanByPart[p].label.replace(/^MAT\s*[—-]\s*/,'')}`).join(' → '));
+   }else{
+    qrows.push(...selectedQs.map(q=>({mock_test_id:test.id,bank_question_id:q.id,question_number:0,section_code:q.section_code,part_code:q.part_code,question_text:q.question_text,option_a:q.option_a,option_b:q.option_b,option_c:q.option_c,option_d:q.option_d,correct_option:q.correct_option,passage_id:q.passage_id||null,passage_title:q.passage_title||null,passage_text:q.passage_text,image_url:q.image_url,marks:1.25})));
    }
-   notify(`Mock Test generated successfully.\n\n80 questions · 100 marks · 2 hours\n${offline?'PEN-PAPER test — '+(nSeries*2)+' booklets ('+nSeries+' set(s) × English + Assamese), not visible to students. Exam code: '+examCode+' (booklets print it with -E for English or -A for Assamese; type the printed code as the Exam name in the OMR software, one batch per language). Print the Question Paper PDF of every set, hold the exam on OMR sheets, then use Import OMR.':nSeries>1?nSeries+' booklet series (A–'+codes[nSeries-1]+'), '+studentIds.length+' student(s) shared between them.':(studentIds.length?'Assigned to '+studentIds.length+' student(s).':'No class selected — saved as a DRAFT. Open 🔍 Preview / Edit to check the paper, then press 👥 Assign.')}\n\nMAT block order${shuffleMat?' (random)':''}${shuffleInside?', questions shuffled inside each block':''} — for your reference only; students see Part I–V with directions:\n${summaryLines.join('\n')}`);
-   mockTestManagement();
-  }catch(e){
-   for(const id of createdIds){try{await sb.from('mock_tests').delete().eq('id',id)}catch(_){}}
-   notify('Could not generate Mock Test: '+(e.message||e)+(offline&&/delivery_mode|series_group_id|series_code|exam_code/.test(String(e.message||e))?'\n\nRun V37_MOCK_OFFLINE_OMR.sql in the Supabase SQL Editor first.':''));
   }
+  qrows.forEach((q,i)=>q.question_number=i+1);
+  const {error:qe}=await sb.from('mock_test_questions').insert(qrows);if(qe)throw qe;
+  const recipients=studentIds.map(student_id=>({mock_test_id:test.id,student_id}));
+  const {error:re}=await sb.from('mock_test_students').insert(recipients);if(re)throw re;
+  const summary=MOCK_PLAN.map(x=>`${x.label}: ${Array.isArray(chosenSets[x.part])?chosenSets[x.part].map(g=>g.label).join(', '):chosenSets[x.part].label}`).join('\n');
+  notify(`Mock Test generated successfully.\n\n80 questions\n100 marks\n2 hours\nAssigned to ${recipients.length} student(s).\n\nSelected sets:\n${summary}`);
+  mockTestManagement();
  }catch(e){notify('Could not generate Mock Test: '+(e.message||e))}
 }
 function qpPlainMath(v,dollars=true){
@@ -1642,7 +1367,6 @@ function qpPopupRuntime(){
     const extra=[];if(broken)extra.push(broken+' image(s) could not be loaded');if(leftovers&&mathOk)extra.push(leftovers+' formula(s) converted to plain text');
     say('Ready — '+imgs.length+' image(s) loaded'+(extra.length?' · '+extra.join(' · '):'')+'.',broken>0);
     window.__qpReady=true;
-    if(typeof window.__qpHook==='function'){try{await window.__qpHook();}catch(e){console.error(e);try{window.print();}catch(_){}}return;}
     setTimeout(()=>{try{window.focus();window.print();}catch(_){}} ,300);
   })();
 }
@@ -1702,126 +1426,6 @@ function jnvstPdfOption(q,o){
   const v=q?.['option_'+o.toLowerCase()];
   return `<div class="jnvst-option"><b>(${o})</b> ${jnvstPdfEscape(v||'')}</div>`;
 }
-/* V36.2: the "[IMAGE QUESTION]" placeholder is never printed; the picture is the question. */
-function jnvstPdfRealText(t){const s=String(t==null?'':t).trim();return s&&!/^\[(?:PDF\/)?IMAGE QUESTION[^\]]*\]$/i.test(s)?s:''}
-/* V36.2: stop blank pages. A .jnvst-page used to be exactly one page tall (min-height:297mm) with a forced break after it, so a
-   sub-pixel overflow (or content ending exactly at a page end) produced an empty page. Each block is now sized to a whole number of
-   pages minus 2px, and pages are separated with break-before instead of break-after. Runs after the images have loaded. */
-/* ===== V56: engine-independent pagination of the mock paper. Every printed sheet is its own fixed-size block (A4, same margins,
-   own footer + page number), so footers stay aligned in Chrome, Edge and Firefox; nothing depends on box-decoration-break. ===== */
-async function jnvstPdfPaginate(doc){
-  const win=doc.defaultView||window;
-  if(doc.body.dataset.jnvstPaginated==='1')return;doc.body.dataset.jnvstPaginated='1';
-  try{await doc.fonts.ready}catch(_){}
-  await Promise.all([...doc.images].map(im=>im.complete?1:new Promise(r=>{im.onload=im.onerror=r;setTimeout(r,4000)})));
-  const mm=v=>v/25.4*96,PH=mm(297),TOP=mm(13),BOT=mm(17),U=PH-TOP-BOT-6,COLW=mm(81);
-  const root=doc.querySelector('.mock-paper');if(!root)return;
-  const cs=el=>win.getComputedStyle(el);
-  const H=el=>{const c=cs(el);return el.getBoundingClientRect().height+(parseFloat(c.marginTop)||0)+(parseFloat(c.marginBottom)||0)};
-  const HEAD=/jnvst-(section-head|part-head|directions)\b/;
-  const mk=cls=>{const d=doc.createElement('div');d.className=cls;return d};
-  const pages=[...root.querySelectorAll(':scope > .jnvst-page')];
-  const sheetsOut=[];
-  for(const p of pages){
-    const foot=p.querySelector(':scope > .jnvst-footer');
-    const isSection=!!p.querySelector(':scope > .jnvst-section-head');
-    if(!isSection){p.classList.add('jnvst-sheet');sheetsOut.push({el:p,label:null});continue}
-    const spans=foot?[...foot.querySelectorAll('span')]:[];
-    const left=spans[0]?spans[0].textContent:'',label=spans[1]?spans[1].textContent:'';
-    const kids=[...p.children].filter(c=>c!==foot);
-    // measuring box for two-column questions
-    const meas=mk('jnvst-two-col-measure');meas.style.cssText='position:absolute;left:-9999px;top:0;visibility:hidden;width:'+COLW+'px';root.appendChild(meas);
-    const units=[];let pend=[];
-    const push=(els,col)=>{units.push({els:pend.concat(els),col,h:0});pend=[]};
-    for(let i=0;i<kids.length;i++){const k=kids[i];
-      if(k.classList.contains('jnvst-two-col')){if(pend.length)push([],false);[...k.children].forEach(q=>{const cl=q.cloneNode(true);meas.appendChild(cl);const h=H(cl);meas.removeChild(cl);units.push({els:pend.concat([q]),col:true,h:h+pend.reduce((s,e)=>s+H(e),0)});pend=[]});continue}
-      if(HEAD.test(k.className)){pend.push(k);continue}
-      if(k.classList.contains('jnvst-passage')){pend.push(k);continue}
-      push([k],false);
-    }
-    if(pend.length)push([],false);
-    const measure=()=>{units.forEach(u=>{if(u.col){const cl=u.els[0].cloneNode(true);meas.appendChild(cl);u.h=H(cl);meas.removeChild(cl)}else u.h=u.els.reduce((s,e)=>s+H(e),0)})};
-    const layout=()=>{
-      const out=[];let sheet=null,y=0,cols=null,ci=0,cy=[0,0],cStart=0;
-      const newSheet=()=>{const s=mk('jnvst-page jnvst-sheet');s.dataset.label=label;s.dataset.left=left;p.parentNode.insertBefore(s,p);out.push(s);sheet=s;y=0;cols=null;return s};
-      const newCols=()=>{const w=mk('jnvst-cols');w.style.cssText='display:flex;gap:12mm;align-items:flex-start';const c1=mk('jnvst-col'),c2=mk('jnvst-col');[c1,c2].forEach(c=>c.style.cssText='width:81mm;flex:none');w.appendChild(c1);w.appendChild(c2);sheet.appendChild(w);cols=[c1,c2];ci=0;cy=[0,0];cStart=y};
-      const closeCols=()=>{if(cols){y=cStart+Math.max(cy[0],cy[1]);cols=null}};
-      for(const u of units){
-        if(!sheet)newSheet();
-        if(!u.col){
-          closeCols();
-          if(y>0&&y+u.h>U)newSheet();
-          u.els.forEach(e=>sheet.appendChild(e));
-          if(u.h>U){const z=U/u.h;u.els.forEach(e=>e.style.zoom=String(z*0.99));y+=U}else y+=u.h;
-        }else{
-          if(!cols){if(y>0&&U-y<u.h+4)newSheet();newCols()}
-          if(cy[ci]+u.h>U-cStart&&cy[ci]>0){
-            if(ci===0)ci=1;else{closeCols();newSheet();newCols()}
-            if(cy[ci]+u.h>U-cStart&&cy[ci]>0){closeCols();newSheet();newCols()}
-          }
-          u.els.forEach(e=>cols[ci].appendChild(e));cy[ci]+=u.h;
-        }
-      }
-      closeCols();
-      return {out,last:y};
-    };
-    // a last sheet holding only a few lines is avoided by shrinking the section a little (max 10%)
-    let res=null;
-    for(const z of [1,.96,.93,.9]){
-      if(res){units.forEach(u=>u.els.forEach(e=>p.insertBefore(e,foot||null)));res.out.forEach(s=>s.remove())}
-      units.forEach(u=>u.els.forEach(e=>{e.style.zoom=z===1?'':String(z)}));
-      measure();
-      res=layout();
-      if(!(res.out.length>1&&res.last<0.14*U))break;
-    }
-    meas.remove();
-    const out=res.out;
-    out.forEach(s=>{p.parentNode.insertBefore(s,p);sheetsOut.push({el:s,label:s.dataset.label,left:s.dataset.left})});
-    p.remove();
-  }
-  // footer + page number on every sheet
-  const all=[...root.querySelectorAll(':scope > .jnvst-page')];
-  all.forEach((s,i)=>{
-    const n=i+1,info=sheetsOut.find(x=>x.el===s);
-    let foot=s.querySelector(':scope > .jnvst-footer');
-    if(info&&info.label!==null){
-      foot=doc.createElement('div');foot.className='jnvst-footer';
-      const a=doc.createElement('span'),b=doc.createElement('span');a.textContent=info.left||'';b.textContent=info.label+' · Page '+n;foot.appendChild(a);foot.appendChild(b);s.appendChild(foot);
-    }else if(foot){const sp=foot.querySelectorAll('span');const last=sp[sp.length-1];if(last&&/^Page\s*\d+$/i.test(last.textContent.trim()))last.textContent='Page '+n}
-  });
-  doc.querySelectorAll('.jnvst-sheet').forEach(s=>s.classList.add('jnvst-sheet-ready'));
-}
-
-function jnvstPdfFixPages(doc){
-  // Sizes every .jnvst-page to whole sheets. Top/bottom padding is repeated on every sheet (box-decoration-break:clone),
-  // so each sheet holds U = sheet height - top padding - bottom padding of content. The footer lives in the bottom padding.
-  const PH=297/25.4*96, SAFE=22;
-  doc.querySelectorAll('.jnvst-page').forEach(p=>{
-    const cs=getComputedStyle(p);
-    const clone=/clone/.test(cs.getPropertyValue('box-decoration-break')||cs.getPropertyValue('-webkit-box-decoration-break'))&&cs.boxSizing==='content-box';
-    const pt=parseFloat(cs.paddingTop)||0,pb=parseFloat(cs.paddingBottom)||0;
-    p.style.minHeight='0';p.style.height='auto';
-    const foot=p.querySelector(':scope > .jnvst-footer');
-    const kids=[...p.children].filter(c=>c!==foot);
-    const setZoom=z=>kids.forEach(c=>{c.style.zoom=z===1?'':z});
-    setZoom(1);
-    const U=clone?PH-pt-pb:PH;                                   // content height of one sheet
-    const fb=foot?(parseFloat(getComputedStyle(foot).bottom)||0):0;
-    const reserve=clone?0:(foot?foot.offsetHeight:0)+fb+8;       // legacy: footer sits inside the content area
-    const base=clone?pt:0;
-    const bottom=()=>{const top=p.getBoundingClientRect().top;let b=0;kids.forEach(c=>{b=Math.max(b,c.getBoundingClientRect().bottom-top)});return Math.max(0,b-base)};
-    let cb=bottom(),n=Math.max(1,Math.ceil((cb+reserve+SAFE)/U));
-    // a last sheet holding only a few lines is not wanted: shrink the section (max 14%) onto the previous sheet
-    if(n>1&&(cb+reserve+SAFE)-(n-1)*U<0.10*U&&((n-1)*U-reserve-SAFE)/cb>=0.86)n--;
-    if(cb+reserve+SAFE>n*U){
-      let z=1;
-      for(let k=0;k<6&&cb+reserve+SAFE>n*U;k++){z=Math.max(.86,z*((n*U-reserve-SAFE)/cb)*.995);setZoom(z);cb=bottom();if(z<=.86)break}
-      if(cb+reserve+SAFE>n*U){setZoom(1);cb=bottom();n=Math.max(1,Math.ceil((cb+reserve+SAFE)/U))}
-    }
-    if(clone){p.style.height=(n*U-2)+'px'}                          // content-box height; padding is added per sheet
-    else{p.style.height=(n*PH-2)+'px'}
-  });
-}
 function jnvstPdfQuestion(q){
   const hasImage=!!String(q?.image_url||'').trim();
   // MAT / image-based questions contain the question figure AND all four
@@ -1839,7 +1443,7 @@ function jnvstPdfQuestion(q){
       <div class="jnvst-qnum">${q.question_number}.</div>
       <div class="jnvst-qbody">
         ${q.image_url?`<img class="jnvst-question-image" src="${esc(q.image_url)}" alt="">`:''}
-        ${(()=>{const qt=jnvstPdfRealText(q.question_text);return qt?`<div class="jnvst-qtext">${jnvstPdfEscape(qt)}</div>`:''})()}
+        ${q.question_text?`<div class="jnvst-qtext">${jnvstPdfEscape(q.question_text)}</div>`:''}
         ${opts}
       </div>
     </div>
@@ -1906,7 +1510,6 @@ function jnvstPdfGeneralInstructions(){
     </ol>
   </div>`;
 }
-function jnvstExamYear(test){const d=new Date(test?.created_at||Date.now());return d.getMonth()>=5?d.getFullYear()+1:d.getFullYear()}   // JNVST Class VI is held early next year
 function jnvstPdfBookletMeta(test){
   // Deterministic per Mock Test: the same test always gets the same booklet
   // number/code, while different tests normally receive different values.
@@ -1916,8 +1519,7 @@ function jnvstPdfBookletMeta(test){
   h>>>=0;
   const bookletNo=String(100000+(h%900000));
   const codes=['A','B','C','D'];
-  const sm=String(test?.title||'').match(/\bSeries ([A-D])\s*$/);   // V36.1: series tests print their own code
-  const code=test?.series_code?String(test.series_code).toUpperCase():sm?sm[1]:codes[h%4];   // V37.2: pen-paper sets print their own set letter
+  const code=codes[h%4];
   return {bookletNo,code};
 }
 async function generateMockTestPDF(testId){
@@ -1926,7 +1528,7 @@ async function generateMockTestPDF(testId){
   w.document.write('<!doctype html><html><head><title>Preparing question paper...</title></head><body style="font-family:Arial,sans-serif;padding:30px">Preparing JNVST-style question paper…</body></html>');
   try{
     const [{data:test,error:te},{data:qs,error:qe}]=await Promise.all([
-      (async()=>{let r=await sb.from('mock_tests').select('id,title,language,time_limit_seconds,created_at,series_code,exam_code').eq('id',testId).eq('teacher_id',current.id).single();if(r.error)r=await sb.from('mock_tests').select('id,title,language,time_limit_seconds,created_at').eq('id',testId).eq('teacher_id',current.id).single();return r})(),
+      sb.from('mock_tests').select('id,title,language,time_limit_seconds,created_at').eq('id',testId).eq('teacher_id',current.id).single(),
       sb.from('mock_test_questions').select('*').eq('mock_test_id',testId).order('question_number')
     ]);
     if(te)throw te;
@@ -1934,11 +1536,10 @@ async function generateMockTestPDF(testId){
     if(!qs?.length)throw new Error('No generated questions were found for this Mock Test.');
     const booklet=jnvstPdfBookletMeta(test);
     const lang=test.language==='ENGLISH'?'ENGLISH':test.language==='ASSAMESE'?'ASSAMESE':'COMMON';
-    const mediumTag=(test.series_code&&lang!=='COMMON')?' · '+(lang==='ASSAMESE'?'Assamese':'English')+' Medium':'';
     const byPart={};
     qs.forEach(q=>(byPart[q.part_code]??=[]).push(q));
 
-    const matOrder=[];qs.filter(q=>q.section_code==='MAT').slice().sort((a,b)=>a.question_number-b.question_number).forEach(q=>{if(!matOrder.includes(q.part_code))matOrder.push(q.part_code)});
+    const matOrder=['MAT_PATTERN','MAT_SERIES','MAT_GEOMETRICAL','MAT_MIRROR','MAT_EMBEDDED'];
     const matQs=matOrder.flatMap(p=>byPart[p]||[]);
     const evsMcq=(byPart.EVS_MCQ||[]).sort((a,b)=>a.question_number-b.question_number);
     const evsPass=(byPart.EVS_PASSAGE||[]).sort((a,b)=>a.question_number-b.question_number);
@@ -1954,11 +1555,11 @@ async function generateMockTestPDF(testId){
     ];
 
     const firstPage=`<div class="jnvst-page">
-      <div class="jnvst-topline"><span>Test Booklet No. <b>${booklet.bookletNo}</b></span><span>Test Booklet Code <b>${booklet.code}</b></span>${test.exam_code?`<span>Exam Code <b>${esc(mockBookletExamCode(test))}</b></span>`:''}</div>
+      <div class="jnvst-topline"><span>Test Booklet No. <b>${booklet.bookletNo}</b></span><span>Test Booklet Code <b>${booklet.code}</b></span></div>
       <div class="jnvst-header">
-        <div class="jnvst-institute">SWARUP SIR'S KNOWLEDGE HUB</div>
-        <div class="jnvst-title">JAWAHAR NAVODAYA VIDYALAYA SELECTION TEST FOR VI- ${jnvstExamYear(test)}</div>
-        <div class="jnvst-mock-badge">Mock Test</div>
+        <div class="jnvst-title">JAWAHAR NAVODAYA VIDYALAYA SELECTION TEST — STYLE MOCK PAPER</div>
+        <div class="jnvst-subtitle">CLASS VI — MOCK TEST</div>
+        <div class="jnvst-mock-badge">${esc(test.title||'MOCK TEST')}</div>
       </div>
       <table class="jnvst-fields">
         <tr><td class="label">Test Booklet No.</td><td class="jnvst-booklet-number">${booklet.bookletNo}</td><td class="label">Test Booklet Code</td><td class="jnvst-booklet-code">${booklet.code}</td></tr>
@@ -1966,11 +1567,10 @@ async function generateMockTestPDF(testId){
         <tr><td class="label">Name of the Candidate</td><td colspan="3">&nbsp;</td></tr>
         <tr><td class="label">Signature of the Candidate</td><td colspan="3">&nbsp;</td></tr>
         <tr><td class="label">Time</td><td>2 Hours</td><td class="label">Maximum Marks</td><td>100</td></tr>
-        ${lang!=='COMMON'?`<tr><td class="label">Medium of the Paper</td><td colspan="3"><b>${lang==='ASSAMESE'?'ASSAMESE (অসমীয়া)':'ENGLISH'}</b></td></tr>`:''}
       </table>
       ${jnvstPdfGeneralInstructions()}
       <div class="jnvst-first-page-credit"><span>Swarup Sir's Knowledge Hub</span><span>(c)Swarup Sir, Ph: 98643-90279</span></div>
-      <div class="jnvst-footer"><span>${esc(test.title||'JNVST Mock Test')}${mediumTag}</span><span>Page 1</span></div>
+      <div class="jnvst-footer"><span>${esc(test.title||'JNVST Mock Test')}</span><span>Page 1</span></div>
     </div>`;
 
     let pages=firstPage;
@@ -1985,12 +1585,10 @@ async function generateMockTestPDF(testId){
       MAT_MIRROR:'Sub-Part D — Questions 13 to 16',
       MAT_EMBEDDED:'Sub-Part E — Questions 17 to 20'
     };
-    const ROMAN=['I','II','III','IV','V'];
-    for(const [bi,code] of matOrder.entries()){
+    for(const [code] of partGroups){
       const arr=(byPart[code]||[]).sort((a,b)=>a.question_number-b.question_number);
       if(arr.length){
-        const first=arr[0].question_number,last=arr[arr.length-1].question_number;
-        matHtml+=`<div class="jnvst-part-head">${jnvstPartWord(lang)} ${ROMAN[bi]||bi+1}</div><div class="jnvst-directions"><b>${jnvstDirWord(lang)} :</b> ${esc(jnvstMatDirection(code,first,last,true,lang))}</div>${jnvstPdfGroupQuestions(arr)}`;
+        matHtml+=`<div class="jnvst-part-head">${subTitles[code]}</div><div class="jnvst-directions"><b>Directions :</b> ${esc(dirByPart[code]||'')}</div>${jnvstPdfGroupQuestions(arr)}`;
       }
     }
     matHtml+=`<div class="jnvst-footer"><span>${esc(test.title||'JNVST Mock Test')}</span><span>Section I — Part 1</span></div></div>`;
@@ -1999,7 +1597,7 @@ async function generateMockTestPDF(testId){
     // Section I — Part 2: EVS. Standalone 15 questions followed by one passage
     // and five passage-based questions.
     let evsHtml=`<div class="jnvst-page"><div class="jnvst-section-head">SECTION — I<br>PART — 2<br>ENVIRONMENTAL STUDIES (EVS)</div>`;
-    evsHtml+=`<div class="jnvst-directions"><b>${jnvstDirWord(lang)} :</b> ${esc(jnvstDirText('EVS',lang))}</div>`;
+    evsHtml+=`<div class="jnvst-directions"><b>Directions :</b> ${esc(JNVST_PDF_DIRECTIONS.EVS)}</div>`;
     evsHtml+=jnvstPdfGroupQuestions(evsMcq);
     if(evsPass.length){
       evsHtml+=jnvstPdfPassage(evsPass[0].passage_title||'Passage',evsPass[0].passage_text||'');
@@ -2010,14 +1608,14 @@ async function generateMockTestPDF(testId){
 
     // Section II — Arithmetic
     let arHtml=`<div class="jnvst-page"><div class="jnvst-section-head">SECTION — II<br>ARITHMETIC TEST</div>
-      <div class="jnvst-directions"><b>${jnvstDirWord(lang)} :</b> ${esc(jnvstDirText('ARITHMETIC',lang))}</div>
+      <div class="jnvst-directions"><b>Directions :</b> ${esc(JNVST_PDF_DIRECTIONS.ARITHMETIC)}</div>
       <div class="jnvst-two-col">${jnvstPdfGroupQuestions(arithmetic)}</div>
       <div class="jnvst-footer"><span>${esc(test.title||'JNVST Mock Test')}</span><span>Section II</span></div></div>`;
     pages+=arHtml;
 
     // Section III — Language, preserving each passage before its five questions.
     let langHtml=`<div class="jnvst-page"><div class="jnvst-section-head">SECTION — III<br>LANGUAGE TEST</div>
-      <div class="jnvst-directions"><b>${jnvstDirWord(lang)} :</b> ${esc(jnvstDirText('LANGUAGE',lang))}</div>
+      <div class="jnvst-directions"><b>Directions :</b> ${esc(JNVST_PDF_DIRECTIONS.LANGUAGE)}</div>
       ${jnvstPdfQuestionSection(language)}
       <div class="jnvst-footer"><span>${esc(test.title||'JNVST Mock Test')}</span><span>Section III</span></div></div>`;
     pages+=langHtml;
@@ -2028,94 +1626,40 @@ async function generateMockTestPDF(testId){
     // The previous implementation referenced an undefined `css_add` variable,
     // which caused PDF generation to fail before the print preview opened.
     const css_add=[...document.querySelectorAll('style')].map(s=>s.textContent||'').join('\n');
-    const css_pages='.jnvst-page{page-break-after:auto!important;break-after:auto!important}.jnvst-page+.jnvst-page{page-break-before:always!important;break-before:page!important}';
     w.document.open();
-    // V42: same maths runtime as the Question Paper Generator (MathJax in the print window, plain-text fallback),
-    // then size the sections to whole sheets AFTER the formulas are typeset, then print.
-    const hook=`window.__qpHook=async function(){await jnvstPdfPaginate(document);await new Promise(function(r){setTimeout(r,300)});window.focus();window.print();};`;
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(test.title||'JNVST Mock Test')} - Question Paper</title><style>${css_add}${css_pages}</style></head><body><div class="jnvst-paper mock-paper">${pages}</div><script>${jnvstPdfPaginate.toString()};${hook}${qpPlainMath.toString()};(${qpPopupRuntime.toString()})();<\/script></body></html>`);
+    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(test.title||'JNVST Mock Test')} - Question Paper</title><style>${css_add}</style></head><body><div class="jnvst-paper">${pages}</div></body></html>`);
     w.document.close();
+    const waitForImages=async()=>{
+      const images=[...w.document.images];
+      await Promise.all(images.map(img=>new Promise(resolve=>{
+        if(img.complete)return resolve();
+        img.onload=resolve;img.onerror=resolve;
+      })));
+      setTimeout(()=>{w.focus();w.print();},300);
+    };
+    await waitForImages();
   }catch(e){
     try{w.close()}catch(_){}
     notify('Could not generate the JNVST-style Question Paper PDF: '+(e.message||e));
   }
 }
-/* ===== V55: filters for Mock Test Results ===== */
-function mockResBase(t){return String(t.title||'').replace(/\s+—\s+Series\s+[A-D]\s*$/,'')}
-function mockResRowHtml(a){const R=window.mockRes,t=R.tests.find(x=>x.id===a.mock_test_id)||{};const p=R.pm.get(a.student_id)||{};return `<tr><td>${esc(t.title||'')}</td><td>${esc(p.full_name||'')}</td><td>${esc(p.roll_no||'')}</td><td>${esc(t.language==='ENGLISH'?'English':t.language==='ASSAMESE'?'Assamese':'Common')}</td><td>${Number(a.score||0).toFixed(2)}</td><td>${Number(a.percentage||0).toFixed(2)}</td><td>${esc(a.status)}</td><td>${Number(a.leave_count||0)?'<b style="color:#b91c1c">'+Number(a.leave_count)+'×</b>':'—'}${a.auto_submitted?' <span class="muted">(auto)</span>':''}</td><td>${a.submitted_at?new Date(a.submitted_at).toLocaleString():'—'}</td><td>${a.status==='submitted'?`<div class="actions"><button class="secondary" onclick="viewMockTeacherAttempt('${a.id}')">👁 View Response</button><button onclick="generateMockResultPDF('${a.id}')">📄 PDF</button>${a.source==='OMR'?`<button class="danger" onclick="deleteMockOmrImport('${t.series_group_id||t.id}','${a.student_id}','${esc(p.full_name||'')}')">🗑 Delete import</button>`:`<button class="secondary" title="Open the same attempt again; answers are kept and the student continues" onclick="reassignMockAttempt('${a.id}','resume','${esc(p.full_name||'')}',${Math.max(5,Math.floor((new Date(a.end_at)-new Date(a.submitted_at||a.end_at))/60000)||0)})">↩ Re-assign (continue)</button><button class="danger" title="Delete this attempt; the student starts again from question 1" onclick="reassignMockAttempt('${a.id}','fresh','${esc(p.full_name||'')}')">⟲ Fresh re-assign</button>`}</div>`:'—'}</td></tr>`}
-function mockResFiltered(){
-  const R=window.mockRes,f=R.f||{};const q=String(f.q||'').trim().toLowerCase();
-  const num=v=>v===''||v==null||isNaN(Number(v))?null:Number(v);const mn=num(f.min),mx=num(f.max);
-  let rows=R.ats.filter(a=>{const t=R.tests.find(x=>x.id===a.mock_test_id)||{},p=R.pm.get(a.student_id)||{};
-    if(f.test&&mockResBase(t)!==f.test)return false;
-    if(f.set&&String(t.series_code||'').toUpperCase()!==f.set)return false;
-    if(f.lang&&String(t.language||'').toUpperCase()!==f.lang)return false;
-    if(f.mode&&((a.source==='OMR')?'OMR':'ONLINE')!==f.mode)return false;
-    if(f.status&&a.status!==f.status)return false;
-    const sc=Number(a.score||0);if(mn!=null&&sc<mn)return false;if(mx!=null&&sc>mx)return false;
-    if(f.left==='yes'&&!(Number(a.leave_count||0)>0))return false;if(f.left==='no'&&Number(a.leave_count||0)>0)return false;
-    if(q&&!(String(p.full_name||'').toLowerCase().includes(q)||String(p.roll_no||'').toLowerCase().includes(q)))return false;
-    return true});
-  const by={score_d:(a,b)=>Number(b.score||0)-Number(a.score||0),score_a:(a,b)=>Number(a.score||0)-Number(b.score||0),
-    roll:(a,b)=>String(R.pm.get(a.student_id)?.roll_no||'').localeCompare(String(R.pm.get(b.student_id)?.roll_no||''),undefined,{numeric:true}),
-    name:(a,b)=>String(R.pm.get(a.student_id)?.full_name||'').localeCompare(String(R.pm.get(b.student_id)?.full_name||'')),
-    left:(a,b)=>Number(b.leave_count||0)-Number(a.leave_count||0)};
-  if(by[f.sort])rows=rows.slice().sort(by[f.sort]);
-  return rows;
-}
-function mockResSet(k,v){window.mockRes.f[k]=v;mockResPaint(k==='q'?'keepFocus':'')}
-function mockResClear(){window.mockRes.f={};mockResPaint()}
-function mockResPaint(keep){
-  const R=window.mockRes,f=R.f||{},box=document.getElementById('mockResFilter'),body=document.getElementById('mockResBody');if(!box||!body)return;
-  const bases=[...new Set(R.tests.map(mockResBase))],sets=[...new Set(R.tests.map(x=>String(x.series_code||'').toUpperCase()).filter(Boolean))].sort(),langs=[...new Set(R.tests.map(x=>String(x.language||'').toUpperCase()).filter(Boolean))];
-  const opt=(v,l,cur)=>`<option value="${esc(v)}" ${String(cur||'')===String(v)?'selected':''}>${esc(l)}</option>`;
-  const sel=(k,label,opts)=>`<div><label class="small muted">${label}</label><select style="width:auto" onchange="mockResSet('${k}',this.value)">${opts}</select></div>`;
-  if(keep!=='keepFocus'||!document.getElementById('mrQ')){
-    box.innerHTML=`<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end;margin:8px 0 6px">
-      ${sel('test','Mock Test',opt('','All mock tests',f.test)+bases.map(b=>opt(b,b,f.test)).join(''))}
-      ${sel('set','Set / Series',opt('','All sets',f.set)+sets.map(s=>opt(s,'Set '+s,f.set)).join(''))}
-      ${sel('lang','Medium',opt('','All media',f.lang)+langs.map(l=>opt(l,l==='ASSAMESE'?'Assamese':l==='ENGLISH'?'English':'Common',f.lang)).join(''))}
-      ${sel('mode','Type',opt('','Online + Pen-paper',f.mode)+opt('ONLINE','Online',f.mode)+opt('OMR','Pen-paper (OMR)',f.mode))}
-      ${sel('status','Status',opt('','Any status',f.status)+opt('submitted','Submitted',f.status)+opt('in_progress','In progress',f.status))}
-      <div><label class="small muted">Marks from</label><input type="number" style="width:90px" value="${esc(f.min??'')}" onchange="mockResSet('min',this.value)"></div>
-      <div><label class="small muted">to</label><input type="number" style="width:90px" value="${esc(f.max??'')}" onchange="mockResSet('max',this.value)"></div>
-      ${sel('left','Left test',opt('','Any',f.left)+opt('yes','Left at least once',f.left)+opt('no','Never left',f.left))}
-      ${sel('sort','Sort by',opt('','Latest submitted',f.sort)+opt('score_d','Marks: high → low',f.sort)+opt('score_a','Marks: low → high',f.sort)+opt('roll','Roll No',f.sort)+opt('name','Name',f.sort)+opt('left','Most times left',f.sort))}
-      <div><label class="small muted">Name / Roll No</label><input id="mrQ" style="width:150px" value="${esc(f.q||'')}" oninput="mockResSet('q',this.value)"></div>
-      <button class="secondary" onclick="mockResClear()">✕ Clear</button><button class="secondary" onclick="mockResExcel()">⬇ Excel</button></div><div id="mockResCount" class="small muted" style="margin-bottom:6px"></div>`;
-  }
-  const rows=mockResFiltered();
-  document.getElementById('mockResCount').textContent=`Showing ${rows.length} of ${R.ats.length} result(s)`+(rows.length?` · average marks ${(rows.reduce((s,a)=>s+Number(a.score||0),0)/rows.length).toFixed(2)} · highest ${Math.max(...rows.map(a=>Number(a.score||0))).toFixed(2)}`:'');
-  body.innerHTML=rows.map(mockResRowHtml).join('')||'<tr><td colspan="10">No results match these filters.</td></tr>';
-}
-function mockResExcel(){
-  if(typeof XLSX==='undefined')return notify('Excel library not loaded.');const R=window.mockRes;
-  const data=mockResFiltered().map(a=>{const t=R.tests.find(x=>x.id===a.mock_test_id)||{},p=R.pm.get(a.student_id)||{};return {'Mock Test':mockResBase(t),Set:String(t.series_code||'').toUpperCase(),Medium:t.language||'',Type:a.source==='OMR'?'Pen-paper':'Online','Roll No':p.roll_no||'',Student:p.full_name||'',Marks:Number(a.score||0),'%':Number(a.percentage||0),Status:a.status,'Times left test':Number(a.leave_count||0),Submitted:a.submitted_at?new Date(a.submitted_at).toLocaleString():''}});
-  if(!data.length)return notify('Nothing to export.');
-  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(data),'Results');XLSX.writeFile(wb,'Mock_Test_Results.xlsx');
-}
-
-async function mockTeacherResults(only){
-  const onlyIds=Array.isArray(only)?only:null;
-  let {data:tests,error}=await sb.from('mock_tests').select('*').eq('teacher_id',current.id).order('created_at',{ascending:false});
+async function mockTeacherResults(){
+  const {data:tests,error}=await sb.from('mock_tests').select('*').eq('teacher_id',current.id).order('created_at',{ascending:false});
   if(error)return notify(error.message);
-  if(onlyIds)tests=(tests||[]).filter(x=>onlyIds.includes(x.id));
   const ids=(tests||[]).map(x=>x.id);
   const {data:ats,error:ae}=await sb.from('mock_test_attempts').select('*').in('mock_test_id',ids.length?ids:['00000000-0000-0000-0000-000000000000']).order('submitted_at',{ascending:false});
   if(ae)return notify(ae.message);
   const pids=[...new Set((ats||[]).map(x=>x.student_id))];
   const {data:ps}=pids.length?await sb.from('profiles').select('id,full_name,roll_no').in('id',pids):{data:[]};
   const pm=new Map((ps||[]).map(x=>[x.id,x]));
-  window.mockRes={ats:ats||[],tests:tests||[],pm,f:onlyIds?{}:(window.mockRes?.f||{})};
   render(`<div class="wrap">${header('Mock Test Results')}
     <div class="card">
       <h2>📊 Mock Test Results</h2>
-      ${onlyIds?`<p><b>${esc(String(tests[0]?.title||'').replace(/\s+—\s+Series\s+[A-D]\s*$/,''))}</b> · <a href="#" onclick="mockTeacherResults();return false">show all tests</a></p>`:''}
-      <p class="muted">You can open every student's answers with the explanations <b>before</b> you approve the results. View student responses and generate the printable Mock Test Result Sheet.</p>
-      <div id="mockResFilter"></div>
-      <div style="overflow:auto"><table><thead><tr><th>Test</th><th>Student</th><th>Roll No</th><th>Language</th><th>Score</th><th>%</th><th>Status</th><th title="How many times the student left the test screen (switched app / tab, minimised or went back)">Left test</th><th>Submitted</th><th>Action</th></tr></thead><tbody id="mockResBody"></tbody></table></div>
+      <p class="muted">View student responses and generate the printable Mock Test Result Sheet.</p>
+      <div style="overflow:auto"><table><thead><tr><th>Test</th><th>Student</th><th>Roll No</th><th>Language</th><th>Score</th><th>%</th><th>Status</th><th>Submitted</th><th>Report</th></tr></thead>
+      <tbody>${(ats||[]).map(a=>{const t=(tests||[]).find(x=>x.id===a.mock_test_id)||{};const p=pm.get(a.student_id)||{};return `<tr><td>${esc(t.title||'')}</td><td>${esc(p.full_name||'')}</td><td>${esc(p.roll_no||'')}</td><td>${esc(t.language==='ENGLISH'?'English':t.language==='ASSAMESE'?'Assamese':'Common')}</td><td>${Number(a.score||0).toFixed(2)}</td><td>${Number(a.percentage||0).toFixed(2)}</td><td>${esc(a.status)}</td><td>${a.submitted_at?new Date(a.submitted_at).toLocaleString():'—'}</td><td>${a.status==='submitted'?`<div class="actions"><button class="secondary" onclick="viewMockTeacherAttempt('${a.id}')">👁 View Response</button><button onclick="generateMockResultPDF('${a.id}')">📄 PDF</button></div>`:'—'}</td></tr>`}).join('')||'<tr><td colspan="9">No attempts yet.</td></tr>'}</tbody></table></div>
       <div class="actions" style="margin-top:15px;flex-wrap:wrap">${(tests||[]).map(t=>`<button class="${t.results_released?'secondary':''}" onclick="toggleMockResultsRelease('${t.id}',${t.results_released?'false':'true'})">${t.results_released?'🔒 Hide Results: ':'✓ Approve Results: '}${esc(t.title||'Mock Test')}</button>`).join('')}<button onclick="mockTestManagement()">← Mock Test Management</button><button class="secondary" onclick="teacherHome()">Dashboard</button></div>
-    </div></div>`);mockResPaint()
+    </div></div>`)
 }
 async function loadMockTeacherAttempt(attemptId){
   const {data:a,error:ae}=await sb.from('mock_test_attempts').select('*,mock_tests(*)').eq('id',attemptId).single();
@@ -2129,28 +1673,24 @@ async function loadMockTeacherAttempt(attemptId){
   ]);
   if(qe)throw qe;if(ane)throw ane;if(pe)throw pe;
   const amap=new Map((ans||[]).map(x=>[x.question_id,String(x.selected_option||'').toUpperCase()]));
-  const bids=[...new Set((qs||[]).map(q=>q.bank_question_id).filter(Boolean))],emap=new Map();
-  for(let i=0;i<bids.length;i+=100){const {data:bq}=await sb.from('mock_question_bank').select('id,explanation,explanation_as').in('id',bids.slice(i,i+100));(bq||[]).forEach(b=>emap.set(b.id,b))}
-  const asm=String(test.language||'').toUpperCase()==='ASSAMESE';
-  const rows=(qs||[]).map(q=>{const student=amap.get(q.id)||'';const key=String(q.correct_option||'').toUpperCase();const b=emap.get(q.bank_question_id)||{};return {...q,explanation:(asm&&b.explanation_as)||b.explanation||'',student_answer:student,correct:key,is_answered:!!student,is_correct:!!student&&student===key}});
+  const rows=(qs||[]).map(q=>{const student=amap.get(q.id)||'';const key=String(q.correct_option||'').toUpperCase();return {...q,student_answer:student,correct:key,is_answered:!!student,is_correct:!!student&&student===key}});
   const subjects={};
-  rows.forEach(q=>{const k=mockSubjectOfQ(q);if(!subjects[k])subjects[k]={questions:0,correct:0,wrong:0,unanswered:0,marks:0};const s=subjects[k];s.questions++;if(!q.student_answer)s.unanswered++;else if(q.is_correct){s.correct++;s.marks+=Number(q.marks||1.25)}else s.wrong++});
+  rows.forEach(q=>{const k=mockSubjectLabel(q.section_code);if(!subjects[k])subjects[k]={questions:0,correct:0,wrong:0,unanswered:0,marks:0};const s=subjects[k];s.questions++;if(!q.student_answer)s.unanswered++;else if(q.is_correct){s.correct++;s.marks+=Number(q.marks||1.25)}else s.wrong++});
   return {attempt:a,test,profile:p,rows,subjects};
 }
 function mockTeacherResponseHtml(data){
   const {attempt:a,test,profile:p,rows,subjects}=data;
   return `<div class="wrap">${header('Mock Test Response')}
     <div class="card"><div class="result-student-head"><div><h2>${esc(test.title||'Mock Test')}</h2><p class="muted"><b>${esc(p.full_name||'')}</b> · Roll No: <b>${esc(p.roll_no||'')}</b> · ${esc(test.language==='ENGLISH'?'English':test.language==='ASSAMESE'?'Assamese':'Common')}</p></div><div class="result-score"><b>${Number(a.score||0).toFixed(2)}/100</b><span>${Number(a.percentage||0).toFixed(2)}%</span></div></div>
-      <div class="result-controls"><div class="grid"><div><b>Submitted</b><br>${a.submitted_at?new Date(a.submitted_at).toLocaleString():'—'}</div><div><b>Left test screen</b><br>${Number(a.leave_count||0)}×${a.auto_submitted?' · auto-submitted':''}</div><div><b>Attempted</b><br>${rows.filter(q=>q.is_answered).length}/${rows.length}</div><div><b>Correct</b><br><span class="result-correct">${rows.filter(q=>q.is_correct).length}</span></div><div><b>Wrong</b><br><span class="result-wrong">${rows.filter(q=>q.is_answered&&!q.is_correct).length}</span></div><div><b>Unanswered</b><br>${rows.filter(q=>!q.is_answered).length}</div></div></div>
+      <div class="result-controls"><div class="grid"><div><b>Submitted</b><br>${a.submitted_at?new Date(a.submitted_at).toLocaleString():'—'}</div><div><b>Attempted</b><br>${rows.filter(q=>q.is_answered).length}/${rows.length}</div><div><b>Correct</b><br><span class="result-correct">${rows.filter(q=>q.is_correct).length}</span></div><div><b>Wrong</b><br><span class="result-wrong">${rows.filter(q=>q.is_answered&&!q.is_correct).length}</span></div><div><b>Unanswered</b><br>${rows.filter(q=>!q.is_answered).length}</div></div></div>
       <h3>Subject-wise Performance</h3><div style="overflow:auto"><table><thead><tr><th>Subject</th><th>Questions</th><th>Correct</th><th>Wrong</th><th>Unanswered</th><th>Marks</th><th>%</th></tr></thead><tbody>${Object.entries(subjects).map(([k,s])=>`<tr><td>${esc(k)}</td><td>${s.questions}</td><td class="result-correct">${s.correct}</td><td class="result-wrong">${s.wrong}</td><td>${s.unanswered}</td><td>${s.marks.toFixed(2)}</td><td>${s.questions?((s.correct/s.questions)*100).toFixed(2):'0.00'}%</td></tr>`).join('')}</tbody></table></div>
     </div>
-    <div class="card" id="mockReviewCard">${mockReviewShell(rows)}</div>
-    <div class="card"><div class="actions" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Question-wise Response</h2><div class="actions"><button onclick="generateMockResultPDF('${a.id}')">📄 Generate Result PDF</button>${a.source==='OMR'?`<button class="secondary" onclick="mockAnsEditPage('${a.id}')">✎ Correct this student's answers</button>`:''}<button class="secondary" onclick="mockTeacherResults()">← Back to Results</button></div></div>
+    <div class="card"><div class="actions" style="justify-content:space-between;align-items:center"><h2 style="margin:0">Question-wise Response</h2><div class="actions"><button onclick="generateMockResultPDF('${a.id}')">📄 Generate Result PDF</button><button class="secondary" onclick="mockTeacherResults()">← Back to Results</button></div></div>
       <p class="muted small">The PDF contains only Question No., Answer Key and Student's Answer. Wrong answers are highlighted in red.</p>
       <div class="result-questions">${rows.map(q=>`<div class="result-question"><b>Q${q.question_number}</b><div class="result-answer"><span>Key: <strong class="answer-key">${esc(q.correct||'—')}</strong></span><span>Student: <strong class="${q.student_answer?(q.is_correct?'result-correct':'result-wrong'):''}">${esc(q.student_answer||'—')}</strong></span></div><span class="${q.student_answer?(q.is_correct?'result-correct':'result-wrong'):''}">${q.student_answer?(q.is_correct?'✓':'✗'):'—'}</span></div>`).join('')}</div>
     </div></div>`;
 }
-async function viewMockTeacherAttempt(attemptId){try{const data=await loadMockTeacherAttempt(attemptId);render(mockTeacherResponseHtml(data));window.mockReview={rows:data.rows,filter:data.rows.some(q=>q.is_answered&&!q.is_correct)?'wrong':'all',subject:'ALL'};mockReviewPaint()}catch(e){notify('Could not load student response: '+(e.message||e))}}
+async function viewMockTeacherAttempt(attemptId){try{const data=await loadMockTeacherAttempt(attemptId);render(mockTeacherResponseHtml(data))}catch(e){notify('Could not load student response: '+(e.message||e))}}
 async function generateMockResultPDF(attemptId){try{const data=await loadMockTeacherAttempt(attemptId);buildMockResultPDF(data)}catch(e){notify('Could not generate PDF: '+(e.message||e))}}
 function jnvstBaseKey(c){
  const n=String(c?.name||"").trim().toUpperCase().replace(/\s+/g," ");
@@ -2367,7 +1907,7 @@ async function loadTeacherFeeData(){
   let students=[];
   if(studentIds.length){
     const {data:studentRows,error:se}=await sb.from("profiles")
-      .select("id,full_name,username,roll_no,course")
+      .select("id,full_name,roll_no,course")
       .eq("role","student")
       .in("id",studentIds)
       .in("course",["JNVST-6","JNVST-9"])
@@ -2421,7 +1961,7 @@ async function manageStudentFees(){
     let feeReqNote="";try{const {data:fr,error:fe}=await sb.rpc("admin_fee_change_requests");if(!fe&&fr&&fr.length)feeReqNote=`<div class="notice" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap"><span><b>${fr.length}</b> fee change${fr.length===1?"":"s"} from teachers waiting for your approval.</span><button onclick="v24AdminHome('fees')">Review</button></div>`;}catch(_){}
     const totalFee=d.accounts.reduce((n,a)=>n+Number(a.total_course_fee||0),0), totalDiscount=d.accounts.reduce((n,a)=>n+Number(a.discount_amount||0),0), totalPaid=d.payments.reduce((n,p)=>n+Number(p.amount||0),0), outstanding=Math.max(0,totalFee-totalDiscount-totalPaid);
     render(`<div class="wrap">${header("Students Fees Management")}
-      <div class="card" style="border:2px solid #16a34a;background:#f0fdf4"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><h2 style="margin:0;color:#166534">💰 Students Fees</h2><p class="muted" style="margin:6px 0 0">Manage course fees, discounts, payments and student messages.</p></div><div class="actions"><button onclick="feeChooseStudent()">+ Add / Edit Fee</button><button onclick="bulkFeesUploadPage()">↑ Bulk Fees Upload</button><button class="secondary" onclick="downloadFeeTemplate('payments')">↓ Payment Template</button><button class="secondary" onclick="downloadFeeTemplate('setup')">↓ Fee Setup Template</button><button style="background:#16a34a" onclick="downloadFeeDetails()">⬇ Download Students + Fees (Excel)</button></div></div></div>
+      <div class="card" style="border:2px solid #16a34a;background:#f0fdf4"><div style="display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap"><div><h2 style="margin:0;color:#166534">💰 Students Fees</h2><p class="muted" style="margin:6px 0 0">Manage course fees, discounts, payments and student messages.</p></div><div class="actions"><button onclick="feeChooseStudent()">+ Add / Edit Fee</button><button onclick="bulkFeesUploadPage()">↑ Bulk Fees Upload</button><button class="secondary" onclick="downloadFeeTemplate('payments')">↓ Payment Template</button><button class="secondary" onclick="downloadFeeTemplate('setup')">↓ Fee Setup Template</button></div></div></div>
       <div class="grid"><div class="card fee-stat"><div class="muted">Fee Accounts</div><strong>${d.accounts.length}</strong></div><div class="card fee-stat"><div class="muted">Total Course Fees</div><strong>${feeMoney(totalFee)}</strong></div><div class="card fee-stat"><div class="muted">Total Paid</div><strong>${feeMoney(totalPaid)}</strong></div><div class="card fee-stat fee-balance"><div class="muted">Outstanding</div><strong>${feeMoney(outstanding)}</strong></div></div>
       ${feeReqNote}${collections}
       <div class="card"><div class="grid"><div><label>Search Student</label><input id="feeStudentSearch" placeholder="Name or Roll No" oninput="filterFeeTable()"></div><div><label>Status</label><select id="feeStatusFilter" onchange="filterFeeTable()"><option value="all">All Status</option><option>Paid</option><option>Partially Paid</option><option>Unpaid</option><option>No Fee Setup</option></select></div></div></div>
@@ -2457,34 +1997,6 @@ async function saveFeeAccount(studentId){try{const total=Number(document.getElem
 function feePaymentForm(studentId){const d=window._teacherFeeData,st=(d?.students||[]).find(x=>x.id===studentId);if(!st)return notify("Student not found.");render(`<div class="wrap">${header("Add Payment")}<div class="card"><h2>${esc(st.full_name)}</h2><p class="muted">Roll No: ${esc(st.roll_no||"")}</p><label>Amount Paid</label><input id="payAmount" type="number" min="0.01" step="0.01"><label>Payment Date</label><input id="payDate" type="date" value="${new Date().toISOString().slice(0,10)}"><label>Payment Mode</label><select id="payMode"><option value="Cash">Cash</option><option value="UPI">UPI</option><option value="Bank Transfer">Bank Transfer</option><option value="Cheque">Cheque</option><option value="Other">Other</option></select><label>Reference No.</label><input id="payRef" placeholder="Optional"><label>Remarks</label><input id="payRemarks" placeholder="Optional"><div class="small muted" style="margin:-2px 0 8px">Recorded as received by you.</div><div class="actions"><button onclick="saveFeePayment('${studentId}')">💾 Save Payment</button><button class="secondary" onclick="manageStudentFees()">Cancel</button></div></div></div>`)}
 async function saveFeePayment(studentId,allowDuplicate=false){try{const amount=Number(document.getElementById("payAmount")?.value||0);if(amount<=0)return notify("Enter a valid payment amount.");const j=await callTeacherFn({action:"feeAddPayment",student_id:studentId,amount,payment_date:document.getElementById("payDate")?.value,payment_mode:document.getElementById("payMode")?.value,reference_no:document.getElementById("payRef")?.value,remarks:document.getElementById("payRemarks")?.value,allow_duplicate:allowDuplicate});notify("Payment saved successfully.");await manageStudentFees()}catch(e){if(String(e.message||"").includes("duplicate")&&!allowDuplicate&&confirm((e.message||"")+"\n\nAdd it anyway?"))return saveFeePayment(studentId,true);notify(e.message||e)}}
 async function feePaymentHistory(studentId){try{const d=window._teacherFeeData,st=d?.students.find(x=>x.id===studentId),a=d?.am.get(studentId),rows=(d?.payments||[]).filter(p=>p.student_id===studentId);render(`<div class="wrap">${header("Payment History")}<div class="card"><h2>${esc(st?.full_name||"Student")}</h2><p class="muted">Roll No: ${esc(st?.roll_no||"")}</p><div class="table-wrap"><table><thead><tr><th>Date</th><th>Amount</th><th>Received By</th><th>Mode</th><th>Reference</th><th>Remarks</th><th>Import Batch</th></tr></thead><tbody>${rows.map(p=>`<tr><td>${esc(feeDate(p.payment_date))}</td><td><b>${feeMoney(p.amount)}</b></td><td><b>${esc(feePersonName(feeReceiverOf(p))||"—")}</b></td><td>${esc(p.payment_mode||"—")}</td><td>${esc(p.reference_no||"—")}</td><td>${esc(p.remarks||"—")}</td><td class="small">${esc(p.import_batch_id||"Manual")}</td></tr>`).join("")||'<tr><td colspan="7" class="muted">No payments.</td></tr>'}</tbody></table></div><p style="text-align:right"><b>Total Paid: ${feeMoney(rows.reduce((n,p)=>n+Number(p.amount||0),0))}</b></p></div><div class="actions"><button class="secondary" onclick="manageStudentFees()">← Back to Fees</button></div></div>`)}catch(e){notify(e.message||e)}}
-// V39: download fee details (summary + payment list) as Excel. Respects the Search / Status filter on screen.
-function downloadFeeDetails(){
-  try{
-    const d=window._teacherFeeData;if(!d)return notify("Fee data is not loaded yet.");
-    if(typeof XLSX==="undefined")return notify("Excel library is not loaded. Please refresh and try again.");
-    const q=String(document.getElementById("feeStudentSearch")?.value||"").toLowerCase().trim(),sf=document.getElementById("feeStatusFilter")?.value||"all";
-    const stat=st=>feeStatus(d.am.get(st.id),d.pm.get(st.id)||0);
-    const list=d.students.filter(st=>(!q||((st.full_name||"")+" "+(st.roll_no||"")).toLowerCase().includes(q))&&(sf==="all"||stat(st)===sf))
-      .slice().sort((a,b)=>String(a.roll_no||"").localeCompare(String(b.roll_no||""),undefined,{numeric:true}));
-    const ids=new Set(list.map(s=>s.id)),nm=new Map(d.students.map(s=>[s.id,s]));
-    const last=new Map();d.payments.forEach(p=>{const c=last.get(p.student_id);if(!c||String(p.payment_date)>c)last.set(p.student_id,String(p.payment_date||""))});
-    const num=v=>Math.round(Number(v||0)*100)/100;
-    const sum=[["Sl","Student Name","Roll No","Username","Class / Batch","Course","Fee Plan","Total Course Fee","Discount","Net Fee","Fees Paid","Fees Due","Status","Last Payment Date"]];
-    let tf=0,td=0,tn=0,tp=0,tb=0;
-    list.forEach((st,i)=>{const a=d.am.get(st.id),paid=d.pm.get(st.id)||0,fee=a?num(a.total_course_fee):0,dis=a?num(a.discount_amount):0,net=a?num(feeNet(a)):0,bal=a?Math.max(0,num(net-paid)):0;
-      tf+=fee;td+=dis;tn+=net;tp+=paid;tb+=bal;
-      sum.push([i+1,st.full_name||"",st.roll_no||"",st.username||"",st.class_name||"",st.course||"",a?.course_name||"",a?fee:"",a?dis:"",a?net:"",num(paid),a?bal:"",stat(st),last.get(st.id)||""])});
-    sum.push([]);sum.push(["","TOTAL","","","","","",num(tf),num(td),num(tn),num(tp),num(tb),"",""]);
-    const pay=[["Sl","Payment Date","Student Name","Roll No","Amount","Payment Mode","Reference No","Remarks","Received By"]];
-    d.payments.filter(p=>ids.has(p.student_id)).slice().sort((a,b)=>String(a.payment_date||"").localeCompare(String(b.payment_date||""))).forEach((p,i)=>{const s=nm.get(p.student_id)||{};
-      pay.push([i+1,p.payment_date||"",s.full_name||"",s.roll_no||"",num(p.amount),p.payment_mode||"",p.reference_no||"",p.remarks||"",feePersonName(feeReceiverOf(p))||""])});
-    const wb=XLSX.utils.book_new(),w1=XLSX.utils.aoa_to_sheet(sum),w2=XLSX.utils.aoa_to_sheet(pay);
-    w1["!cols"]=[5,26,10,16,16,10,24,16,11,12,12,12,14,16].map(wch=>({wch}));w2["!cols"]=[5,13,26,10,12,14,18,26,20].map(wch=>({wch}));
-    XLSX.utils.book_append_sheet(wb,w1,"Students & Fees");XLSX.utils.book_append_sheet(wb,w2,"Payments");
-    XLSX.writeFile(wb,"Students_Fees_"+new Date().toISOString().slice(0,10)+".xlsx");
-    notify(`Downloaded ${list.length} student(s) and ${pay.length-1} payment(s).`,"success");
-  }catch(e){notify("Could not download fee details: "+(e.message||e))}
-}
 function downloadFeeTemplate(mode){const wb=XLSX.utils.book_new();if(mode==='setup'){const ws=XLSX.utils.aoa_to_sheet([["Roll No","Total Course Fee","Discount","Course Name","Message","Show Message"],["X01",15000,2000,"JNVST VI – English Medium","Next instalment is due soon.",true]]);XLSX.utils.book_append_sheet(wb,ws,"Fee Setup");XLSX.writeFile(wb,"SwarupSir_Fee_Setup_Template.xlsx");}else{const ws=XLSX.utils.aoa_to_sheet([["Roll No","Payment Date","Amount Paid","Payment Mode","Reference No","Remarks"],["X01","2026-09-22",5000,"Cash","","Admission"]]);XLSX.utils.book_append_sheet(wb,ws,"Payments");const ins=XLSX.utils.aoa_to_sheet([["Instructions"],["Roll No must exactly match the student account."],["Payment Date: use a valid Excel date or YYYY-MM-DD."],["Amount Paid must be greater than 0."],["Payment Mode, Reference No and Remarks are optional."]]);XLSX.utils.book_append_sheet(wb,ins,"Instructions");XLSX.writeFile(wb,"SwarupSir_Fees_Payment_Template.xlsx");}}
 function bulkFeesUploadPage(mode="payments"){feeBulkMode=mode;feeBulkRows=[];render(`<div class="wrap">${header("Bulk Fees Upload")}<div class="card" style="border:2px solid #2563eb;background:#eff6ff"><h2 style="margin:0;color:#1d4ed8">↑ Bulk Fees Upload</h2><p class="muted">Upload existing fee information from Excel. The system validates the file before saving anything.</p><div class="actions"><button class="${mode==='payments'?'':'secondary'}" onclick="bulkFeesUploadPage('payments')">Paid Payments</button><button class="${mode==='setup'?'':'secondary'}" onclick="bulkFeesUploadPage('setup')">Fee Setup</button><button class="secondary" onclick="downloadFeeTemplate('${mode}')">↓ Download Template</button></div></div><div class="card"><label>Excel File (.xlsx / .xls)</label><input type="file" id="feeExcelFile" accept=".xlsx,.xls" onchange="readFeeExcel(event)"><div id="feeBulkPreview" class="small muted" style="margin-top:10px">No file selected.</div></div><div class="card"><h3>Required columns</h3>${mode==='payments'?'<p><b>Roll No, Payment Date, Amount Paid</b><br>Optional: Payment Mode, Reference No, Remarks</p>':'<p><b>Roll No, Total Course Fee, Discount</b><br>Optional: Course Name, Message, Show Message</p>'}<div class="notice small">A preview will appear before import. Unknown Roll Nos and invalid rows will not be imported. Duplicate payments are skipped.</div></div><div class="actions"><button id="feeImportBtn" disabled onclick="importFeeExcel()">Validate & Preview</button><button class="secondary" onclick="manageStudentFees()">Cancel</button></div></div>`)}
 function feeGet(row,names){const norm=x=>String(x??"").trim().toLowerCase().replace(/[_\s-]+/g," ");for(const n of names){const k=Object.keys(row).find(x=>norm(x)===norm(n));if(k!==undefined)return row[k]}return "";}
@@ -4930,7 +4442,7 @@ async function loadSchoolAdaptiveSnapshots(ids,lang){
   const [{data:bankRows,error:be},{data:opts,error:oe},{data:blocks,error:ble}]=await Promise.all([
     sb.from('school_question_bank_questions').select('id,question_text_en,question_text_as,correct_answer,explanation,variation_group,chapter_id,topic,subject_id,medium,marks,cognitive_level,difficulty').eq('teacher_id',current.id).eq('course_type','SCHOOL').in('id',wanted),
     sb.from('school_question_bank_options').select('question_id,display_order,option_label,option_text_en,option_text_as,is_correct').in('question_id',wanted).order('display_order'),
-    sb.from('school_question_bank_blocks').select('question_id,block_order,block_type,text_en,text_as,image_url').in('question_id',wanted).order('block_order')
+    sb.from('school_question_bank_blocks').select('question_id,block_order,block_type,text_en,text_as,image_url,image_lang').in('question_id',wanted).order('block_order')
   ]);
   if(be)throw be;if(oe)throw oe;if(ble)throw ble;
   const optMap=new Map(),blockMap=new Map();
@@ -4943,7 +4455,7 @@ async function loadSchoolAdaptiveSnapshots(ids,lang){
     const bs=blockMap.get(q.id)||[];
     const textFromBlocks=bs.filter(b=>b.block_type==='TEXT').map(b=>lang==='AS'?(b.text_as||b.text_en||''):lang==='BOTH'?[b.text_en,b.text_as].filter(Boolean).join('\n'):(b.text_en||b.text_as||'')).filter(Boolean).join('\n').trim();
     const text=textFromBlocks||(lang==='AS'?(q.question_text_as||q.question_text_en||''):lang==='BOTH'?[q.question_text_en,q.question_text_as].filter(Boolean).join('\n'):(q.question_text_en||q.question_text_as||''));
-    const image=(bs.find(b=>b.block_type==='IMAGE')||{}).image_url||null;
+    const image=(bs.find(b=>b.block_type==='IMAGE'&&(!b.image_lang||b.image_lang==='ALL'||lang==='BOTH'||b.image_lang===(lang==='AS'?'AS':'EN')))||{}).image_url||null;
     out.set(q.id,{assignment_id:null,question_text:image&&!text?'[IMAGE QUESTION]':text,option_a:getOpt('A')||(image?'Option A':''),option_b:getOpt('B')||(image?'Option B':''),option_c:getOpt('C')||(image?'Option C':''),option_d:getOpt('D')||(image?'Option D':''),correct_option:q.correct_answer,question_order:0,image_url:image,explanation:q.explanation||null,source_school_question_bank_id:q.id,source_variation_group:q.variation_group||null,source_chapter_id:q.chapter_id||null,source_topic:q.topic||null,source_subject:q.subject_id||null,source_medium:q.medium||null});
   });
   return out;
@@ -5137,13 +4649,13 @@ async function saveAssignment(){
      if(be){await sb.from('assignments').delete().eq('id',a.id);return notify('Could not load School Course Question Bank questions: '+be.message)}
      const {data:opts,error:oe}=await sb.from('school_question_bank_options').select('question_id,display_order,option_label,option_text_en,option_text_as,is_correct').in('question_id',ids).order('display_order');
      if(oe){await sb.from('assignments').delete().eq('id',a.id);return notify('Could not load School Course Question Bank options: '+oe.message)}
-     const {data:blocks,error:be2}=await sb.from('school_question_bank_blocks').select('question_id,block_order,block_type,text_en,text_as,image_url').in('question_id',ids).order('block_order');
+     const {data:blocks,error:be2}=await sb.from('school_question_bank_blocks').select('question_id,block_order,block_type,text_en,text_as,image_url,image_lang').in('question_id',ids).order('block_order');
      if(be2){await sb.from('assignments').delete().eq('id',a.id);return notify('Could not load School Course Question Bank content: '+be2.message)}
      const byId=new Map((bankRows||[]).map(x=>[x.id,x])), optMap=new Map(), blockMap=new Map();
      (opts||[]).forEach(o=>{if(!optMap.has(o.question_id))optMap.set(o.question_id,[]);optMap.get(o.question_id).push(o)});
      (blocks||[]).forEach(b=>{if(!blockMap.has(b.question_id))blockMap.set(b.question_id,[]);blockMap.get(b.question_id).push(b)});
      const lang=assignmentSchoolQbSelected.lang||'EN';
-     ids.forEach(id=>{const q=byId.get(id);if(!q)return;const bs=blockMap.get(id)||[];const textFromBlocks=bs.filter(b=>b.block_type==='TEXT').map(b=>lang==='AS'?(b.text_as||b.text_en||''):lang==='BOTH'?[b.text_en,b.text_as].filter(Boolean).join('\n'):(b.text_en||b.text_as||'')).filter(Boolean).join('\n').trim();const text=textFromBlocks||assignmentSchoolQbQuestionText(q,lang);const os=optMap.get(id)||[];const labelMap={};os.forEach(o=>labelMap[o.option_label]=o);const getOpt=l=>{const o=labelMap[l];if(!o)return '';return lang==='AS'?(o.option_text_as||o.option_text_en||''):lang==='BOTH'?[o.option_text_en,o.option_text_as].filter(Boolean).join(' / '):(o.option_text_en||o.option_text_as||'')};const image=(bs.find(b=>b.block_type==='IMAGE')||{}).image_url||null;qs.push({assignment_id:a.id,question_text:image&&!text?'[IMAGE QUESTION]':text,option_a:getOpt('A'),option_b:getOpt('B'),option_c:getOpt('C'),option_d:getOpt('D'),correct_option:q.correct_answer,question_order:qs.length+1,image_url:image,explanation:q.explanation||null,source_school_question_bank_id:q.id,source_variation_group:q.variation_group||null,source_chapter_id:q.chapter_id,source_topic:q.topic||null,source_subject:q.subject_id||null,source_medium:q.medium||null});});
+     ids.forEach(id=>{const q=byId.get(id);if(!q)return;const bs=blockMap.get(id)||[];const textFromBlocks=bs.filter(b=>b.block_type==='TEXT').map(b=>lang==='AS'?(b.text_as||b.text_en||''):lang==='BOTH'?[b.text_en,b.text_as].filter(Boolean).join('\n'):(b.text_en||b.text_as||'')).filter(Boolean).join('\n').trim();const text=textFromBlocks||assignmentSchoolQbQuestionText(q,lang);const os=optMap.get(id)||[];const labelMap={};os.forEach(o=>labelMap[o.option_label]=o);const getOpt=l=>{const o=labelMap[l];if(!o)return '';return lang==='AS'?(o.option_text_as||o.option_text_en||''):lang==='BOTH'?[o.option_text_en,o.option_text_as].filter(Boolean).join(' / '):(o.option_text_en||o.option_text_as||'')};const image=(bs.find(b=>b.block_type==='IMAGE'&&(!b.image_lang||b.image_lang==='ALL'||lang==='BOTH'||b.image_lang===(lang==='AS'?'AS':'EN')))||{}).image_url||null;qs.push({assignment_id:a.id,question_text:image&&!text?'[IMAGE QUESTION]':text,option_a:getOpt('A'),option_b:getOpt('B'),option_c:getOpt('C'),option_d:getOpt('D'),correct_option:q.correct_answer,question_order:qs.length+1,image_url:image,explanation:q.explanation||null,source_school_question_bank_id:q.id,source_variation_group:q.variation_group||null,source_chapter_id:q.chapter_id,source_topic:q.topic||null,source_subject:q.subject_id||null,source_medium:q.medium||null});});
    }
  }
  // Add selected Mock Test Question Bank questions as immutable assignment snapshots.
@@ -6715,7 +6227,7 @@ async function omrImportPage(){
 }
 async function omrLoadHistory(){
   const el=document.getElementById('omrHistory');if(!el)return;
-  const {data,error}=await sb.from('omr_imports').select('*').eq('teacher_id',current.id).not('paper_base_serial','like','MOCK-%').order('imported_at',{ascending:false}).limit(100);
+  const {data,error}=await sb.from('omr_imports').select('*').eq('teacher_id',current.id).order('imported_at',{ascending:false}).limit(100);
   if(error){el.innerHTML=`<div class="notice">Could not load OMR import history: ${esc(error.message)}<br><span class="small">Run <b>V14_OMR_MISTAKES_MIGRATION.sql</b> in Supabase SQL Editor first.</span></div>`;return}
   el.innerHTML=(data||[]).length?`<div style="overflow:auto"><table><thead><tr><th>Imported</th><th>Exam</th><th>Paper Serial</th><th>Students</th><th>Questions</th><th>Skipped (bonus/key changed)</th><th>Class discussion</th><th>Correct</th></tr></thead><tbody>${data.map(x=>`<tr><td>${esc(qpHistoryDate(x.imported_at))}</td><td>${esc(x.exam_title||'')}</td><td><code>${esc(x.paper_base_serial)}</code></td><td>${x.student_count}</td><td>${x.question_count}</td><td>${esc((x.skipped_questions||[]).join(', ')||'—')}</td><td>${typeof omrDiscussionPdf==='function'?`<button class="secondary" style="padding:5px 10px" onclick="omrDiscussionPdf('${esc(x.paper_base_serial)}')">📽 PDF</button>`:''}</td><td>${typeof omrFixOpen==='function'?`<button class="secondary" style="padding:5px 10px" onclick="omrFixOpen('${esc(x.paper_base_serial)}')">✏️ Correct key / Undo</button>`:''}</td></tr>`).join('')}</tbody></table></div>`:'<p class="muted">No OMR results imported yet.</p>';
 }
@@ -6977,510 +6489,3 @@ async function saveAdaptiveJnvstAssignment(){
   const origCount=window.jnvstQbUpdateSelectionCount;
   window.jnvstQbUpdateSelectionCount=function(){const r=origCount.apply(this,arguments);const el=document.getElementById('jnvstQbEditSelCount');if(el)el.textContent=jnvstQbSelected.size;return r;};
 })();
-
-/* =====================================================================
- * V37 — PEN-PAPER Mock Tests: import the OMR Excel into the Mistake Bank
- * All sets (A–D) of one pen-paper test stay together as ONE group. The OMR Excel (Roll No, Exam Set, Q n Options,
- * Q n Key, Q n Marks) is matched to the group by its Exam name / exam code, every student gets a Set column (from the
- * sheet's Exam Set, or found from the keys, or chosen by hand) and is marked against the saved key of that set.
- * ===================================================================== */
-let mockOmrState=null;
-const mockOmrNorm=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
-/* V46: the OMR software only has sets A-D, so the exam code carries the language: ...-E (English booklets) / ...-A (Assamese). */
-function mockBookletExamCode(test){
-  const c=String(test?.exam_code||'');if(!c)return '';
-  const l=String(test?.language||'').toUpperCase();
-  return (test.series_code&&(l==='ENGLISH'||l==='ASSAMESE'))?c+(l==='ASSAMESE'?'-A':'-E'):c;
-}
-// Reads the language letter that follows the exam code in the OMR "Exam name" / file name. Returns 'ENGLISH' | 'ASSAMESE' | ''.
-function mockOmrExamLang(texts,code){
-  const tidy=s=>String(s||'').toUpperCase().replace(/[\s_.\-]+/g,'-'),c=tidy(code);if(!c)return '';
-  const pick=r=>/^(ENGLISH|ENG|E)$/.test(r)?'ENGLISH':/^(ASSAMESE|ASM|ASS|A)$/.test(r)?'ASSAMESE':'';
-  for(const tx of texts){const s=tidy(tx),i=s.indexOf(c);if(i<0)continue;
-    const m=s.slice(i+c.length).match(/^-?(ENGLISH|ASSAMESE|ENG|ASM|ASS|E|A)(?=-|$)/);if(m){const l=pick(m[1]);if(l)return l}}
-  // the OMR software may drop the hyphens: MOCK20261122YC3ZA
-  const flat=s=>String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,''),fc=flat(code);
-  for(const tx of texts){const s=flat(tx);if(s.startsWith(fc)){const l=pick(s.slice(fc.length));if(l)return l}}
-  return '';
-}
-async function mockOmrLoadGroups(){
-  let {data,error}=await sb.from('mock_tests').select('id,title,language,series_code,series_group_id,created_at,exam_code').eq('teacher_id',current.id).eq('delivery_mode','OFFLINE').order('created_at',{ascending:false});
-  if(error)({data,error}=await sb.from('mock_tests').select('id,title,language,series_code,series_group_id,created_at').eq('teacher_id',current.id).eq('delivery_mode','OFFLINE').order('created_at',{ascending:false}));
-  if(error)throw error;
-  const map=new Map();
-  (data||[]).forEach(t=>{const gid=t.series_group_id||t.id;if(!map.has(gid))map.set(gid,{gid,base:String(t.title||'Mock Test').replace(/\s+—\s+Series\s+[A-D]\s*$/,''),code:t.exam_code||'',created:t.created_at,tests:[]});map.get(gid).tests.push(t)});
-  return [...map.values()];
-}
-async function mockOmrLoadKeys(gid){
-  const st=mockOmrState;if(st.keys[gid])return st.keys[gid];
-  const g=st.groups.find(x=>x.gid===gid);
-  const {data:qs,error}=await sbFetchAll(()=>sb.from('mock_test_questions').select('id,mock_test_id,question_number,correct_option').in('mock_test_id',g.tests.map(t=>t.id)));
-  if(error)throw error;
-  const sets={};
-  g.tests.slice().sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||''))).forEach(t=>{const code=String(t.series_code||'A').toUpperCase();const lg=String(t.language||'').toUpperCase();const key=new Map();(qs||[]).filter(q=>q.mock_test_id===t.id).forEach(q=>key.set(Number(q.question_number),String(q.correct_option||'').toUpperCase()));if(!sets[code])sets[code]={test:t,key,byLang:{}};if(lg)sets[code].byLang[lg]={test:t,key}});
-  const first=g.tests.slice().sort((a,b)=>String(a.created_at||'').localeCompare(String(b.created_at||'')))[0];st.defLang=String(first?.language||'').toUpperCase();
-  return st.keys[gid]=sets;
-}
-async function mockOmrImportPage(group){
-  mockOmrState=null;
-  let groups;try{groups=await mockOmrLoadGroups()}catch(e){return notify('Could not load Mock Tests: '+(e.message||e)+'\n\nRun V37_MOCK_OFFLINE_OMR.sql in the Supabase SQL Editor first.')}
-  if(!groups.length)return notify('There is no Pen-paper Mock Test yet. Generate one first (choose “Pen-paper”).');
-  mockOmrState={groups,gid:groups.some(g=>g.gid===group)?group:groups[0].gid,keys:{},parsed:null,file:'',dry:null,matched:''};
-  render(`<div class="wrap">${header('Import OMR — Pen-paper Mock Test')}
-   <div class="card"><h2>📥 Import OMR Results into the Mistake Bank</h2>
-    <p class="muted">Upload the result Excel from your OMR software. Every student is marked against the saved answer key of the <b>set</b> he/she wrote, and every mistake goes into the student's <b>Mistake Bank</b>.</p>
-    <ul class="small muted"><li>Needed columns: <b>Roll No</b> and <b>Q n Options</b> for every question. <b>Exam Set</b> (A, B, C, D), <b>Q n Key</b>, <b>Q n Marks</b> and <b>Exam name</b> are used when present.</li><li><b>Best:</b> type the exam code <b>exactly as printed on the booklet</b> as the <b>Exam name</b> in the OMR software — e.g. <code>MOCK-20261120-AB12-E</code> for English booklets and <code>MOCK-20261120-AB12-A</code> for Assamese booklets. Scan the two languages as separate batches. The test and the language are then selected automatically.</li><li>The <b>Set</b> of each student is shown in a column below. If the sheet has no Exam Set, it is found from the keys; you can also change it by hand.</li><li>Blank and multiple marks are mistakes. Bonus questions and questions whose key differs from the saved key are skipped. Absent students and students already imported for this test are skipped.</li></ul>
-    <label>Pen-paper Mock Test</label><select id="mockOmrGroup" onchange="mockOmrChangeGroup(this.value)">${groups.map(g=>`<option value="${g.gid}" ${g.gid===mockOmrState.gid?'selected':''}>${esc(g.base)}${g.code?' · '+esc(g.code):''} · sets ${[...new Set(g.tests.map(t=>String(t.series_code||'A').toUpperCase()))].sort().join(', ')} · ${g.created?new Date(g.created).toLocaleDateString():''}</option>`).join('')}</select>
-    <label>OMR result Excel file</label><input type="file" id="mockOmrFile" accept=".xlsx,.xls,.csv" onchange="mockOmrReadFile(event)">
-    <div id="mockOmrPreview" style="margin-top:14px"></div></div>
-   <button class="secondary" onclick="mockTestManagement()">← Mock Test Management</button></div>`);
-}
-function mockOmrAssignSets(sets){
-  const st=mockOmrState,p=st.parsed;if(!p)return;
-  const codes=Object.keys(sets);
-  // V45: English and Assamese keys of one set may differ. Candidates are 'A' (both languages have the same key) or 'A|ENGLISH' / 'A|ASSAMESE' (keys differ).
-  const sameKey=(a,b)=>{for(let q=1;q<=80;q++){if((a.get(q)||'')!==(b.get(q)||''))return false}return true};
-  const setKeys={};
-  codes.forEach(c=>{const L=Object.keys(sets[c].byLang||{});
-    if(L.length<2||L.slice(1).every(l=>sameKey(sets[c].byLang[L[0]].key,sets[c].byLang[l].key)))setKeys[c]=sets[c].key;
-    else L.forEach(l=>{setKeys[c+'|'+l]=sets[c].byLang[l].key})});
-  const best=(r,set)=>{      // language whose saved key matches the sheet's key column best
-    const L=Object.keys(sets[set]?.byLang||{});let bl='',bs=-1,tie=false;
-    L.forEach(l=>{let m=0;for(let q=1;q<=p.N;q++){const k=sets[set].byLang[l].key.get(q),v=r.keys[q-1];if(k&&v&&v===k)m++}if(m>bs){bs=m;bl=l;tie=false}else if(m===bs)tie=true});
-    return (bs>0&&!tie)?bl:''};
-  p.rows.forEach(r=>{
-    if(r.setSource==='manual'&&sets[r.set])return;
-    let set=String(r.sheetSet||'').toUpperCase();r.setSource='Exam Set column';let keyLang='';
-    if(!sets[set]){ if(codes.length===1){set=codes[0];r.setSource='only set'}else{const d=omrDetectRowSet(r,setKeys,p.N);const parts=String(d.set||'').split('|');set=d.sure?parts[0]:'';keyLang=d.sure?(parts[1]||''):'';r.setSource=d.sure?'found from '+d.method:'not found'} }
-    r.set=set;
-    if(set&&!keyLang&&r.langSource!=='manual')keyLang=best(r,set);
-    if(set&&keyLang&&r.langSource!=='manual'&&sets[set]?.byLang?.[keyLang]){r.lang=keyLang;r.langSource='key'}
-    if(set&&st.examLang&&r.langSource!=='manual'&&sets[set]?.byLang?.[st.examLang]){r.lang=st.examLang;r.langSource='exam'}   // V46: exam code ends with -E / -A
-    // V40: booklet language (English / Assamese) — the OMR sheet does not carry it, so default to the test's main language
-    const langs=Object.keys(sets[set]?.byLang||{});
-    if(langs.length&&r.langSource!=='manual'&&r.langSource!=='key'&&r.langSource!=='exam'){r.lang=langs.includes(st.defLang)?st.defLang:langs[0];r.langSource='default'}
-    if(!langs.length)r.lang='';
-  });
-}
-function mockOmrLangName(l){return l==='ASSAMESE'?'Assamese':l==='ENGLISH'?'English':l}
-function mockOmrSetLang(i,v){const r=mockOmrState?.parsed?.rows[i];if(!r)return;r.lang=v;r.langSource='manual';mockOmrState.dry=null;mockOmrRender()}
-function mockOmrAllLang(v){const st=mockOmrState;if(!st?.parsed)return;st.defLang=v;st.examLang='';st.parsed.rows.forEach(r=>{r.langSource='';});mockOmrAssignSets(st.keys[st.gid]||{});st.dry=null;mockOmrRender()}
-async function mockOmrChangeGroup(gid){
-  const st=mockOmrState;if(!st)return;st.gid=gid;st.dry=null;st.matched='';st.examLang='';
-  if(st.parsed){try{const sets=await mockOmrLoadKeys(gid);st.parsed.rows.forEach(r=>{if(r.setSource==='manual')r.setSource=''});mockOmrAssignSets(sets);mockOmrRender()}catch(e){notify('Could not load the answer keys: '+(e.message||e))}}
-}
-function mockOmrReadFile(ev){
-  const file=ev.target.files?.[0];if(!file||!mockOmrState)return;
-  const box=document.getElementById('mockOmrPreview');box.innerHTML='<p class="muted">Reading file…</p>';
-  const fr=new FileReader();
-  fr.onload=async e=>{
-    try{
-      const wb=XLSX.read(e.target.result,{type:'array'});const ws=wb.Sheets[wb.SheetNames[0]];
-      const aoa=XLSX.utils.sheet_to_json(ws,{header:1,raw:false,defval:''});
-      const parsed=omrParseSheet(aoa);
-      if(!parsed.rows.length)throw new Error('No student answers were found in this file.');
-      const st=mockOmrState;st.parsed=parsed;st.file=file.name;st.dry=null;st.matched='';
-      // pick the test from the Exam name / file name (exam code first, then the test name)
-      const hay=mockOmrNorm((parsed.exam||'')+' '+file.name),exam=mockOmrNorm(parsed.exam);
-      const hit=st.groups.find(g=>g.code&&hay.includes(mockOmrNorm(g.code)))||st.groups.find(g=>exam&&exam===mockOmrNorm(g.base));
-      st.examLang='';
-      if(hit){st.gid=hit.gid;st.examLang=hit.code?mockOmrExamLang([parsed.exam,file.name],hit.code):'';st.matched=`Test selected from the Exam name / file name (“${parsed.exam||file.name}”).`+(st.examLang?` Booklet language: ${mockOmrLangName(st.examLang)} (from the letter after the exam code).`:'');const sel=document.getElementById('mockOmrGroup');if(sel)sel.value=hit.gid}
-      else st.matched=`The Exam name in the file (“${parsed.exam||'—'}”) does not match any exam code or test name — please check the selected test.`;
-      const sets=await mockOmrLoadKeys(st.gid);mockOmrAssignSets(sets);mockOmrRender();
-    }catch(err){box.innerHTML=`<div class="notice"><b>Could not read this file.</b><br>${esc(err.message||err)}</div>`}
-  };
-  fr.readAsArrayBuffer(file);
-}
-function mockOmrSetRow(i,v){const r=mockOmrState?.parsed?.rows[i];if(!r)return;r.set=v;r.setSource='manual';mockOmrState.dry=null;mockOmrRender()}
-function mockOmrStats(){
-  const st=mockOmrState,p=st.parsed,S=st.keys[st.gid]||{},N=p.N;
-  const out=[];
-  Object.keys(S).sort().forEach(c=>{
-    const L=Object.keys(S[c].byLang||{}),multi=L.length>1;
-    (multi?L:['']).forEach(l=>{
-      const rows=p.rows.filter(r=>r.set===c&&(!multi||r.lang===l));const key=(l&&S[c].byLang[l])?S[c].byLang[l].key:S[c].key;let t=0,m=0;
-      rows.forEach(r=>{for(let q=1;q<=N;q++){const k=key.get(q),v=r.keys[q-1];if(!k||!/^[ABCD]$/.test(v))continue;t++;if(v===k)m++}});
-      out.push({c:c+(l?' · '+mockOmrLangName(l):''),n:rows.length,ratio:t?m/t:null});
-    });
-  });
-  return out;
-}
-function mockOmrRender(){
-  const box=document.getElementById('mockOmrPreview'),st=mockOmrState;if(!box||!st?.parsed)return;
-  const p=st.parsed,S=st.keys[st.gid]||{},N=p.N,codes=Object.keys(S).sort(),stat=mockOmrStats();
-  const unknown=p.rows.filter(r=>!r.set);
-  const hasLang=Object.values(S).some(x=>Object.keys(x.byLang||{}).length>1);
-  const allLangs=[...new Set(Object.values(S).flatMap(x=>Object.keys(x.byLang||{})))];
-  const shown=p.rows.map((r,i)=>({r,i}));
-  box.innerHTML=`<div class="success"><b>${esc(st.file)}</b>: ${p.rows.length} student(s) with answers, ${p.absent.length} absent, ${N} question column(s).</div>
-   ${st.matched?`<div class="${/does not match/.test(st.matched)?'notice':'success'}" style="margin-top:8px">${esc(st.matched)}</div>`:''}
-   <div style="overflow:auto;margin-top:8px"><table><thead><tr><th>Set</th><th>Students</th><th>Sheet key matches saved key</th></tr></thead><tbody>${stat.map(x=>`<tr><td><b>${x.c}</b></td><td>${x.n}</td><td>${x.ratio===null?'<span class="muted">no key column</span>':`<span class="${x.ratio>=0.9?'result-correct':'result-wrong'}">${Math.round(x.ratio*100)}%</span>`}</td></tr>`).join('')}</tbody></table></div>
-   ${mockOmrMismatchHtml()}
-   ${unknown.length?`<div class="notice" style="margin-top:8px">${unknown.length} student(s) have no set yet — choose it in the Set column, otherwise they are not imported.</div>`:''}
-   ${N!==80?`<div class="notice" style="margin-top:8px">The file has ${N} question columns; a Mock Test has 80.</div>`:''}
-   ${hasLang?`<div style="margin-top:8px"><label class="small">Booklet language for all students (change a single student in the table below)</label><select style="width:auto" onchange="mockOmrAllLang(this.value)">${allLangs.map(l=>`<option value="${l}" ${st.defLang===l?'selected':''}>${mockOmrLangName(l)}</option>`).join('')}</select></div>`:''}
-   <details open style="margin-top:10px"><summary><b>Students and their Set</b> (${p.rows.length})</summary><div style="overflow:auto;max-height:340px"><table><thead><tr><th>Roll No</th><th>Name</th><th>Set</th>${hasLang?'<th>Language</th>':''}<th>How the set was found</th></tr></thead><tbody>${shown.map(({r,i})=>`<tr><td>${esc(r.roll)}</td><td>${esc(r.name||'')}</td><td><select style="width:auto;padding:4px 8px" onchange="mockOmrSetRow(${i},this.value)"><option value="">—</option>${codes.map(c=>`<option value="${c}" ${r.set===c?'selected':''}>${c}</option>`).join('')}</select></td>${hasLang?`<td><select style="width:auto;padding:4px 8px" onchange="mockOmrSetLang(${i},this.value)">${Object.keys(S[r.set]?.byLang||{}).map(l=>`<option value="${l}" ${r.lang===l?'selected':''}>${mockOmrLangName(l)}</option>`).join('')}</select></td>`:''}<td class="small muted">${esc(r.setSource||'')}${hasLang&&r.langSource==='key'?' · language from key':''}${hasLang&&r.langSource==='exam'?' · language from exam code':''}</td></tr>`).join('')}</tbody></table></div></details>
-   <div class="actions" style="margin-top:12px"><button class="secondary" onclick="mockOmrRun(true)">Check (nothing is saved)</button><button onclick="mockOmrRun(false)">Import OMR results</button></div>
-   <div id="mockOmrResult" style="margin-top:12px">${st.dry?omrReportHtml(st.dry):''}</div>`;
-}
-/* V52: the OMR software may read the key row wrongly. The saved key is trusted by default; the teacher decides per question. */
-function mockOmrRowKey(r){const S=mockOmrState.keys[mockOmrState.gid]||{},s=S[r.set];if(!s)return null;const b=r.lang&&s.byLang?.[r.lang];return b?{test:b.test,key:b.key}:{test:s.test,key:s.key}}
-function mockOmrMismatches(){
-  const st=mockOmrState,p=st?.parsed;if(!p)return [];const acc=new Map();
-  p.rows.forEach(r=>{const rk=mockOmrRowKey(r);if(!rk)return;for(let q=1;q<=p.N;q++){const v=r.keys[q-1];if(!/^[ABCD]$/.test(v||''))continue;const id=rk.test.id+'|'+q;let e=acc.get(id);if(!e){e={tid:rk.test.id,test:rk.test,q,saved:rk.key.get(q)||'',cnt:{},n:0};acc.set(id,e)}e.cnt[v]=(e.cnt[v]||0)+1;e.n++}});
-  return [...acc.values()].map(e=>{const top=Object.entries(e.cnt).sort((a,b)=>b[1]-a[1])[0];return {...e,sheet:top?top[0]:'',sheetN:top?top[1]:0}}).filter(e=>e.saved&&e.sheet&&e.saved!==e.sheet).sort((a,b)=>String(a.test.series_code).localeCompare(String(b.test.series_code))||a.q-b.q);
-}
-function mockOmrDec(tid,q,v){const st=mockOmrState;(st.dec||(st.dec={}))[tid+'|'+q]=v;st.dry=null}
-function mockOmrMismatchHtml(){
-  const m=mockOmrMismatches();if(!m.length)return '';const st=mockOmrState,lg=l=>String(l).toUpperCase()==='ASSAMESE'?'Assamese':'English';
-  return `<div class="notice" style="margin-top:10px"><b>${m.length} question(s) where the key read from the OMR file differs from the saved key.</b> The OMR software may have read the key wrongly. Choose what to do for each (default: use the saved key).
-   <div style="overflow:auto;max-height:300px;margin-top:6px"><table><thead><tr><th>Set</th><th>Q</th><th>Saved key</th><th>Key in OMR file</th><th>Action</th></tr></thead><tbody>${m.map(e=>{const d=(st.dec||{})[e.tid+'|'+e.q]||'saved';return `<tr><td>${esc(String(e.test.series_code||'A').toUpperCase())} · ${lg(e.test.language)}</td><td><b>${e.q}</b></td><td><b>${e.saved}</b></td><td><b>${e.sheet}</b> <span class="muted small">(${e.sheetN}/${e.n} sheets)</span></td><td><select style="width:auto" onchange="mockOmrDec('${e.tid}',${e.q},this.value)"><option value="saved" ${d==='saved'?'selected':''}>Use saved key (${e.saved})</option><option value="sheet" ${d==='sheet'?'selected':''}>Use key from file (${e.sheet}) – updates saved key</option><option value="skip" ${d==='skip'?'selected':''}>Skip this question (bonus / cancelled)</option></select></td></tr>`}).join('')}</tbody></table></div></div>`;
-}
-function mockOmrPayload(){
-  const st=mockOmrState;if(!st?.parsed)return [];
-  return st.parsed.rows.filter(r=>r.set).map(r=>({roll_no:r.roll,set_code:r.set,language:r.lang||'',answers:r.answers,
-    sheet_keys:r.keys.map((k,i)=>{const rk=mockOmrRowKey(r);const d=rk&&(mockOmrState.dec||{})[rk.test.id+'|'+(i+1)];return d==='skip'?'BONUS':''})}));
-}
-async function mockOmrRun(dry){
-  const st=mockOmrState;if(!st?.parsed)return notify('Choose the OMR Excel file first.');
-  const rows=mockOmrPayload();if(!rows.length)return notify('No student has a set yet.');
-  const g=st.groups.find(x=>x.gid===st.gid);
-  if(!dry){
-    const low=mockOmrStats().filter(x=>x.ratio!==null&&x.ratio<0.6).map(x=>x.c);
-    if(low.length&&!confirm(`The key in the sheet matches the saved key of set ${low.join(', ')} only partly — this may be the wrong test. Import anyway?`))return;
-  }
-  const btns=document.querySelectorAll('#mockOmrPreview button');btns.forEach(b=>b.disabled=true);
-  try{
-    if(!dry){   // V52: questions where the teacher chose the key from the OMR file → update the saved key first (all results of that set are re-marked)
-      const byTest={};mockOmrMismatches().forEach(e=>{if((st.dec||{})[e.tid+'|'+e.q]==='sheet')(byTest[e.tid]||(byTest[e.tid]=[])).push({question_number:e.q,correct_option:e.sheet})});
-      for(const [tid,ch] of Object.entries(byTest)){const {error:ke}=await sb.rpc('teacher_update_mock_key',{p_test_id:tid,p_changes:ch});if(ke)throw new Error('Could not update the key: '+ke.message+' (run V51_EDIT_MOCK_KEY.sql)');
-        const S=st.keys[st.gid]||{};Object.values(S).forEach(s=>{[s,...Object.values(s.byLang||{})].forEach(x=>{if(x.test?.id===tid)ch.forEach(c=>x.key.set(c.question_number,c.correct_option))})})}
-    }
-    const {data,error}=await sb.rpc('teacher_import_mock_omr_results',{p_series_group:st.gid,p_exam_title:(g?.base||'')+(g?.code?' ('+g.code+')':''),p_file_name:st.file,p_rows:rows,p_dry_run:!!dry});
-    if(error)throw error;
-    if(dry){st.dry=data;mockOmrRender()}
-    else{
-      let made=null,bfErr='';
-      try{const {data:bf,error:be}=await sb.rpc('teacher_backfill_mock_omr_results',{p_series_group:st.gid});if(be)throw be;made=bf?.created??0}catch(be){bfErr=String(be.message||be)}
-      document.getElementById('mockOmrResult').innerHTML=omrReportHtml(data)+(bfErr?`<div class="notice" style="margin-top:8px"><b>Student results were not created:</b> ${esc(bfErr)}<br>Run V48 and V49 in the Supabase SQL Editor, then import this file again.</div>`:`<div class="success" style="margin-top:8px">Mock Test results created for ${made} student(s). Press “Approve Results” on this set so students can see their score card and answers.</div>`);
-      notify(`OMR results imported for ${data.imported} student(s).`,'success');btns.forEach(b=>b.disabled=false)}
-  }catch(e){
-    const m=String(e.message||e);
-    notify('OMR import failed: '+m+(/teacher_import_mock_omr_results|function/i.test(m)?'\n\nRun V37_MOCK_OFFLINE_OMR.sql in the Supabase SQL Editor first.':''),'error');
-    btns.forEach(b=>b.disabled=false);
-  }
-}
-
-/* ===== V51: correct the answer key of a pen-paper Mock Test ===== */
-async function mockKeyEditPage(gid,testId){
-  try{
-    let g=(await mockOmrLoadGroups()).find(x=>x.gid===gid);
-    if(!g){const {data:one,error:oe}=await sb.from('mock_tests').select('id,title,language,series_code,series_group_id,created_at').eq('teacher_id',current.id).eq('id',gid).maybeSingle();if(oe||!one)throw new Error('Test not found.');g={gid,base:String(one.title||'Mock Test'),tests:[one]}}   // online test (not pen-paper)
-    const tests=g.tests.slice().sort((a,b)=>String(a.series_code||'A').localeCompare(String(b.series_code||'A'))||String(a.language||'').localeCompare(String(b.language||'')));
-    const cur=tests.find(x=>x.id===testId)||tests[0];
-    const {data:qs,error}=await sb.from('mock_test_questions').select('id,question_number,correct_option,part_code,section_code,question_text,passage_title').eq('mock_test_id',cur.id).order('question_number');
-    if(error)throw error;
-    window.mockKeyEdit={gid,test:cur,orig:new Map((qs||[]).map(q=>[q.question_number,String(q.correct_option||'').toUpperCase()])),cur:new Map((qs||[]).map(q=>[q.question_number,String(q.correct_option||'').toUpperCase()]))};
-    const lg=l=>l==='ASSAMESE'?'Assamese':l==='ENGLISH'?'English':'Common';
-    render(`<div class="wrap">${header('Edit Answer Key')}
-      <div class="card"><h2>✎ Edit Answer Key — ${esc(g.base)}</h2>
-        <p class="muted">Use this when the key was read wrongly. Choose the Set / language, correct the answers and press <b>Save key</b>. All students' scores of that Set are re-marked automatically. Changed answers are highlighted.</p>
-        <div class="actions"><select id="mkeySel" style="width:auto" onchange="mockKeyEditPage('${gid}',this.value)">${tests.map(x=>`<option value="${x.id}" ${x.id===cur.id?'selected':''}>Set ${esc(String(x.series_code||'A').toUpperCase())} · ${lg(x.language)}</option>`).join('')}</select>
-          <button onclick="mockKeyEditSave()">💾 Save key</button><button class="secondary" onclick="mockKeyEditReset()">↺ Undo changes</button><button class="secondary" onclick="mockTestManagement()">← Back</button></div>
-        <div id="mkeySummary" class="small muted" style="margin:8px 0"></div>
-        <div style="overflow:auto"><table><thead><tr><th>Q</th><th>Subject</th><th>Question</th><th>Key</th></tr></thead><tbody>${(qs||[]).map(q=>{const txt=String(q.question_text||'').replace(/\s+/g,' ').slice(0,90)||(q.passage_title?('Passage: '+q.passage_title):'(picture question)');return `<tr id="mkrow${q.question_number}"><td><b>${q.question_number}</b></td><td>${esc(mockSubjectOfQ(q))}</td><td class="small">${esc(txt)}</td><td style="white-space:nowrap">${['A','B','C','D'].map(o=>`<label style="margin-right:8px"><input type="radio" style="width:auto" name="mk${q.question_number}" value="${o}" ${String(q.correct_option||'').toUpperCase()===o?'checked':''} onchange="mockKeyEditSet(${q.question_number},'${o}')"> ${o}</label>`).join('')}</td></tr>`}).join('')}</tbody></table></div>
-      </div></div>`);
-    mockKeyEditSummary();
-  }catch(e){notify('Could not open the key: '+(e.message||e))}
-}
-function mockKeyEditSet(n,o){const k=window.mockKeyEdit;if(!k)return;k.cur.set(n,o);const r=document.getElementById('mkrow'+n);if(r)r.style.background=k.orig.get(n)!==o?'#fef9c3':'';mockKeyEditSummary()}
-function mockKeyEditDiff(){const k=window.mockKeyEdit;return k?[...k.cur].filter(([n,o])=>k.orig.get(n)!==o).map(([n,o])=>({question_number:n,correct_option:o})):[]}
-function mockKeyEditSummary(){const el=document.getElementById('mkeySummary');if(!el)return;const d=mockKeyEditDiff();el.innerHTML=d.length?`<b style="color:#b45309">${d.length} answer(s) changed, not saved yet:</b> ${d.map(x=>'Q'+x.question_number+'→'+x.correct_option).join(', ')}`:'No changes.'}
-function mockKeyEditReset(){const k=window.mockKeyEdit;if(k)mockKeyEditPage(k.gid,k.test.id)}
-async function mockKeyEditSave(){
-  const k=window.mockKeyEdit;if(!k)return;const d=mockKeyEditDiff();if(!d.length)return notify('No changes to save.');
-  if(!confirm(`Save ${d.length} changed answer(s) for this Set? Scores of all students of this Set will be re-marked.`))return;
-  const {data,error}=await sb.rpc('teacher_update_mock_key',{p_test_id:k.test.id,p_changes:d});
-  if(error)return notify('Could not save the key: '+error.message+(/teacher_update_mock_key|function/i.test(error.message)?'\n\nRun V51_EDIT_MOCK_KEY.sql in Supabase first.':''),'error');
-  notify(`Key saved (${data?.changed||0} changed). ${data?.remarked||0} result(s) re-marked.`,'success');
-  mockKeyEditPage(k.gid,k.test.id);
-}
-
-/* ===== V52: correct one student's marked answers (OMR misread) ===== */
-async function mockAnsEditPage(attemptId){
-  try{
-    const data=await loadMockTeacherAttempt(attemptId);const {attempt:a,test,profile:p,rows}=data;
-    window.mockAnsEdit={id:attemptId,orig:new Map(rows.map(q=>[q.question_number,q.student_answer||''])),cur:new Map(rows.map(q=>[q.question_number,q.student_answer||''])),rows};
-    render(`<div class="wrap">${header('Correct Student Answers')}
-      <div class="card"><h2>✎ Correct answers — ${esc(p.full_name||'')} <span class="muted">· Roll No ${esc(p.roll_no||'')}</span></h2>
-        <p class="muted">${esc(String(test.title||''))}. Use this when the OMR software read this student's sheet wrongly: set what the student really marked (or “—” for blank). The score is re-calculated when you press <b>Save</b>. Changed rows are highlighted.</p>
-        <div class="actions"><button onclick="mockAnsEditSave()">💾 Save</button><button class="secondary" onclick="mockAnsEditPage('${attemptId}')">↺ Undo changes</button><button class="secondary" onclick="viewMockTeacherAttempt('${attemptId}')">← Back to response</button></div>
-        <div id="maSummary" class="small muted" style="margin:8px 0"></div>
-        <div style="overflow:auto"><table><thead><tr><th>Q</th><th>Subject</th><th>Key</th><th>Student marked</th></tr></thead><tbody>${rows.map(q=>`<tr id="marow${q.question_number}"><td><b>${q.question_number}</b></td><td>${esc(mockSubjectOfQ(q))}</td><td><b>${esc(q.correct||'—')}</b></td><td style="white-space:nowrap">${['','A','B','C','D'].map(o=>`<label style="margin-right:8px"><input type="radio" style="width:auto" name="ma${q.question_number}" value="${o}" ${(q.student_answer||'')===o?'checked':''} onchange="mockAnsEditSet(${q.question_number},'${o}')"> ${o||'—'}</label>`).join('')}</td></tr>`).join('')}</tbody></table></div>
-      </div></div>`);
-    mockAnsEditSummary();
-  }catch(e){notify('Could not open the answers: '+(e.message||e))}
-}
-function mockAnsEditDiff(){const k=window.mockAnsEdit;return k?[...k.cur].filter(([n,o])=>k.orig.get(n)!==o).map(([n,o])=>({question_number:n,selected_option:o})):[]}
-function mockAnsEditSet(n,o){const k=window.mockAnsEdit;if(!k)return;k.cur.set(n,o);const r=document.getElementById('marow'+n);if(r)r.style.background=k.orig.get(n)!==o?'#fef9c3':'';mockAnsEditSummary()}
-function mockAnsEditSummary(){const el=document.getElementById('maSummary');if(!el)return;const d=mockAnsEditDiff();el.innerHTML=d.length?`<b style="color:#b45309">${d.length} answer(s) changed, not saved yet:</b> ${d.map(x=>'Q'+x.question_number+'→'+(x.selected_option||'—')).join(', ')}`:'No changes.'}
-async function mockAnsEditSave(){
-  const k=window.mockAnsEdit;if(!k)return;const d=mockAnsEditDiff();if(!d.length)return notify('No changes to save.');
-  if(!confirm(`Save ${d.length} changed answer(s) and re-calculate this student's score?`))return;
-  const {data,error}=await sb.rpc('teacher_update_student_answers',{p_attempt_id:k.id,p_changes:d});
-  if(error)return notify('Could not save: '+error.message+(/teacher_update_student_answers|function/i.test(error.message)?'\n\nRun V52_EDIT_STUDENT_ANSWERS.sql in Supabase first.':''),'error');
-  notify(`Saved. New score: ${Number(data?.score||0).toFixed(2)}/100.`,'success');
-  viewMockTeacherAttempt(k.id);
-}
-
-/* ===== V53: delete imported OMR results so that the file can be imported again ===== */
-async function deleteMockOmrImport(gid,studentId,name){
-  const one=!!studentId;
-  if(!confirm(one?`Delete the imported OMR result of ${name||'this student'}?\n\nAfter this you can import the OMR file again (only students without an import are added).`:'Delete ALL imported OMR results of this pen-paper exam (every set, every student)?\n\nStudents will lose their paper Mock Test results until you import again. Online results are not touched.'))return;
-  if(!one&&!confirm('Please confirm once more: delete all imported OMR results of this exam?'))return;
-  const {data,error}=await sb.rpc('teacher_delete_mock_omr',{p_series_group:gid,p_student_id:one?studentId:null});
-  if(error)return notify('Could not delete: '+error.message+(/teacher_delete_mock_omr|function/i.test(error.message)?'\n\nRun V53_DELETE_MOCK_OMR.sql in Supabase first.':''),'error');
-  notify(`Deleted ${data?.results_removed||0} result(s) (${data?.answers_removed||0} answers). You can import the OMR file again now.`,'success');
-  if(one)mockTeacherResults(); else loadPreviousMockTests();
-}
-
-/* ===== V54: class discussion PDF for a pen-paper Mock Test (same pages as the OMR / assignment discussion PDF) ===== */
-async function mockDiscStudents(gid,lang){
-  const g=(await mockOmrLoadGroups()).find(x=>x.gid===gid);if(!g)return [];
-  const tests=g.tests.filter(x=>!lang||String(x.language||'').toUpperCase()===lang);if(!tests.length)return [];
-  const tm=new Map(tests.map(x=>[x.id,x]));
-  const ar=await sbFetchAll(()=>sb.from('mock_test_attempts').select('id,mock_test_id,student_id').eq('source','OMR').in('mock_test_id',tests.map(x=>x.id)));if(ar.error)throw ar.error;
-  const ids=[...new Set((ar.data||[]).map(a=>a.student_id))],pm=new Map();
-  for(let i=0;i<ids.length;i+=150){const {data}=await sb.from('profiles').select('id,full_name,roll_no').in('id',ids.slice(i,i+150));(data||[]).forEach(p=>pm.set(p.id,p))}
-  return (ar.data||[]).map(a=>{const p=pm.get(a.student_id)||{},t=tm.get(a.mock_test_id)||{};return {id:a.student_id,name:p.full_name||'',roll:p.roll_no||'',set:String(t.series_code||'A').toUpperCase(),lang:String(t.language||'').toUpperCase()}}).sort((a,b)=>String(a.roll).localeCompare(String(b.roll),undefined,{numeric:true}));
-}
-async function mockDiscussionCollect(gid,lang,only){
-  const g=(await mockOmrLoadGroups()).find(x=>x.gid===gid);if(!g)throw new Error('Mock Test not found.');
-  const tests=g.tests.filter(x=>!lang||String(x.language||'').toUpperCase()===lang);if(!tests.length)throw new Error('No sets in this language.');
-  const ids=tests.map(x=>x.id),tById=new Map(tests.map(x=>[x.id,x]));
-  const qr=await sbFetchAll(()=>sb.from('mock_test_questions').select('id,mock_test_id,bank_question_id,question_number,section_code,part_code,correct_option,question_text,option_a,option_b,option_c,option_d,image_url,passage_title,passage_text').in('mock_test_id',ids));if(qr.error)throw qr.error;
-  const ar=await sbFetchAll(()=>sb.from('mock_test_attempts').select('id,mock_test_id,student_id').eq('source','OMR').in('mock_test_id',ids));if(ar.error)throw ar.error;
-  if(!(ar.data||[]).length)throw new Error('No OMR results are imported for '+(lang?lang.toLowerCase()+' ':'')+'sets of this test yet.');
-  let arD=ar.data;if(only){arD=arD.filter(a=>only.has(String(a.student_id)));if(!arD.length)throw new Error('None of the chosen students has an imported OMR result.')}
-  const stuTest=new Map(arD.map(a=>[a.student_id,a.mock_test_id]));
-  const rr=await sbFetchAll(()=>sb.from('omr_responses').select('id,student_id,question_no,selected_option,correct_option,is_correct').eq('paper_base_serial','MOCK-'+gid));if(rr.error)throw rr.error;
-  const people=new Map(),sids=[...stuTest.keys()];
-  for(let i=0;i<sids.length;i+=150){const {data}=await sb.from('profiles').select('id,full_name,roll_no').in('id',sids.slice(i,i+150));(data||[]).forEach(p=>people.set(p.id,{name:p.full_name||'',roll:p.roll_no||''}))}
-  const qBy=new Map((qr.data||[]).map(q=>[q.mock_test_id+':'+q.question_number,q]));
-  const setOf=id=>String(tById.get(id)?.series_code||'A').toUpperCase();
-  const sets=[...new Set(tests.map(x=>setOf(x.id)))].sort(),firstSet=sets[0];
-  const Q=new Map();
-  const ensure=q=>{const key=q.bank_question_id||(q.mock_test_id+':'+q.question_number);if(!Q.has(key))Q.set(key,{key,row:{...q,id:q.bank_question_id||undefined},where:new Map(),wrong:[],skip:[],right:[],pick:{A:0,B:0,C:0,D:0},first:1e9,papers:0,correct:''});return Q.get(key)};
-  (qr.data||[]).forEach(q=>{const it=ensure(q),s=setOf(q.mock_test_id);if(!it.where.has(s))it.where.set(s,q.question_number);if(s===firstSet)it.first=Math.min(it.first,q.question_number);if(!it.correct)it.correct=String(q.correct_option||'').toUpperCase()});
-  (rr.data||[]).forEach(x=>{const tid=stuTest.get(x.student_id);if(!tid)return;const q=qBy.get(tid+':'+x.question_no);if(!q)return;const it=ensure(q);
-    const p=people.get(x.student_id)||{name:'',roll:''},sel=String(x.selected_option||'').trim();
-    const who={name:p.name,roll:p.roll,no:x.question_no,set:setOf(tid),sel};
-    const ok=!!sel&&sel.toUpperCase()===String(q.correct_option||'').toUpperCase();
-    if(ok)it.right.push(who);else if(!sel)it.skip.push(who);else it.wrong.push(who);
-    if(/^[ABCD]$/i.test(sel))it.pick[sel.toUpperCase()]++});
-  Q.forEach(it=>{if(it.first===1e9)it.first=Math.min(...[...it.where.values()])});
-  const bank=new Map(),bids=[...Q.values()].map(it=>it.row.id).filter(Boolean);
-  for(let i=0;i<bids.length;i+=150){try{const {data}=await sb.from('mock_question_bank').select('id,language,explanation,explanation_as').in('id',bids.slice(i,i+150));(data||[]).forEach(b=>bank.set(b.id,b))}catch(_){}}
-  const n=stuTest.size;
-  return {base:g.code||g.base,custom:false,recs:[],items:[...Q.values()],bank,title:g.base+(lang?' · '+(lang==='ASSAMESE'?'Assamese':'English'):''),subject:'Pen-paper Mock Test',language:lang||'',students:n,totalStudents:n,sets};
-}
-async function mockDiscLoadStudents(){
-  const box=document.getElementById('mdStu');if(!box)return;const ctx=window.mockDiscCtx,lang=document.getElementById('mdLang')?.value??'';
-  box.innerHTML='<div class="small muted">Loading students…</div>';
-  try{
-    const list=await mockDiscStudents(ctx.gid,lang);ctx.list=list;
-    if(!list.length){box.innerHTML='<div class="notice">No OMR results are imported for this medium yet.</div>';document.getElementById('mdStuCount').textContent='';return}
-    box.innerHTML=`<div class="actions" style="margin:0 0 6px"><input id="mdStuQ" placeholder="Search name / roll no" style="width:170px" oninput="mockDiscFilter()"><button type="button" class="secondary" onclick="mockDiscTick(true)">All</button><button type="button" class="secondary" onclick="mockDiscTick(false)">None</button>${[...new Set(list.map(x=>x.set))].sort().map(s=>`<button type="button" class="secondary" onclick="mockDiscTickSet('${s}')">Set ${s}</button>`).join('')}</div>
-      <div style="max-height:220px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;padding:4px 8px">${list.map(x=>`<label class="md-row" data-q="${esc((x.name+' '+x.roll).toLowerCase())}" style="display:flex;gap:8px;align-items:center;padding:3px 0"><input type="checkbox" class="md-stu" value="${x.id}" data-set="${x.set}" style="width:auto" checked onchange="mockDiscCount()"> <span>${esc(x.roll)} · ${esc(x.name)}</span> <span class="muted small">Set ${x.set}${lang===''?' · '+(x.lang==='ASSAMESE'?'Assamese':'English'):''}</span></label>`).join('')}</div>`;
-    mockDiscCount();
-  }catch(e){box.innerHTML='<div class="notice">Could not load students: '+esc(e.message||e)+'</div>'}
-}
-function mockDiscCount(){const a=[...document.querySelectorAll('.md-stu')];const el=document.getElementById('mdStuCount');if(el)el.textContent=`(${a.filter(x=>x.checked).length} of ${a.length} ticked)`}
-function mockDiscTick(on){document.querySelectorAll('.md-row').forEach(r=>{if(r.style.display!=='none')r.querySelector('.md-stu').checked=on});mockDiscCount()}
-function mockDiscTickSet(s){document.querySelectorAll('.md-stu').forEach(x=>{x.checked=x.dataset.set===s});mockDiscCount()}
-function mockDiscFilter(){const q=(document.getElementById('mdStuQ').value||'').toLowerCase().trim();document.querySelectorAll('.md-row').forEach(r=>{r.style.display=!q||r.dataset.q.includes(q)?'flex':'none'})}
-function mockDiscussionPdf(gid){
-  if(!window.__omrDiscussion?.docHtml)return notify('The discussion PDF module (omr-discussion.js) is not loaded.');
-  mockOmrLoadGroups().then(groups=>{
-    const g=groups.find(x=>x.gid===gid);if(!g)return notify('Mock Test not found.');
-    const langs=[...new Set(g.tests.map(x=>String(x.language||'').toUpperCase()).filter(Boolean))];
-    const old=document.getElementById('mockDiscDlg');if(old)old.remove();
-    const d=document.createElement('div');d.id='mockDiscDlg';d.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
-    const ck=(id,l,on)=>`<label style="display:flex;gap:8px;align-items:center"><input id="${id}" type="checkbox" style="width:auto" ${on?'checked':''}> ${l}</label>`;
-    d.innerHTML=`<div class="card" style="max-width:520px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2 style="margin-top:0">📽 Class discussion PDF</h2>
-      <p class="small muted" style="margin-top:0">One wide page per question with its number in every set, option counts and the students who were wrong, skipped or correct. <b>${esc(g.base)}</b></p>
-      <label>Medium</label><select id="mdLang" onchange="mockDiscLoadStudents()">${langs.map(l=>`<option value="${l}">${l==='ASSAMESE'?'Assamese':l==='ENGLISH'?'English':'Common'}</option>`).join('')}${langs.length>1?'<option value="">Both media (separate pages)</option>':''}</select>
-      <label>Page shape</label><select id="mdShape"><option value="a4">A4 landscape (print or projector)</option><option value="wide">16:9 widescreen</option></select>
-      <label>Questions</label><select id="mdWhich"><option value="mist">Only questions someone got wrong or skipped</option><option value="all">All questions</option></select>
-      <label>Order</label><select id="mdOrder"><option value="paper">Paper order (Set ${esc([...new Set(g.tests.map(x=>String(x.series_code||'A').toUpperCase()))].sort()[0])} numbering)</option><option value="most">Most mistakes first</option></select>
-      <div style="margin-top:8px">${ck('mdAns','Mark the correct answer',1)}${ck('mdCount','Show how many students chose each option',1)}${ck('mdNames','Show names of students who were wrong / skipped',1)}${ck('mdRight','Show names of students who answered correctly',1)}${ck('mdExpl','Show the explanation',1)}${ck('mdSpace','Leave writing space for the pen tablet',1)}</div>
-      <div style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px"><label style="margin:0">Students to include <span id="mdStuCount" class="small muted"></span></label>
-        <div class="small muted" style="margin:2px 0 6px">Only the ticked students are used: their names, the option counts, and which questions get a page.</div>
-        <div id="mdStu"><div class="small muted">Loading students…</div></div></div>
-      <div class="actions" style="margin-top:14px"><button id="mdGo">📽 Create PDF</button><button class="secondary" onclick="document.getElementById('mockDiscDlg').remove()">Cancel</button></div><div id="mdMsg" class="small muted"></div></div>`;
-    document.body.appendChild(d);d.addEventListener('click',ev=>{if(ev.target===d)d.remove()});
-    window.mockDiscCtx={gid,langs};
-    mockDiscLoadStudents();
-    document.getElementById('mdGo').onclick=async()=>{
-      const msg=document.getElementById('mdMsg'),btn=document.getElementById('mdGo'),v=id=>document.getElementById(id);
-      const w=window.open('','_blank');if(!w){msg.textContent='Your browser blocked the pop-up. Please allow pop-ups for this site and try again.';return}
-      try{w.document.write('<!doctype html><title>Preparing…</title><body style="font-family:Arial;padding:30px">Preparing the class discussion pages…</body>')}catch(_){}
-      btn.disabled=true;msg.textContent='Collecting results…';
-      try{
-        const picked=[...document.querySelectorAll('.md-stu:checked')].map(x=>x.value);
-        if(!picked.length){try{w.close()}catch(_){}msg.textContent='Tick at least one student.';btn.disabled=false;return}
-        const D=await mockDiscussionCollect(gid,v('mdLang')?.value??'',new Set(picked));
-        const o={shape:v('mdShape').value,which:v('mdWhich').value,order:v('mdOrder').value,ans:v('mdAns').checked,count:v('mdCount').checked,names:v('mdNames').checked,right:v('mdRight').checked,expl:v('mdExpl').checked,space:v('mdSpace').checked,only:null};
-        const html=window.__omrDiscussion.docHtml(D,o);w.document.open();w.document.write(html);w.document.close();d.remove();
-      }catch(err){try{w.close()}catch(_){}msg.textContent='Could not prepare the PDF: '+(err.message||err);btn.disabled=false}
-    };
-  }).catch(e=>notify(e.message||e));
-}
-
-/* ===== V54: re-assign an online Mock Test after an accidental submit ===== */
-async function reassignMockAttempt(attemptId,mode,name,defMin){
-  let minutes=null;
-  if(mode==='resume'){
-    const v=prompt(`Re-assign to ${name||'the student'} — he continues from where he stopped (all answers are kept).\n\nHow many minutes should he get? (time left when he submitted: ${defMin})`,String(defMin||10));
-    if(v===null)return;minutes=parseInt(v,10);if(!(minutes>0))return notify('Please enter the minutes.');
-  }else if(!confirm(`Fresh re-assign to ${name||'the student'}?\n\nHis submitted attempt and all its answers will be DELETED and he starts again from question 1 with the full time.`))return;
-  const {data,error}=await sb.rpc('teacher_reassign_mock_attempt',{p_attempt_id:attemptId,p_mode:mode,p_minutes:minutes});
-  if(error)return notify('Could not re-assign: '+error.message+(/teacher_reassign_mock_attempt|function/i.test(error.message)?'\n\nRun V54_REASSIGN_MOCK_ATTEMPT.sql in Supabase first.':''),'error');
-  notify(mode==='resume'?`Re-assigned. ${name||'The student'} can continue now (${data?.minutes||minutes} min).`:`Re-assigned fresh. ${name||'The student'} can start the test again.`,'success');
-  mockTeacherResults();
-}
-
-/* ===== V55: preview a generated Mock Test, edit questions / keys (saved in the Question Bank AND the Mock Test), assign later ===== */
-async function mockPreviewPage(testId){
-  try{
-    const {data:test,error:te}=await sb.from('mock_tests').select('*').eq('id',testId).eq('teacher_id',current.id).single();if(te)throw te;
-    const gid=test.series_group_id||test.id;
-    const {data:sibs}=await sb.from('mock_tests').select('id,title,series_code,language,delivery_mode').eq('teacher_id',current.id).or(`series_group_id.eq.${gid},id.eq.${gid}`);
-    const {data:qs,error:qe}=await sb.from('mock_test_questions').select('*').eq('mock_test_id',testId).order('question_number');if(qe)throw qe;
-    const bids=[...new Set((qs||[]).map(q=>q.bank_question_id).filter(Boolean))],bmap=new Map();
-    for(let i=0;i<bids.length;i+=100){const {data:b}=await sb.from('mock_question_bank').select('id,explanation,explanation_as').in('id',bids.slice(i,i+100));(b||[]).forEach(x=>bmap.set(x.id,x))}
-    window.mockPrev={test,qs:qs||[],bmap,gid};
-    const lg=l=>String(l).toUpperCase()==='ASSAMESE'?'Assamese':String(l).toUpperCase()==='ENGLISH'?'English':'Common';
-    const sorted=(sibs||[]).slice().sort((a,b)=>String(a.series_code||'').localeCompare(String(b.series_code||''))||String(a.language||'').localeCompare(String(b.language||'')));
-    let lastSec='',lastPass='';
-    const body=(qs||[]).map(q=>{
-      const sub=mockSubjectOfQ(q),head=sub!==lastSec?`<h3 style="margin:18px 0 6px;border-bottom:2px solid #e2e8f0;padding-bottom:4px">${esc(sub)}</h3>`:'';lastSec=sub;
-      const pass=q.passage_text&&q.passage_text!==lastPass?`<details open style="margin:8px 0"><summary><b>${esc(q.passage_title||'Passage')}</b></summary><div style="white-space:pre-wrap;line-height:1.6;background:#f8fafc;padding:10px;border-radius:8px;margin-top:4px">${esc(q.passage_text)}</div></details>`:'';lastPass=q.passage_text||lastPass;
-      const ex=String((bmap.get(q.bank_question_id)||{})[String(test.language).toUpperCase()==='ASSAMESE'&&bmap.get(q.bank_question_id)?.explanation_as?'explanation_as':'explanation']||'').trim();
-      return head+pass+`<div class="card" style="margin:8px 0;padding:10px"><div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><b>Q${q.question_number}</b><button class="secondary" onclick="mockPreviewEdit(${q.question_number})">✎ Edit</button></div>
-        ${q.image_url?`<img src="${esc(q.image_url)}" style="max-width:100%;max-height:220px">`:''}
-        ${realQuestionText(q.question_text)?`<div style="margin:6px 0">${jnvstMathPreview(realQuestionText(q.question_text))}</div>`:'<div class="muted small">(question is a picture)</div>'}
-        ${['A','B','C','D'].map(o=>{const key=String(q.correct_option||'').toUpperCase()===o;return `<div style="padding:4px 8px;margin:2px 0;border-radius:8px;${key?'background:#dcfce7;border:1px solid #86efac':'border:1px solid #e2e8f0'}"><b>${o}.</b> ${jnvstMathPreview(String(q['option_'+o.toLowerCase()]||''))} ${key?'<b style="color:#166534">✓ key</b>':''}</div>`}).join('')}
-        <div class="small" style="margin-top:6px;color:#475569"><b>Explanation:</b> ${ex?jnvstMathPreview(ex):'<span class="muted">none</span>'}</div></div>`}).join('');
-    render(`<div class="wrap">${header('Preview Mock Test')}<div class="card">
-      <h2 style="margin-top:0">🔍 ${esc(test.title||'Mock Test')}</h2>
-      <p class="muted">Check the paper as the students will see it. Press <b>✎ Edit</b> on a question to correct the text, options, key or explanation — the change is saved in the <b>Question Bank</b> and in this Mock Test.</p>
-      <div class="actions">${sorted.length>1?`<select style="width:auto" onchange="mockPreviewPage(this.value)">${sorted.map(x=>`<option value="${x.id}" ${x.id===testId?'selected':''}>Set ${esc(String(x.series_code||'A').toUpperCase())} · ${lg(x.language)}</option>`).join('')}</select>`:''}
-        <button onclick="generateMockTestPDF('${testId}')">📄 Question Paper PDF</button><button class="secondary" onclick="mockTestManagement()">← Back</button></div>
-      <div class="small muted" style="margin-top:6px">${(qs||[]).length} questions · ${lg(test.language)} · ${test.delivery_mode==='OFFLINE'?'Pen-paper':'Online'}</div>
-      ${body}</div></div>`);
-    try{jnvstTypesetWhenReady([document.querySelector('.wrap')])}catch(_){}
-  }catch(e){notify('Could not open the preview: '+(e.message||e))}
-}
-function mockPreviewEdit(n){
-  const P=window.mockPrev,q=P.qs.find(x=>x.question_number===n);if(!q)return;
-  const b=P.bmap.get(q.bank_question_id)||{},asm=String(P.test.language).toUpperCase()==='ASSAMESE'&&b.explanation_as!=null,exKey=asm?'explanation_as':'explanation';
-  window.mockPrevEdit={n,exKey};
-  document.getElementById('mockPrevModal')?.remove();const m=document.createElement('div');m.id='mockPrevModal';
-  m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:flex-start;justify-content:center;padding:20px;overflow:auto';
-  const ta=(id,l,v,r)=>`<label>${l}</label><textarea id="${id}" rows="${r}" style="width:100%">${esc(v||'')}</textarea>`;
-  m.innerHTML=`<div style="background:#fff;border-radius:14px;max-width:760px;width:100%;padding:16px"><h3 style="margin-top:0">✎ Edit Q${n}</h3>
-    <p class="small muted">Maths: write fractions etc. as \\(\\frac{1}{2}\\). ${q.bank_question_id?'':'<b>This question has no link to the Question Bank, so only this Mock Test is changed.</b>'}</p>
-    ${ta('mpQ','Question',q.question_text,4)}${['a','b','c','d'].map(o=>ta('mp_'+o,'Option '+o.toUpperCase(),q['option_'+o],2)).join('')}
-    <label>Correct option</label><select id="mpKey" style="width:auto">${['A','B','C','D'].map(o=>`<option ${String(q.correct_option||'').toUpperCase()===o?'selected':''}>${o}</option>`).join('')}</select>
-    ${ta('mpEx','Explanation'+(asm?' (Assamese)':''),b[exKey],3)}
-    <label>Apply to</label><select id="mpScope" style="width:auto"><option value="exam">This Mock Test (all its sets) + Question Bank</option><option value="all">All my Mock Tests using this question + Question Bank</option></select>
-    <div class="actions" style="margin-top:12px"><button onclick="mockPreviewSave()">💾 Save</button><button class="secondary" onclick="document.getElementById('mockPrevModal').remove()">Cancel</button></div></div>`;
-  m.addEventListener('click',e=>{if(e.target===m)m.remove()});document.body.appendChild(m);
-}
-async function mockPreviewSave(){
-  const P=window.mockPrev,E=window.mockPrevEdit,q=P.qs.find(x=>x.question_number===E.n),v=id=>document.getElementById(id).value;
-  const f={question_text:v('mpQ'),option_a:v('mp_a'),option_b:v('mp_b'),option_c:v('mp_c'),option_d:v('mp_d'),correct_option:v('mpKey'),[E.exKey]:v('mpEx')};
-  const keyChanged=String(q.correct_option||'').toUpperCase()!==f.correct_option;
-  if(keyChanged&&!confirm('The correct option is changed. Results already submitted for this question will be re-marked. Continue?'))return;
-  const {data,error}=await sb.rpc('teacher_update_mock_question',{p_test_id:P.test.id,p_number:E.n,p_fields:f,p_scope:v('mpScope')});
-  if(error)return notify('Could not save: '+error.message+(/teacher_update_mock_question|function/i.test(error.message)?'\n\nRun V55_EDIT_MOCK_QUESTION.sql in Supabase first.':''),'error');
-  document.getElementById('mockPrevModal')?.remove();
-  notify(`Saved. Question Bank: ${data?.bank?'updated':'not linked'} · Mock Test copies updated: ${data?.copies||0}${data?.key_changed?' · results re-marked':''}.`,'success');
-  mockPreviewPage(P.test.id);
-}
-async function mockAssignDialog(testId){
-  const {data:allClasses,error}=await sb.from('classes').select('id,name,course').eq('teacher_id',current.id).order('name');
-  if(error)return notify(error.message);
-  const classes=mockJnvstClasses(allClasses);
-  if(!classes.length)return notify('Create a JNVST class first.');
-  document.getElementById('mockAssignDlg')?.remove();const m=document.createElement('div');m.id='mockAssignDlg';
-  m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px';
-  m.innerHTML=`<div style="background:#fff;border-radius:14px;max-width:460px;width:100%;padding:16px"><h3 style="margin-top:0">👥 Assign this Mock Test</h3><p class="small muted">Every student of the ticked classes gets the test (students already assigned are skipped).</p>
-   ${classes.map(c=>`<label style="display:flex;gap:8px;align-items:center;padding:6px 0"><input type="checkbox" class="mock-asg-class" value="${c.id}" style="width:auto"> ${esc(c.name)}</label>`).join('')}
-   <div class="actions" style="margin-top:12px"><button onclick="mockAssignSave('${testId}')">Assign</button><button class="secondary" onclick="document.getElementById('mockAssignDlg').remove()">Cancel</button></div></div>`;
-  m.addEventListener('click',e=>{if(e.target===m)m.remove()});document.body.appendChild(m);
-}
-async function mockAssignSave(testId){
-  const cids=[...document.querySelectorAll('.mock-asg-class:checked')].map(x=>x.value);if(!cids.length)return notify('Tick at least one class.');
-  const {data:m,error}=await sb.from('class_students').select('student_id').in('class_id',cids);if(error)return notify(error.message);
-  const ids=[...new Set((m||[]).map(x=>x.student_id))];if(!ids.length)return notify('These classes have no students.');
-  const {error:ie}=await sb.from('mock_test_students').upsert(ids.map(student_id=>({mock_test_id:testId,student_id})),{onConflict:'mock_test_id,student_id',ignoreDuplicates:true});
-  if(ie)return notify('Could not assign: '+ie.message);
-  document.getElementById('mockAssignDlg')?.remove();notify(`Assigned to ${ids.length} student(s).`,'success');loadPreviousMockTests();
-}
-
-/* ===== V45: answer keys (English and Assamese keys may differ) ===== */
-async function mockKeyLoad(gid){
-  const groups=await mockOmrLoadGroups();const g=groups.find(x=>x.gid===gid);if(!g)throw new Error('Test not found.');
-  const {data:qs,error}=await sbFetchAll(()=>sb.from('mock_test_questions').select('mock_test_id,question_number,correct_option,part_code,section_code').in('mock_test_id',g.tests.map(t=>t.id)));
-  if(error)throw error;
-  const sets={};
-  g.tests.slice().sort((a,b)=>String(a.series_code||'').localeCompare(String(b.series_code||''))||String(a.created_at||'').localeCompare(String(b.created_at||''))).forEach(t=>{
-    const c=String(t.series_code||'A').toUpperCase(),l=String(t.language||'').toUpperCase()||'ENGLISH';
-    const key=new Map();(qs||[]).filter(q=>q.mock_test_id===t.id).forEach(q=>key.set(Number(q.question_number),{a:String(q.correct_option||'').toUpperCase(),s:q.section_code||''}));
-    (sets[c]||(sets[c]={}))[l]=key;
-  });
-  return {g,sets,langs:[...new Set(g.tests.map(t=>String(t.language||'').toUpperCase()||'ENGLISH'))].sort()};
-}
-const MOCK_KEY_SECTIONS=[[1,20,'Mental Ability (MAT)'],[21,40,'Environmental Studies (EVS)'],[41,60,'Arithmetic'],[61,80,'Language']];
-async function mockAnswerKeyPDF(gid){
-  try{
-    const {g,sets,langs}=await mockKeyLoad(gid);
-    const LN=l=>l==='ASSAMESE'?'Assamese':'English';
-    let diffTotal=0;
-    const blocks=Object.keys(sets).sort().map(c=>{
-      const S=sets[c],L=langs.filter(l=>S[l]);let diff=[];
-      if(L.length>1)for(let q=1;q<=80;q++){if((S[L[0]].get(q)?.a||'')!==(S[L[1]].get(q)?.a||''))diff.push(q)}
-      diffTotal+=diff.length;
-      const group=([a,b,name])=>{let rows='';for(let q=a;q<=b;q++){const d=diff.includes(q);rows+=`<tr><td class="q">${q}</td>${L.map((l,i)=>`<td class="${d?'d':''}">${esc(S[l].get(q)?.a||'–')}</td>`).join('')}</tr>`}
-        return `<div class="g"><div class="gh">Q ${a}–${b}<br><small>${esc(name)}</small></div><table><thead><tr><th>Q</th>${L.map(l=>`<th>${LN(l)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`};
-      return `<section><h2>Set ${esc(c)}</h2>${L.length>1?`<div class="note">${diff.length?`English and Assamese keys <b>differ</b> in ${diff.length} question(s): ${diff.join(', ')} (shown in red).`:'English and Assamese keys are the same.'}</div>`:''}<div class="grid">${MOCK_KEY_SECTIONS.map(group).join('')}</div></section>`}).join('');
-    const w=window.open('','_blank');if(!w)return notify('Please allow pop-ups to print the answer key.');
-    w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${esc(g.base)} - Answer Key</title><style>
-@page{size:A4;margin:0}*{box-sizing:border-box}body{margin:0;font-family:"Times New Roman",Times,serif;color:#111}
-.wrap{padding:13mm 12mm 12mm 24mm}h1{margin:0;text-align:center;font-size:18pt}.sub{text-align:center;font-size:11pt;margin:2px 0 8px}
-section{break-inside:avoid;margin:0 0 7mm}h2{font-size:13pt;margin:0 0 3px;border-bottom:2px solid #111}.note{font-size:9.5pt;margin:2px 0 4px}
-.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:4mm}.gh{font-size:9.5pt;font-weight:700;text-align:center;margin-bottom:2px}.gh small{font-weight:400;font-size:8pt}
-table{border-collapse:collapse;width:100%;font-size:10pt}th,td{border:1px solid #444;padding:1px 3px;text-align:center}th{background:#eee}td.q{font-weight:700;background:#f6f6f6}td.d{color:#b91c1c;font-weight:700}
-.foot{font-size:9pt;margin-top:4mm}</style></head><body><div class="wrap"><h1>ANSWER KEY</h1><div class="sub"><b>${esc(g.base)}</b>${g.code?` · Exam Code <b>${esc(g.code)}</b>`:''} · 80 Questions · 100 Marks (1.25 each)</div>
-${diffTotal?`<div class="note" style="color:#b91c1c;text-align:center">⚠ In some questions the English and Assamese answers are different — use the key of the booklet language.</div>`:''}${blocks}
-<div class="foot">Prepared from the questions saved in the test. Teacher copy — do not give to students before the exam.</div></div><script>setTimeout(function(){window.focus();window.print()},400)<\/script></body></html>`);
-    w.document.close();
-  }catch(e){notify('Could not prepare the answer key: '+(e.message||e))}
-}
-async function mockAnswerKeyExcel(gid){
-  try{
-    if(typeof XLSX==='undefined')return notify('Excel library is not loaded. Please refresh and try again.');
-    const {g,sets,langs}=await mockKeyLoad(gid);
-    const LN=l=>l==='ASSAMESE'?'Assamese':'English';
-    const cols=[];Object.keys(sets).sort().forEach(c=>langs.forEach(l=>{if(sets[c][l])cols.push([c,l])}));
-    const rows=[['Q.No','Section',...cols.map(([c,l])=>'Set '+c+' '+LN(l))]];
-    const secOf=q=>MOCK_KEY_SECTIONS.find(([a,b])=>q>=a&&q<=b)[2];
-    for(let q=1;q<=80;q++)rows.push([q,secOf(q),...cols.map(([c,l])=>sets[c][l].get(q)?.a||'')]);
-    const ws=XLSX.utils.aoa_to_sheet(rows);ws['!cols']=[{wch:6},{wch:28},...cols.map(()=>({wch:16}))];
-    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Answer Key');
-    XLSX.writeFile(wb,'Answer_Key_'+String(g.code||g.base).replace(/[^\w-]+/g,'_')+'.xlsx');
-    notify('Answer key downloaded.','success');
-  }catch(e){notify('Could not download the answer key: '+(e.message||e))}
-}

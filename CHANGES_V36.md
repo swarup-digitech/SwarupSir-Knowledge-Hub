@@ -1,41 +1,55 @@
-# V36: Generate Mock Test — pick every question, random MAT block order, directions instead of pattern names
+# V36: Pictures / diagrams with the School Question Bank Excel upload — separate English and Assamese pictures
 
-**No database change.** Only two files change: `main.html` and `teacher-app.js` (now `?v=50`).
+## What you see
+*Question Bank → Bulk Question Update / Upload → Method 1 (Excel)* has a **🖼 Pictures / diagrams** box:
+**📁 Picture folder** (select the whole folder, sub-folders included) — or **many pictures / one .zip**.
+Select the Excel, select the folder, press **Import Questions**.
 
-## What changed
-1. **Pick the question for every slot (Mock Test Management → Generate Mock Test).**
-   The old "Set 1 / Set 2 / Random set" drop-downs are replaced by one row per question slot (MAT 4 per block, EVS 15, Arithmetic 20) and one row per passage (EVS 1, Language 4).
-   * **Change** opens a picture/text grid of the whole bank for that part (with search). Picking a question already used in another slot of the same block **swaps** the two.
-   * Shortcuts kept: **Fill from set** (per part), **Set 1 for all**, **Random sets**, plus new **🎲 Random** (per part) and **Random questions (mix sets)**.
-   * The test cannot be created until every slot is filled and no question is used twice.
-2. **MAT blocks in random order, questions shuffled inside each block, one order per booklet series (A–D).**
-   * New tick box *Also shuffle the 4 questions inside each block* (on by default).
-   * New drop-down *Booklet series*: 4 (A–D, default), 3, 2 or 1. **One test is made per series** (title “Mock Test — Series A” …), each with its **own MAT block order and question order**; no two series share the same block order. Students are spread over the series at random and as equally as possible. The printed booklet shows that series code as its Test Booklet Code. Choose “1 series” to keep a single test for everyone.
-   * Results are therefore listed per series test in Mock Test Results.
-   * (Original text of this item follows.) Tick box *Random order of the 5 MAT blocks* (on by default). The five blocks of 4 are shuffled when the test is generated; each block stays together. After generating, the message tells the teacher which block went where (teacher only).
-3. **Directions instead of pattern names.**
-   * Students see `Question 6 of 80 · Mental Ability · Part II` and a **Directions** box. The words Pattern / Series / Mirror etc. are not shown any more.
-   * The directions are new texts for the five syllabus types (pattern completion, figure series, geometrical figure completion, mirror & water image, embedded figure). The old texts in `JNVST_PDF_DIRECTIONS` were still the 2021 ten-part wording (odd one out, figure matching, analogy …) and did not match the bank. The question range ("Question Nos. 9 to 12") is filled in from where the block actually sits.
-   * Directions are also shown for EVS, EVS passage, Arithmetic and Language.
-4. **Printed question paper (Mock Test → question paper PDF).** Blocks are printed in the order of the test, headed **PART I … PART V** with their direction (OMR sentence included). The fixed "Sub-Part A — Questions 1 to 4" headings are gone.
+## Folder
+```
+Ch4_images/
+   English/    45.png   46_a.png   46_b.png   ch4_ranikhet_journey_en.png
+   Assamese/   45.png   46_a.png   46_b.png   ch4_ranikhet_journey_as.png
+   common.png              <- outside both folders = used for both mediums
+```
+`Ch4_images_folder_template.zip` is this empty folder with a README.
 
-## V36.2 — question paper clean-up
-* **“[IMAGE QUESTION]” is no longer printed** under the picture questions in the question-paper PDF, and is no longer shown on the student's online exam screen (the picture is the question).
-* **Blank pages removed.** The PDF had an empty page after the MAT pages and after the Arithmetic page. Cause: the empty bottom margin of a section spilled onto a new page, and each section was forced to break after itself. Now every section is sized to whole pages (ignoring that empty margin) and sections are separated with “break before”. The last page (SPACE FOR ROUGH WORK) is kept on purpose; tell me if you want it removed too.
-* `teacher-app.js?v=51`.
+## Template columns (new, after *Image Description*)
+| Column | Meaning |
+|---|---|
+| Image Required | YES if the question needs a diagram |
+| Image Description | **where** the diagram goes and **what** it shows |
+| **Image Position** | Above question / Below question (blank = below) |
+| **Image File English** | picture for English medium (e.g. English labels) |
+| **Image File Assamese** | picture for Assamese medium |
+| **Image File** | one picture for both mediums |
+Several pictures in a cell: `a.png;b.png`.
+
+**No file-name column needed:** name the picture after the **Excel row number**: `English/45.png` + `Assamese/45.png` (row 45), `46_a.png`, `46_b.png` (two pictures, in order). `45_en.png` / `45_as.png` also work.
+
+## Before you press Import you see
+pictures loaded (English / Assamese / both), questions that will get a picture, names written in the Excel but missing in the folder,
+questions that have a picture in **only one medium**, rows with *Image Required = YES* but no picture, pictures that matched no row.
+
+## Medium-wise display (needs the SQL)
+Pictures are stored with `image_lang` = ALL / EN / AS. The question paper, the preview and the "assignment from Question Bank" show only the picture of their own medium (a bilingual paper shows both). In **Edit Question** every picture has **Shown for: Both mediums / English only / Assamese only**.
+
+## Adding pictures later
+Select the **same Excel** and the folder again. Nothing is duplicated; the pictures are added to the existing questions. A medium that already has a picture is left unchanged.
+
+## Also fixed
+The duplicate check now also compares *Variation Group, Image Required, Image Description* (rows having them could be imported twice before).
 
 ## Install
 | File | What to do |
 |---|---|
-| `main.html`, `teacher-app.js` | Upload (replace). |
+| `V36_IMAGE_LANGUAGE.sql` | **Run once** in Supabase → SQL Editor (safe to run again). Do this **before** using the new files. |
+| `bulk-images.js` (new) | Upload next to `teacher-dashboard.html`. |
+| `teacher-dashboard.html`, `teacher-app.js` | Upload (replace). `teacher-app.js` is V35 + the picture-by-medium change only. |
+| `Question_Bank_Bulk_Excel_Template.xlsx` | Replace (new columns, comments on the headers, updated Instructions sheet). |
 
-Then Ctrl+Shift+R. Tests created **before** V36 still work: they simply show Part I–V in their old fixed order.
+Then Ctrl+Shift+R. Reading a ZIP loads the JSZip library from the internet (jsdelivr); if blocked, select the folder instead. Folder selection works in Chrome/Edge/Safari on a computer, not on most phones.
 
-## Tested (headless Chrome, sample bank, fake Supabase)
-Slot picker (open, search list, swap, clear), "slots not complete" check, test creation: 80 rows, numbers 1–80, five MAT blocks shuffled and contiguous, rows for EVS/Arithmetic/Language in place; student exam screen shows the right Part number and range for Q1, 6, 10, 14, 18, 22, 37, 41, 71; question paper HTML has PART I–V with the right ranges and no pattern names.
-With 4 series: four tests, four different block orders, different question order inside the blocks, students split between them, series code on the title; if a step fails the tests already created are deleted.
-**Not tested:** against the real Supabase database, with real MAT picture questions, or the browser print dialog. Please generate one test with your own bank first.
-
-## Notes
-* Old tests that were generated with the same fixed order keep `part_code` in the database; it is just not shown to students any more. Result sheets and the teacher results screens are unchanged.
-* `student_mock_start` is unchanged; the app now sorts the questions by number after loading them.
+## Tested
+`bulk-images.js` was run in Node with a mock database and a mock folder: English/Assamese pictures by column and by row number (`45.png`, `46_a.png`, `47_en.png`), common picture, missing file, one-medium warning, unused picture, one upload shared by two rows, adding to an existing question (only the missing medium), medium filter. The dashboard and `teacher-app.js` scripts were syntax-checked.
+**Not tested:** in the real app, real Supabase, a real folder / ZIP in the browser, the paper / assignment screens. Try 2–3 questions first.
