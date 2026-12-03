@@ -2126,6 +2126,16 @@ async function deletePreviousSchoolPaper(id){
   }catch(e){notify('Could not delete the question paper: '+e.message);}
 }
 
+/* V51: one picture per question on the generated paper.
+   Both languages -> English picture only (else the common one, else Assamese).
+   One language   -> that language's picture (else the common one, else the other language's). */
+function qbPickPaperImages(blocks,lang){
+  const imgs=(blocks||[]).filter(b=>b.block_type==='IMAGE'&&b.image_url);
+  const by=l=>imgs.filter(b=>(b.image_lang||'ALL')===l);
+  const order=lang==='AS'?['AS','ALL','EN']:['EN','ALL','AS'];
+  for(const l of order){const g=by(l);if(g.length)return g}
+  return [];
+}
 function bankBlockHtml(b,lang){
   if(b.block_type==='IMAGE'&&window.qbImgVisible&&!qbImgVisible(b,lang))return '';
   if(b.block_type==='IMAGE')return `<div style="text-align:center;margin:8px 0"><img src="${qbEsc(b.image_url)}" alt="${qbEsc(b.alt_text||'')}" style="max-width:100%;width:${Number(b.image_width||70)}%;height:auto;display:inline-block"></div>`;
@@ -2233,6 +2243,9 @@ html,body{margin:0;padding:0}
 #qbPrintStage .q-block{margin:0 0 5px;white-space:pre-wrap;overflow-wrap:anywhere}
 #qbPrintStage .q-block mjx-container,#qbPrintStage .option mjx-container{max-width:100%;overflow-x:auto}
 #qbPrintStage .q-image{text-align:center;margin:7px 0}
+#qbPrintStage .q-body{display:flow-root}
+#qbPrintStage .q-fig{float:right;width:4.2cm;margin:1px 0 4px 12px;shape-margin:2mm}
+#qbPrintStage .q-fig img{display:block;width:100%;height:auto;max-height:5.2cm;object-fit:contain;margin:0 0 4px 0}
 #qbPrintStage .q-image img{max-width:100%;height:auto;display:inline-block}
 #qbPrintStage .opts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:26px;row-gap:4px;margin-top:5px;padding-left:10px}
 #qbPrintStage .option{break-inside:avoid;min-width:0;overflow-wrap:anywhere}
@@ -2296,6 +2309,9 @@ html,body{margin:0;padding:0}
         max-width:100%;
         height:auto;
       }
+      #qbPrintStage .q-fig{float:right;width:4.2cm;margin:1px 0 4px 12px}
+      #qbPrintStage .q-fig img{display:block;width:100%;height:auto;max-height:5.2cm;object-fit:contain;margin:0 0 4px 0}
+      #qbPrintStage .q-body{display:flow-root}
     }
     ${extraCss||''}
   `;
@@ -2413,8 +2429,8 @@ async function previewQuestionPaper(){
         : (q.question_text_en||q.question_text_as||'');
     const fallbackText = bs.filter(b=>b.block_type==='TEXT').map(b=>p.lang==='AS'?(b.text_as||b.text_en||''):p.lang==='BOTH'?bilingualHtml(b.text_en||'',b.text_as||''):(b.text_en||b.text_as||'')).filter(Boolean).join('<br>');
     const textHtml = canonicalText ? (p.lang==='BOTH' ? canonicalText : paperTextHtml(canonicalText)) : fallbackText;
-    const imageBlocks=bs.filter(b=>b.block_type==='IMAGE'&&(!window.qbImgVisible||qbImgVisible(b,p.lang))).map(b=>`<div class="q-image"><img src="${qbEsc(b.image_url)}" alt="${qbEsc(b.alt_text||'') }" style="width:${Math.min(100,Number(b.image_width||70))}%"></div>`).join('');
-    const blocks=(textHtml?`<div class="q-block">${textHtml}</div>`:'')+imageBlocks;
+    const imageBlocks=(()=>{const g=qbPickPaperImages(bs,p.lang);return g.length?`<div class="q-fig">${g.map(b=>`<img src="${qbEsc(b.image_url)}" alt="${qbEsc(b.alt_text||'')}">`).join('')}</div>`:''})();
+    const blocks=imageBlocks+(textHtml?`<div class="q-block">${textHtml}</div>`:'');
     const isMcq=String(q.question_type||'').trim().toUpperCase()==='MCQ';
     const optionText=(o)=>p.lang==='AS'?paperTextHtml(o.option_text_as||o.option_text_en||''):p.lang==='BOTH'?(qbSameBilingualText(o.option_text_en,o.option_text_as)?paperTextHtml(o.option_text_en):bilingualHtml(o.option_text_en,o.option_text_as)):paperTextHtml(o.option_text_en||o.option_text_as||'');
     const options=isMcq?`<div class="opts">${os.map((o,i)=>`<div class="option"><b>${qbEsc(o.option_label||String.fromCharCode(65+i))}.</b>${optionText(o)?` ${optionText(o)}`:''}${o.image_url?`<br><img src="${qbEsc(o.image_url)}" alt="Option ${qbEsc(o.option_label||String.fromCharCode(65+i))}" style="max-width:100%;height:auto;max-height:180px;margin-top:3px;object-fit:contain">`:''}</div>`).join('')}</div>`:'';
