@@ -68,4 +68,4 @@ Then Ctrl+Shift+R. Reading a ZIP loads the JSZip library from the internet (jsde
 **Not tested:** the Download button and the re-upload in the real app; in the real app, real Supabase, a real folder / ZIP in the browser, the paper / assignment screens. Try 2–3 questions first.
 
 ## V36 fix (import error "null value in column image_lang")
-When one insert mixed blocks with and without image_lang (a TEXT block plus an EN/AS picture), the blocks without it were sent as NULL. All three insert places (Excel import, picture attach, question editor) now fill image_lang = 'ALL' on the other blocks. Replace teacher-dashboard.html and bulk-images.js.
+Blocks in one insert had different fields (a TEXT block vs a picture block), so missing ones went in as NULL (image_lang, image_width). All three insert places now fill every missing field (image_lang=ALL, image_width=70, others empty).

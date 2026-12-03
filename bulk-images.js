@@ -152,7 +152,7 @@
     var order=rows.reduce(function(m,b){return Math.max(m,b.block_order||0)},0),blocks=[];
     for(var x of todo){var url=await qbBulkImgUpload(x.e);
       var b={question_id:qid,block_order:++order,block_type:'IMAGE',image_url:url,image_width:70,alt_text:x.e.name};if(x.lang!=='ALL')b.image_lang=x.lang;blocks.push(b)}
-    var bi=await sb.from('school_question_bank_blocks').insert((function(a){return a.some(function(x){return x.image_lang})?a.map(function(x){return x.image_lang?x:Object.assign({},x,{image_lang:"ALL"})}):a})(blocks));if(bi.error)throw bi.error;
+    var bi=await sb.from('school_question_bank_blocks').insert((function(a){var k={};a.forEach(function(x){Object.keys(x).forEach(function(n){k[n]=1})});var d={image_lang:"ALL",image_width:70};return a.map(function(x){var o=Object.assign({},x);Object.keys(k).forEach(function(n){if(o[n]===undefined)o[n]=(n in d)?d[n]:null});return o})})(blocks));if(bi.error)throw bi.error;
     var qu=await sb.from('school_question_bank_questions').update({has_images:true,image_required:true}).eq('id',qid);if(qu.error)throw qu.error;
     window.qbBulkImgCount.attached++;return true;
   };
