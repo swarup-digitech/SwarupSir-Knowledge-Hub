@@ -2393,6 +2393,49 @@ html,body{margin:0;padding:0}
     return null;
   }
 }
+// ---- Question-paper figure sizing -------------------------------------------
+// Figures used to be forced into one fixed 4.2 cm slot floated beside the text, so a
+// wide strip (e.g. three circles side by side) became only ~1.6 cm tall and unreadable.
+// Now the layout is chosen from the image's own shape and pixel size.
+function qbPaperImgDims(urls){
+  const uniq=[...new Set((urls||[]).filter(Boolean))];
+  return Promise.all(uniq.map(u=>new Promise(res=>{
+    const im=new Image();let done=false;
+    const fin=v=>{if(!done){done=true;res([u,v])}};
+    im.onload=()=>fin({w:im.naturalWidth||0,h:im.naturalHeight||0});
+    im.onerror=()=>fin(null);
+    setTimeout(()=>fin(null),6000);
+    im.src=u;
+  }))).then(a=>Object.fromEntries(a));
+}
+// returns {mode:'float'|'block', html}
+function qbPaperFigureHtml(imgs,dims){
+  const D=(imgs||[]).map(b=>dims&&dims[b.image_url]).map(d=>d&&d.w&&d.h?d:null);
+  const known=D.every(Boolean);
+  const alt=b=>qbEsc(b.alt_text||'');
+  // small single, roughly square / portrait figure -> keep the compact float beside the text
+  if(imgs.length===1&&known){
+    const d=D[0],aspect=d.w/d.h;
+    if(aspect<=1.35&&d.w<700){
+      const wcm=Math.min(4.6,Math.max(3.4,d.w/150*2.54));
+      return {mode:'float',html:`<div class="q-fig" style="width:${wcm.toFixed(1)}cm"><img src="${qbEsc(imgs[0].image_url)}" alt="${alt(imgs[0])}"></div>`};
+    }
+  }
+  // wide strip, multi-panel / high-resolution collage, several images, or unknown size
+  // -> own centred line under the question text, large enough to read
+  const n=imgs.length;
+  const cells=imgs.map((b,i)=>{
+    const d=D[i];let wcm=10;
+    if(d){const aspect=d.w/d.h;
+      wcm=Math.max(9.5,3.6*aspect);            // keep at least ~3.6 cm of height
+      wcm=Math.min(wcm,13,7.2*aspect);         // never taller than ~7.2 cm
+      wcm=Math.min(wcm,Math.max(5,d.w/150*2.54)); // never enlarge beyond ~150 dpi
+    }
+    if(n>1)wcm=Math.min(wcm,13/n-0.3);
+    return `<img src="${qbEsc(b.image_url)}" alt="${alt(b)}" style="display:inline-block;vertical-align:middle;width:${wcm.toFixed(1)}cm;max-width:100%;height:auto;max-height:7.2cm;object-fit:contain;margin:0 3mm">`;
+  }).join('');
+  return {mode:'block',html:`<div class="q-fig-block" style="text-align:center;margin:6px 0 8px;break-inside:avoid;page-break-inside:avoid">${cells}</div>`};
+}
 async function previewQuestionPaper(){
   const p=window._generatedBankPaper;if(!p)return;
   const selected=qbPaperSortQuestions(p.selected);
@@ -2415,6 +2458,7 @@ async function previewQuestionPaper(){
     return e||a;
   };
 
+  const _figDims=await qbPaperImgDims((p.blocks||[]).filter(b=>b.block_type==='IMAGE').map(b=>b.image_url));
   const qHtml=(q,num,sectionA=false)=>{
     const bs=p.blocks.filter(b=>b.question_id===q.id).sort((a,b)=>a.block_order-b.block_order);
     const os=p.opts.filter(o=>o.question_id===q.id).sort((a,b)=>a.display_order-b.display_order);
@@ -2430,8 +2474,10 @@ async function previewQuestionPaper(){
         : (q.question_text_en||q.question_text_as||'');
     const fallbackText = bs.filter(b=>b.block_type==='TEXT').map(b=>p.lang==='AS'?(b.text_as||b.text_en||''):p.lang==='BOTH'?bilingualHtml(b.text_en||'',b.text_as||''):(b.text_en||b.text_as||'')).filter(Boolean).join('<br>');
     const textHtml = canonicalText ? (p.lang==='BOTH' ? canonicalText : paperTextHtml(canonicalText)) : fallbackText;
-    const imageBlocks=(()=>{const g=qbPickPaperImages(bs,p.lang);return g.length?`<div class="q-fig">${g.map(b=>`<img src="${qbEsc(b.image_url)}" alt="${qbEsc(b.alt_text||'')}">`).join('')}</div>`:''})();
-    const blocks=imageBlocks+(textHtml?`<div class="q-block">${textHtml}</div>`:'');
+    const _fig=(()=>{const g=qbPickPaperImages(bs,p.lang);return g.length?qbPaperFigureHtml(g,_figDims):{mode:'none',html:''}})();
+    const _txt=textHtml?`<div class="q-block">${textHtml}</div>`:'';
+    // float figures sit before the text (wrapped beside it); block figures go under the text, above the options
+    const blocks=_fig.mode==='block'?_txt+_fig.html:_fig.html+_txt;
     const isMcq=String(q.question_type||'').trim().toUpperCase()==='MCQ';
     const optionText=(o)=>p.lang==='AS'?paperTextHtml(o.option_text_as||o.option_text_en||''):p.lang==='BOTH'?(qbSameBilingualText(o.option_text_en,o.option_text_as)?paperTextHtml(o.option_text_en):bilingualHtml(o.option_text_en,o.option_text_as)):paperTextHtml(o.option_text_en||o.option_text_as||'');
     const options=isMcq?`<div class="opts">${os.map((o,i)=>`<div class="option"><b>${qbEsc(o.option_label||String.fromCharCode(65+i))}.</b>${optionText(o)?` ${optionText(o)}`:''}${o.image_url?`<br><img src="${qbEsc(o.image_url)}" alt="Option ${qbEsc(o.option_label||String.fromCharCode(65+i))}" style="max-width:100%;height:auto;max-height:180px;margin-top:3px;object-fit:contain">`:''}</div>`).join('')}</div>`:'';
