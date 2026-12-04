@@ -2002,8 +2002,8 @@ async function gpGenerate(){
   const report=QB_LEVELS.map(level=>({level,target:targets[level],actual:best.levelMarks[level],diff:best.levelMarks[level]-targets[level]}));
   const typeReport=typeTargets?QB_TYPES.map(t=>`${t}: ${best.typeMarks[t]||0}/${(typeTargets[t]||0).toFixed(2)}`).join(' | '):'';
   window._generatedBankPaper={selected,blocks,opts,lang,total,report,chapterRules:rules,chapterMarks:best.chapterMarks,fixedIds:[...gpFixedIds],title:document.getElementById('gpTitle')?.value.trim()||'School Question Paper',className:document.getElementById('gpClass').value||'',subject:schoolSubjectName(document.getElementById('gpSubject').value)||'Mathematics',duration:document.getElementById('gpDuration').value||''};
-  const savedPaper=await saveSchoolGeneratedPaper(window._generatedBankPaper);
-  const exactCog=best.cogErr<0.001;document.getElementById('gpResult').innerHTML=`<div class="success"><b>Paper generated successfully.</b> Selected ${selected.length} questions = ${best.sum} marks.${savedPaper?` <b>Saved to Previous Papers.</b>`:' <span class="small">The paper could not be saved to history.</span>'} ${report.map(r=>`${r.level}: ${r.actual}/${r.target.toFixed(2)}`).join(' | ')}${typeReport?`<br><span class="small">Question types (marks): ${typeReport}</span>`:''}${exactCog?'':'<br><span class="small">Cognitive targets were rounded to the nearest feasible mark combination.</span>'}</div><button onclick="previewBankPaper()">👁 PDF Options</button>`;
+  const savedPaper=await saveSchoolGeneratedPaper(window._generatedBankPaper);if(savedPaper)window._generatedBankPaper.historyId=savedPaper.id;
+  const exactCog=best.cogErr<0.001;document.getElementById('gpResult').innerHTML=`<div class="success"><b>Paper generated successfully.</b> Selected ${selected.length} questions = ${best.sum} marks.${savedPaper?` <b>Saved to Previous Papers.</b>`:' <span class="small">The paper could not be saved to history.</span>'} ${report.map(r=>`${r.level}: ${r.actual}/${r.target.toFixed(2)}`).join(' | ')}${typeReport?`<br><span class="small">Question types (marks): ${typeReport}</span>`:''}${exactCog?'':'<br><span class="small">Cognitive targets were rounded to the nearest feasible mark combination.</span>'}</div><button onclick="gpReviewPaper()">✏ Review &amp; Edit Paper</button> <button class="secondary" onclick="previewBankPaper()">👁 PDF Options</button>`;
   loadPreviousSchoolGeneratedPapers();
 }
 async function saveSchoolGeneratedPaper(paper){
@@ -2063,6 +2063,7 @@ async function loadPreviousSchoolGeneratedPapers(){
       </div>
       <div class="actions school-paper-history-actions">
         <button onclick="viewPreviousSchoolPaper('${p.id}')">👁 View</button>
+        <button class="secondary" onclick="reviewPreviousSchoolPaper('${p.id}')">✏ Review/Edit</button>
         <button class="secondary" onclick="duplicatePreviousSchoolPaper('${p.id}')">📋 Duplicate</button>
         <button class="danger" onclick="deletePreviousSchoolPaper('${p.id}')">🗑 Delete</button>
       </div>
@@ -2089,7 +2090,8 @@ function restoreSchoolPaperSnapshot(p){
     title:cfg.title||p.title||'School Question Paper',
     className:cfg.className||p.class_name||'',
     subject:cfg.subject||p.subject||'',
-    duration:cfg.duration||''
+    duration:cfg.duration||'',
+    historyId:p.id||null
   };
 }
 async function viewPreviousSchoolPaper(id){
@@ -2501,6 +2503,225 @@ async function previewModelAnswerKey(){
   const body=`<div class="paper"><div class="header"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div>${p.title?`<div style="font-size:18px;font-weight:700;margin:-4px 0 10px">${qbEsc(p.title)}</div>`:''}<div class="meta-row"><div><b>Subject:</b> ${qbEsc(p.subject||'')}</div><div><b>Class:</b> ${qbEsc(p.className||'')}</div><div><b>Medium:</b> ${qbEsc(qbPaperMedium(p.lang))}</div></div><div class="meta-row bottom"><div><b>Time:</b> ${qbEsc(p.duration||'')}</div><div style="text-align:right"><b>Full Marks:</b> ${Number(p.total||0)}</div></div></div><div class="section">MODEL ANSWER KEY</div><div class="key-header-note">Question numbering follows the generated question paper. MCQ answers are shown first; model answers/marking notes are shown for non-MCQ questions where available.</div>${mcqs.length?`<div class="key-section">SECTION A — MCQ</div>${mcqRows}`:''}${others.length?`<div class="key-section">SECTION B</div>${otherRows}`:''}<div class="end">--- End of Model Answer Key ---</div><div class="footer"><span>(c) Swarup Sir's Knowledge Hub</span><span>Model Answer Key</span></div></div>`;
   await qbOpenPrintWindow('Model Answer Key',body);
 }
+/* ===== Review & Edit Paper (before the PDF is finalised) =====
+   Teacher can edit a question (saved straight into the Question Bank), replace it with another
+   bank question, remove it, or add one. Every change is also saved to the paper in Previous Papers. */
+function gpRvLang(){return window._generatedBankPaper?.lang||'EN'}
+function gpRvTextHtml(q,bs){
+  const lang=gpRvLang();
+  let en=String(q.question_text_en||'').trim(),as=String(q.question_text_as||'').trim();
+  if(!en&&!as){en=bs.filter(b=>b.block_type==='TEXT').map(b=>b.text_en||'').join('\n').trim();as=bs.filter(b=>b.block_type==='TEXT').map(b=>b.text_as||'').join('\n').trim()}
+  const E=qbMathHtml(en),A=qbMathHtml(as);
+  if(lang==='AS')return A||E;
+  if(lang==='BOTH')return E&&A?`${E}<br><span style="color:#475569">${A}</span>`:(E||A);
+  return E||A;
+}
+function gpRvOptText(o){
+  const lang=gpRvLang();const E=qbMathHtml(o.option_text_en||''),A=qbMathHtml(o.option_text_as||'');
+  if(lang==='AS')return A||E;
+  if(lang==='BOTH')return E&&A&&E!==A?`${E} / ${A}`:(E||A);
+  return E||A;
+}
+function gpRvRecalc(){
+  const p=window._generatedBankPaper;if(!p)return;
+  const lv={};QB_LEVELS.forEach(l=>lv[l]=0);
+  p.selected.forEach(q=>{if(lv[q.cognitive_level]!==undefined)lv[q.cognitive_level]+=Number(q.marks||0)});
+  p.report=(p.report||[]).map(r=>({...r,actual:lv[r.level]??r.actual,diff:(lv[r.level]??r.actual)-Number(r.target||0)}));
+}
+async function gpPersistPaper(){
+  const p=window._generatedBankPaper;if(!p||!teacher?.id)return false;
+  const cfg={selected:p.selected,blocks:p.blocks,opts:p.opts,lang:p.lang,total:p.total,report:p.report,chapterRules:p.chapterRules,chapterMarks:p.chapterMarks,fixedIds:p.fixedIds,title:p.title,className:p.className,subject:p.subject,duration:p.duration||''};
+  const upd={total_questions:p.selected.length,total_marks:Number(p.total||0),question_ids:p.selected.map(q=>q.id),paper_config:cfg};
+  try{
+    if(p.historyId){const {error}=await sb.from('school_generated_question_papers').update(upd).eq('id',p.historyId).eq('teacher_id',teacher.id);if(error)throw error;return true}
+    const saved=await saveSchoolGeneratedPaper(p);if(saved){p.historyId=saved.id;return true}return false;
+  }catch(e){console.error('Paper save failed:',e);return false}
+}
+async function gpRvAutoSave(){
+  const s=document.getElementById('gpRvStatus');if(s)s.textContent='Saving…';
+  const ok=await gpPersistPaper();
+  const s2=document.getElementById('gpRvStatus');if(s2)s2.innerHTML=ok?'<span style="color:#15803d">✔ All changes saved (question bank + paper)</span>':'<span style="color:#b91c1c">Could not save the paper to history — question edits are still saved in the bank.</span>';
+}
+async function gpReviewPaper(){
+  const p=window._generatedBankPaper;if(!p)return;
+  if(!qbQuestions.length){try{await loadQuestionBank()}catch(e){}}
+  if(p.targetTotal==null)p.targetTotal=Number(p.total||0);
+  let m=document.getElementById('gpReviewModal');
+  if(!m){m=document.createElement('div');m.id='gpReviewModal';m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.55);z-index:9000;overflow:auto;padding:14px';document.body.appendChild(m)}
+  gpRvRender();
+}
+function gpRvRender(){
+  const p=window._generatedBankPaper,m=document.getElementById('gpReviewModal');if(!p||!m)return;
+  const sorted=qbPaperSortQuestions(p.selected);
+  const sum=p.selected.reduce((a,q)=>a+Number(q.marks||0),0),tgt=Number(p.targetTotal??p.total??0);
+  const ok=sum===tgt;
+  const cards=sorted.map((q,i)=>{
+    const bs=p.blocks.filter(b=>b.question_id===q.id).sort((a,b)=>Number(a.block_order||0)-Number(b.block_order||0));
+    const os=p.opts.filter(o=>o.question_id===q.id).sort((a,b)=>Number(a.display_order||0)-Number(b.display_order||0));
+    const imgs=qbPickPaperImages(bs,p.lang);
+    const ch=qbChapters.find(x=>x.id===q.chapter_id);
+    const isM=String(q.question_type||'').toUpperCase()==='MCQ';
+    return `<div style="border:1px solid #dbe3ee;border-radius:10px;padding:10px 12px;margin:10px 0;background:#fff">
+      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between">
+        <div class="small" style="color:#334155"><b>Q${i+1}</b> · ${qbEsc(q.question_type||'')} · <b>${Number(q.marks||0)}</b> mark(s) · ${qbEsc(q.cognitive_level||'')}${ch?` · Ch ${qbEsc(qbChapterCode(ch))}`:''}${q.pyq_year?` · PYQ ${qbEsc(q.pyq_year)}`:''}</div>
+        <div class="actions" style="margin:0">
+          <button type="button" onclick="gpRvEdit('${q.id}')">✏ Edit</button>
+          <button type="button" class="secondary" onclick="gpRvPicker('replace','${q.id}')">🔁 Replace</button>
+          <button type="button" class="danger" onclick="gpRvRemove('${q.id}')">✖ Remove</button>
+        </div>
+      </div>
+      <div style="margin-top:7px;overflow-wrap:anywhere">${gpRvTextHtml(q,bs)}</div>
+      ${imgs.length?`<div style="margin-top:6px">${imgs.map(b=>`<img src="${qbEsc(b.image_url)}" alt="" style="max-height:130px;max-width:100%;margin-right:8px;border:1px solid #e2e8f0;border-radius:6px;cursor:zoom-in" onclick="gpOpenQuestionImage(this.src)">`).join('')}</div>`:''}
+      ${isM&&os.length?`<div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 18px;margin-top:6px">${os.map((o,k)=>`<div style="${o.is_correct?'color:#15803d;font-weight:700':''}">${qbEsc(o.option_label||String.fromCharCode(65+k))}. ${gpRvOptText(o)}${o.is_correct?' ✔':''}</div>`).join('')}</div>`:''}
+    </div>`}).join('');
+  m.innerHTML=`<div style="max-width:1000px;margin:0 auto;background:#f8fafc;border-radius:14px;padding:14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.3)">
+    <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;position:sticky;top:-14px;background:#f8fafc;padding:8px 0;z-index:2;border-bottom:1px solid #e2e8f0">
+      <div><b style="font-size:18px">✏ Review & Edit Paper</b><div class="small muted">${qbEsc(p.title||'')} · ${p.selected.length} questions · <b style="color:${ok?'#15803d':'#b45309'}">${sum} / ${tgt} marks</b>${ok?'':' — total differs from the target'}</div><div class="small" id="gpRvStatus" style="margin-top:2px">Edits are saved to the Question Bank automatically.</div></div>
+      <div class="actions" style="margin:0"><button type="button" class="secondary" onclick="gpRvPicker('add')">+ Add question</button><button type="button" onclick="gpRvDone()">✔ Done — continue to PDF</button><button type="button" class="secondary" onclick="gpRvClose()">Close</button></div>
+    </div>
+    ${cards||'<div class="notice" style="margin-top:12px">No questions in this paper. Use “Add question”.</div>'}
+  </div>`;
+  qbTypeset(m).catch(()=>{});
+}
+function gpRvClose(){document.getElementById('gpReviewModal')?.remove();document.getElementById('gpRvSub')?.remove()}
+async function gpRvDone(){
+  const p=window._generatedBankPaper;if(!p)return;
+  if(!p.selected.length)return notify('The paper has no questions.');
+  const sum=p.selected.reduce((a,q)=>a+Number(q.marks||0),0);
+  if(sum!==Number(p.targetTotal??p.total)&&!confirm(`The paper now totals ${sum} marks (target ${p.targetTotal}). Use ${sum} as Full Marks?`))return;
+  p.total=sum;gpRvRecalc();await gpRvAutoSave();gpRvClose();
+  const r=document.getElementById('gpResult');
+  if(r){r.querySelector('.gpRvNote')?.remove();r.insertAdjacentHTML('afterbegin',`<div class="notice gpRvNote" style="margin-bottom:8px"><b>Paper reviewed.</b> ${p.selected.length} questions = ${sum} marks.</div>`)}
+  if(typeof previewBankPaper==='function')previewBankPaper();
+}
+async function gpRvRemove(id){
+  const p=window._generatedBankPaper;if(!p||!confirm('Remove this question from the paper? (It stays in the Question Bank.)'))return;
+  gpRvDrop(id);gpRvRecalc();gpRvRender();gpRvAutoSave();
+}
+function gpRvDrop(id){const p=window._generatedBankPaper;p.selected=p.selected.filter(q=>q.id!==id);p.blocks=p.blocks.filter(b=>b.question_id!==id);p.opts=p.opts.filter(o=>o.question_id!==id);p.fixedIds=(p.fixedIds||[]).filter(x=>x!==id)}
+/* ---------- edit a question (saved into the Question Bank) ---------- */
+function gpRvEdit(id){
+  const p=window._generatedBankPaper,q=p.selected.find(x=>x.id===id);if(!q)return;
+  const bs=p.blocks.filter(b=>b.question_id===id&&b.block_type==='TEXT').sort((a,b)=>Number(a.block_order||0)-Number(b.block_order||0));
+  const en=String(q.question_text_en||'').trim()||bs.map(b=>b.text_en||'').join('\n').trim();
+  const as=String(q.question_text_as||'').trim()||bs.map(b=>b.text_as||'').join('\n').trim();
+  const os=p.opts.filter(o=>o.question_id===id).sort((a,b)=>Number(a.display_order||0)-Number(b.display_order||0));
+  const isM=String(q.question_type||'').toUpperCase()==='MCQ';
+  let m=document.getElementById('gpRvSub');if(m)m.remove();
+  m=document.createElement('div');m.id='gpRvSub';m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:9100;overflow:auto;padding:14px';document.body.appendChild(m);
+  const ta=(i,v,h)=>`<textarea id="${i}" rows="${h}" style="width:100%;box-sizing:border-box" oninput="qbRefreshMathPreview('${i}_pv',this.value)">${qbEsc(v)}</textarea><div id="${i}_pv" class="eq-preview" style="margin-top:3px;padding:6px;border:1px dashed #cbd5e1;border-radius:6px;min-height:20px">${qbMathPreview(v)}</div>`;
+  m.innerHTML=`<div style="max-width:900px;margin:0 auto;background:#fff;border-radius:14px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.35)">
+    <b style="font-size:17px">✏ Edit question</b>
+    <div class="notice" style="margin:8px 0"><span class="small">Saving updates this question <b>in the Question Bank</b> (all papers that use it) and in this paper. Use \\( … \\) for formulas.</span></div>
+    <label>English question</label>${ta('gpEdEn',en,4)}
+    <label style="margin-top:8px;display:block">Assamese question</label>${ta('gpEdAs',as,4)}
+    ${isM?`<div style="margin-top:10px"><b>Options</b> <span class="small muted">(select the correct one)</span>${os.map((o,i)=>`<div style="border:1px solid #e2e8f0;border-radius:8px;padding:8px;margin-top:6px"><label><input type="radio" name="gpEdCorrect" value="${i}" ${o.is_correct?'checked':''}> <b>${qbEsc(o.option_label||String.fromCharCode(65+i))}</b> correct</label>
+      <div class="grid" style="margin-top:4px"><div><span class="small muted">English</span>${ta('gpEdOE'+i,o.option_text_en||'',2)}</div><div><span class="small muted">Assamese</span>${ta('gpEdOA'+i,o.option_text_as||'',2)}</div></div></div>`).join('')}</div>`:''}
+    <div class="grid" style="margin-top:10px"><div><label>Marks</label><input id="gpEdMarks" type="number" min="0" step="1" value="${Number(q.marks||0)}"></div></div>
+    <label style="margin-top:8px;display:block">Explanation / model answer</label>${ta('gpEdExp',q.explanation||'',3)}
+    <div class="actions" style="margin-top:12px"><button type="button" onclick="gpRvEditSave('${id}')">💾 Save to Question Bank</button><button type="button" class="secondary" onclick="document.getElementById('gpRvSub').remove()">Cancel</button><span id="gpEdMsg" class="small"></span></div>
+  </div>`;
+  qbTypeset(m).catch(()=>{});
+}
+async function gpRvEditSave(id){
+  const p=window._generatedBankPaper,q=p.selected.find(x=>x.id===id);if(!q)return;
+  const g=i=>document.getElementById(i)?.value??'';
+  const en=g('gpEdEn').trim(),as=g('gpEdAs').trim(),marks=Number(g('gpEdMarks')),expl=g('gpEdExp').trim();
+  const lang=p.lang;
+  if(!en&&!as)return notify('Question text cannot be empty.');
+  if(lang==='EN'&&!en)return notify('This is an English-medium paper: English text is required.');
+  if(lang==='AS'&&!as)return notify('This is an Assamese-medium paper: Assamese text is required.');
+  if(!(marks>=0)||!Number.isFinite(marks))return notify('Enter valid marks.');
+  const isM=String(q.question_type||'').toUpperCase()==='MCQ';
+  const os=p.opts.filter(o=>o.question_id===id).sort((a,b)=>Number(a.display_order||0)-Number(b.display_order||0));
+  let ci=-1;if(isM){const r=document.querySelector('input[name="gpEdCorrect"]:checked');ci=r?Number(r.value):-1;if(ci<0)return notify('Select the correct option.')}
+  const msg=document.getElementById('gpEdMsg');if(msg)msg.textContent='Saving…';
+  try{
+    const upd={question_text_en:en,question_text_as:as,marks,explanation:expl||null};
+    if(isM)upd.correct_answer=os[ci]?.option_label||String.fromCharCode(65+ci);
+    let r=await sb.from('school_question_bank_questions').update(upd).eq('id',id).eq('teacher_id',teacher.id);if(r.error)throw r.error;
+    // keep ONE text block in step with the question text (image blocks are untouched)
+    const tb=p.blocks.filter(b=>b.question_id===id&&b.block_type==='TEXT').sort((a,b)=>Number(a.block_order||0)-Number(b.block_order||0));
+    let newBlocks=p.blocks.filter(b=>b.question_id===id&&b.block_type!=='TEXT');
+    if(tb.length){
+      r=await sb.from('school_question_bank_blocks').update({text_en:en||null,text_as:as||null}).eq('id',tb[0].id);if(r.error)throw r.error;
+      if(tb.length>1){r=await sb.from('school_question_bank_blocks').delete().in('id',tb.slice(1).map(b=>b.id));if(r.error)throw r.error}
+      newBlocks.push({...tb[0],text_en:en||null,text_as:as||null});
+    }else{
+      const order=Math.max(0,...p.blocks.filter(b=>b.question_id===id).map(b=>Number(b.block_order||0)))+1;
+      r=await sb.from('school_question_bank_blocks').insert({question_id:id,block_order:order,block_type:'TEXT',text_en:en||null,text_as:as||null,image_url:null,image_width:70,alt_text:null,image_lang:'ALL'}).select().single();if(r.error)throw r.error;
+      newBlocks.push(r.data);
+    }
+    if(isM){
+      for(let i=0;i<os.length;i++){
+        const o=os[i],ne=g('gpEdOE'+i).trim(),na=g('gpEdOA'+i).trim();
+        r=await sb.from('school_question_bank_options').update({option_text_en:ne||null,option_text_as:na||null,is_correct:i===ci}).eq('id',o.id);if(r.error)throw r.error;
+        o.option_text_en=ne||null;o.option_text_as=na||null;o.is_correct=i===ci;
+      }
+    }
+    // update the in-memory paper + question-bank caches
+    Object.assign(q,upd);
+    p.blocks=p.blocks.filter(b=>b.question_id!==id).concat(newBlocks);
+    const qb=qbQuestions.find(x=>x.id===id);if(qb)Object.assign(qb,upd);
+    if(Array.isArray(qbBlocks)&&qbBlocks.some(b=>b.question_id===id)){qbBlocks=qbBlocks.filter(b=>b.question_id!==id).concat(newBlocks)}
+    if(isM&&Array.isArray(qbOptions))os.forEach(o=>{const x=qbOptions.find(y=>y.id===o.id);if(x)Object.assign(x,{option_text_en:o.option_text_en,option_text_as:o.option_text_as,is_correct:o.is_correct})});
+    gpRvRecalc();
+    document.getElementById('gpRvSub')?.remove();gpRvRender();gpRvAutoSave();
+  }catch(e){if(msg)msg.innerHTML=`<span style="color:#b91c1c">Could not save: ${qbEsc(e.message||e)}</span>`}
+}
+/* ---------- replace with / add another bank question ---------- */
+function gpRvPicker(mode,id){
+  const p=window._generatedBankPaper;if(!p)return;
+  const tq=id?p.selected.find(x=>x.id===id):null;
+  window._gpRv={mode,id,chapter:tq?.chapter_id||'',marks:tq?String(tq.marks):'',type:'',subject:tq?.subject_id||p.selected[0]?.subject_id||'',search:''};
+  let m=document.getElementById('gpRvSub');if(m)m.remove();
+  m=document.createElement('div');m.id='gpRvSub';m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:9100;overflow:auto;padding:14px';document.body.appendChild(m);
+  const chs=qbChapters.filter(c=>!window._gpRv.subject||String(c.subject_id||'')===String(window._gpRv.subject)||true);
+  m.innerHTML=`<div style="max-width:900px;margin:0 auto;background:#fff;border-radius:14px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.35)">
+    <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">${mode==='replace'?'🔁 Replace question':'+ Add question'}</b><button type="button" class="secondary" onclick="document.getElementById('gpRvSub').remove()">Cancel</button></div>
+    <div class="searchgrid" style="margin-top:8px">
+      <input id="gpRvQ" placeholder="Search text / chapter…" oninput="gpRvPickList()">
+      <select id="gpRvCh" onchange="gpRvPickList()"><option value="">All chapters</option>${qbChapters.map(c=>`<option value="${qbEsc(c.id)}" ${c.id===window._gpRv.chapter?'selected':''}>${qbEsc(qbChapterCode(c))} ${qbEsc(c.chapter_name||'')}</option>`).join('')}</select>
+      <select id="gpRvMk" onchange="gpRvPickList()"><option value="">Any marks</option>${[...new Set(qbQuestions.map(q=>Number(q.marks)))].sort((a,b)=>a-b).map(x=>`<option value="${x}" ${String(x)===window._gpRv.marks?'selected':''}>${x} mark(s)</option>`).join('')}</select>
+      <select id="gpRvTy" onchange="gpRvPickList()"><option value="">All types</option>${QB_TYPES.map(t=>`<option value="${qbEsc(t)}" ${tq&&tq.question_type===t?'selected':''}>${qbEsc(t)}</option>`).join('')}</select>
+    </div>
+    <div id="gpRvList" style="margin-top:8px"></div></div>`;
+  gpRvPickList();
+}
+function gpRvPickList(){
+  const p=window._generatedBankPaper,st=window._gpRv,box=document.getElementById('gpRvList');if(!p||!st||!box)return;
+  const qv=(document.getElementById('gpRvQ')?.value||'').trim().toLowerCase(),ch=document.getElementById('gpRvCh')?.value||'',mk=document.getElementById('gpRvMk')?.value||'',ty=document.getElementById('gpRvTy')?.value||'';
+  const inPaper=new Set(p.selected.map(q=>q.id));
+  const others=p.selected.filter(q=>q.id!==st.id);
+  const taken=new Set(others.flatMap(gpDupKeys));
+  const subj=st.subject;
+  let list=qbQuestions.filter(q=>(!subj||String(q.subject_id||'')===String(subj))&&qbLanguageAvailable(q,p.lang)&&!inPaper.has(q.id)&&(!ch||q.chapter_id===ch)&&(!mk||String(q.marks)===mk)&&(!ty||q.question_type===ty)&&(!qv||gpQuestionSearchText(q).includes(qv)));
+  const total=list.length;list=list.slice(0,60);
+  box.innerHTML=(total?`<div class="small muted">${total} matching question(s)${total>60?' — showing 60, refine the filters':''}</div>`:'<div class="notice">No matching questions. Change the filters.</div>')+list.map(q=>{
+    const dup=gpDupKeys(q).some(k=>taken.has(k));
+    const c=qbChapters.find(x=>x.id===q.chapter_id);
+    return `<div style="border:1px solid #dbe3ee;border-radius:9px;padding:8px 10px;margin-top:7px;${dup?'opacity:.55':''}">
+      <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap"><div class="small" style="color:#334155">${qbEsc(q.question_type||'')} · <b>${Number(q.marks)}</b> mark(s) · ${qbEsc(q.cognitive_level||'')}${c?` · Ch ${qbEsc(qbChapterCode(c))}`:''}${q.pyq_year?` · PYQ ${qbEsc(q.pyq_year)}`:''}${q.has_images?' · 🖼':''}</div>
+      ${dup?'<span class="small" style="color:#b45309">Duplicate of a question already in the paper</span>':`<button type="button" onclick="gpRvUse('${q.id}')">${st.mode==='replace'?'Use this':'Add'}</button>`}</div>
+      <div style="margin-top:4px;overflow-wrap:anywhere;max-height:120px;overflow:hidden">${gpRvTextHtml(q,[])}</div></div>`}).join('');
+  qbTypeset(box).catch(()=>{});
+}
+async function gpRvUse(newId){
+  const p=window._generatedBankPaper,st=window._gpRv;if(!p||!st)return;
+  const nq=qbQuestions.find(x=>x.id===newId);if(!nq)return;
+  try{
+    const [b,o]=await Promise.all([sb.from('school_question_bank_blocks').select('*').eq('question_id',newId).order('block_order'),sb.from('school_question_bank_options').select('*').eq('question_id',newId).order('display_order')]);
+    if(b.error)throw b.error;if(o.error)throw o.error;
+    if(st.mode==='replace'&&st.id)gpRvDrop(st.id);
+    p.selected.push(nq);p.blocks=p.blocks.concat(b.data||[]);p.opts=p.opts.concat(o.data||[]);
+    document.getElementById('gpRvSub')?.remove();gpRvRecalc();gpRvRender();gpRvAutoSave();
+  }catch(e){notify('Could not load the question: '+(e.message||e))}
+}
+async function reviewPreviousSchoolPaper(id){
+  try{const p=await getPreviousSchoolPaper(id);restoreSchoolPaperSnapshot(p);gpReviewPaper();}
+  catch(e){notify('Could not load the question paper: '+e.message);}
+}
+
 function previewBankPaper(){
   const p=window._generatedBankPaper;if(!p)return;
   if(document.getElementById('gpPdfOutputCard'))return;
