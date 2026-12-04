@@ -928,39 +928,47 @@ function gpToggleFixed(id,on){if(on)gpFixedIds.add(id);else gpFixedIds.delete(id
 
 function qbEsc(s){return esc(s)}
 async function qbFetchAll(buildQuery){
-  const out=[],size=1000;
-  for(let from=0;;from+=size){
-    const {data,error}=await buildQuery().range(from,from+size-1);
-    if(error)throw error;
-    out.push(...(data||[]));
-    if(!data||data.length<size)break;
+  // Supabase returns at most 1000 rows per request. Fetch 4 pages at a time in parallel.
+  const size=1000,conc=4,out=[];
+  for(let from=0;;from+=conc*size){
+    const res=await Promise.all(Array.from({length:conc},(_,k)=>buildQuery().range(from+k*size,from+k*size+size-1)));
+    let done=false;
+    for(const {data,error} of res){if(error)throw error;out.push(...(data||[]));if(!data||data.length<size){done=true;break}}
+    if(done)break;
   }
   return out;
 }
 async function qbFetchByQuestionIds(table,orderCol,ids){
-  const out=[],chunk=100;
-  for(let i=0;i<ids.length;i+=chunk){
-    const part=ids.slice(i,i+chunk);
-    out.push(...await qbFetchAll(()=>sb.from(table).select('*').in('question_id',part).order(orderCol).order('id')));
-  }
-  return out;
+  // many small requests -> run up to 6 at once instead of one after another
+  const chunk=120,parts=[];for(let i=0;i<ids.length;i+=chunk)parts.push(ids.slice(i,i+chunk));
+  const out=new Array(parts.length);let next=0;
+  const worker=async()=>{while(next<parts.length){const k=next++;out[k]=await qbFetchAll(()=>sb.from(table).select('*').in('question_id',parts[k]).order(orderCol).order('id'))}};
+  await Promise.all(Array.from({length:Math.min(6,parts.length)},worker));
+  return out.flat();
 }
-async function loadQuestionBank(){
-  // Supabase returns at most 1000 rows per request and long .in() lists can exceed
-  // the URL limit, so chapters/questions are paged and blocks/options are chunked.
+let qbLoadToken=0,qbDetailsPromise=null;
+function qbEnsureDetails(){return qbDetailsPromise||Promise.resolve()}
+// lazy=true: return as soon as chapters + questions are in (enough to show the list);
+// blocks/options (needed only for export, previews and the paper generator) load in the background.
+async function loadQuestionBank(lazy=false){
+  const token=++qbLoadToken;
   const [ch,q]=await Promise.all([
     qbFetchAll(()=>sb.from('school_question_bank_chapters').select('*').eq('teacher_id',teacher.id).order('chapter_code').order('chapter_name').order('id')),
     qbFetchAll(()=>sb.from('school_question_bank_questions').select('*').eq('teacher_id',teacher.id).eq('course_type','SCHOOL').order('created_at',{ascending:false}).order('id'))
   ]);
   qbChapters=ch||[];qbQuestions=q||[];qbJnvstSubjects=[];qbJnvstLessons=[];qbBlocks=[];qbOptions=[];
   const ids=qbQuestions.map(x=>x.id).filter(Boolean);
-  if(ids.length){
+  const loadDetails=async()=>{
+    if(!ids.length)return;
     const [blocks,opts]=await Promise.all([
       qbFetchByQuestionIds('school_question_bank_blocks','block_order',ids),
       qbFetchByQuestionIds('school_question_bank_options','display_order',ids)
     ]);
-    qbBlocks=blocks;qbOptions=opts;
-  }
+    if(token===qbLoadToken){qbBlocks=blocks;qbOptions=opts}
+  };
+  qbDetailsPromise=loadDetails();
+  if(lazy){qbDetailsPromise.catch(e=>console.warn('Background load of blocks/options failed:',e));return}
+  await qbDetailsPromise;
 }
 function qbChapterCode(c){return String(c?.chapter_code||c?.chapter_number||'').trim()}
 function qbChapterParent(c){return qbChapters.find(x=>x.id===c?.parent_chapter_id)||null}
@@ -976,7 +984,7 @@ function qbChapterOptions(selectedId='', includeBlank=true, subjectId=''){
 function qbDescendantIds(id){const ids=new Set([id]); let changed=true; while(changed){changed=false; qbChapters.forEach(c=>{if(c.parent_chapter_id&&ids.has(c.parent_chapter_id)&&!ids.has(c.id)){ids.add(c.id);changed=true;}})} return ids;}
 function qbChapterDisplay(c){return `${qbChapterCode(c)}. ${c.chapter_name}${c.parent_chapter_id?' (Subchapter)':''}`;}
 function questionBankHome(){
-  loadQuestionBank().then(()=>{
+  loadQuestionBank(true).then(()=>{
     document.getElementById('app').innerHTML=`${header('📚 Question Bank')}
     <div class="card">
       <div class="actions">
@@ -987,7 +995,7 @@ function questionBankHome(){
         <button class="secondary" onclick="home()">← Dashboard</button>
       </div>
       <div class="searchgrid" style="margin-top:14px">
-        <input id="qbSearch" placeholder="Search question / topic / group..." oninput="qbRenderTable()">
+        <input id="qbSearch" placeholder="Search question / topic / group..." oninput="qbSearchDebounced()">
 
         <select id="qbSubjectFilter" onchange="qbRenderTable()"><option value="">All Subjects</option>${schoolSubjectOptions()}</select>
         <select id="qbMediumFilter" onchange="qbRenderTable()"><option value="">All Mediums</option><option value="ENGLISH">English</option><option value="ASSAMESE">Assamese</option><option value="BOTH">English + Assamese</option></select>
@@ -1070,14 +1078,26 @@ function qbFinalMathPass(root){
     if(html && html!==source)cell.innerHTML=html;
   });
 }
-function qbRenderTable(){
+let qbPage=0,qbPageSize=100,qbSearchTimer=null;
+function qbSearchDebounced(){clearTimeout(qbSearchTimer);qbSearchTimer=setTimeout(()=>qbRenderTable(),250)}
+function qbGoPage(n){qbPage=n;qbRenderTable(true);document.getElementById('qbTable')?.scrollIntoView({block:'start'})}
+function qbSetPageSize(n){qbPageSize=Number(n)||100;qbPage=0;qbRenderTable(true)}
+function qbPagerHtml(total,pages){
+  if(total<=0)return '';
+  const from=qbPage*qbPageSize+1,to=Math.min(total,(qbPage+1)*qbPageSize);
+  return `<div class="actions" style="align-items:center;margin:8px 0"><button type="button" class="secondary" ${qbPage<=0?'disabled':''} onclick="qbGoPage(0)">⏮ First</button><button type="button" class="secondary" ${qbPage<=0?'disabled':''} onclick="qbGoPage(${qbPage-1})">◀ Previous</button><span class="small">Showing <b>${from}–${to}</b> of <b>${total}</b> · Page <b>${qbPage+1}</b> / ${pages}</span><button type="button" ${qbPage>=pages-1?'disabled':''} onclick="qbGoPage(${qbPage+1})">Next ▶</button><button type="button" class="secondary" ${qbPage>=pages-1?'disabled':''} onclick="qbGoPage(${pages-1})">Last ⏭</button><span class="small">Per page <select onchange="qbSetPageSize(this.value)" style="width:auto">${[50,100,200,500].map(n=>`<option value="${n}" ${n===qbPageSize?'selected':''}>${n}</option>`).join('')}</select></span></div>`;
+}
+function qbRenderTable(keepPage){
   const s=(document.getElementById('qbSearch')?.value||'').toLowerCase(), subj=document.getElementById('qbSubjectFilter')?.value||'', ch=document.getElementById('qbChapterFilter')?.value||'', lv=document.getElementById('qbLevelFilter')?.value||'', med=(document.getElementById('qbMediumFilter')?.value||'').trim().toUpperCase(), typ=(document.getElementById('qbTypeFilter')?.value||'').trim().toUpperCase(), tb=document.getElementById('qbTextBookFilter')?.value||'', vg=(document.getElementById('qbVariationFilter')?.value||'').trim(), pyq=(document.getElementById('qbPyqFilter')?.value||'').trim();
   const allowed=ch?qbDescendantIds(ch):null; const rows=qbQuestions.filter(q=>{const hay=`${q.question_text_en||''} ${q.question_text_as||''} ${q.topic||''} ${q.variation_group||''} ${q.pyq_year||''}`.toLowerCase();return (!pyq||(pyq==='ANY'?!!String(q.pyq_year||'').trim():pyq==='NONE'?!String(q.pyq_year||'').trim():String(q.pyq_year||'').split(/[,;/\s]+/).includes(pyq)))&&(!subj||String(q.subject_id||'')===subj)&&(!s||hay.includes(s))&&(!med || (med==='ENGLISH' ? qbLanguageAvailable(q,'EN') : med==='ASSAMESE' ? qbLanguageAvailable(q,'AS') : med==='BOTH' ? qbLanguageAvailable(q,'BOTH') : true))&&(!typ||String(q.question_type||'').trim().toUpperCase()===typ)&&(!allowed||allowed.has(q.chapter_id))&&(!lv||q.cognitive_level===lv)&&(!tb||(tb==='YES'?!!q.text_book:!q.text_book))&&(!vg||String(q.variation_group||'').trim()===vg)});
+  if(keepPage!==true)qbPage=0;
+  const qbTotal=rows.length,qbPages=Math.max(1,Math.ceil(qbTotal/qbPageSize));if(qbPage>qbPages-1)qbPage=qbPages-1;
+  const pageRows=rows.slice(qbPage*qbPageSize,(qbPage+1)*qbPageSize),qbOff=qbPage*qbPageSize,pager=qbPagerHtml(qbTotal,qbPages);
   const scope=ch?(qbChapters.find(c=>c.id===ch)?qbChapterDisplay(qbChapters.find(c=>c.id===ch)):'selected chapter/subchapter'):'all visible questions';
-  const html=`<div class="small muted" style="margin-bottom:8px">${rows.length} question(s) &nbsp; | &nbsp; Textbook marking scope: <b>${qbEsc(scope)}</b></div>
-  <div style="overflow:auto"><table><thead><tr><th>#</th><th>Question</th><th>Subject</th><th>Medium</th><th>Chapter / Lesson / Topic</th><th>Variation Group</th><th>PYQ</th><th>Type</th><th>Marks</th><th>Cognitive</th><th>Difficulty</th><th>Text_Book</th><th>Image</th><th>Actions</th></tr></thead><tbody>
-  ${rows.map((q,i)=>`<tr><td>${i+1}</td><td class="qb-math-cell">${qbMathHtml(qbQuestionTextForMedium(q,med).slice(0,300))}${q.has_images?' 🖼️':''}</td><td>${qbEsc(schoolSubjectName(q.subject_id)||q.subject||'Mathematics')}</td><td>${qbEsc(qbQuestionLanguage(q)||'—')}</td><td>${qbChapterDisplay(qbChapters.find(c=>c.id===q.chapter_id))}${q.topic?`<div class="small muted">Topic: ${qbEsc(q.topic)}</div>`:''}</td><td>${q.variation_group?`<button class="tag" type="button" onclick="qbShowVariationGroup('${qbEsc(String(q.variation_group).replace(/'/g,"&#39;"))}')" title="View all questions in this variation group">${qbEsc(q.variation_group)}</button>`:'—'}</td><td>${q.pyq_year?`<span class="tag" style="background:#fef3c7;color:#92400e">${qbEsc(q.pyq_year)}</span>`:'—'}</td><td>${q.question_type}</td><td>${q.marks}</td><td>${q.cognitive_level}</td><td>${q.difficulty||'—'}</td><td>${q.text_book?'<span class="tag" style="background:#dcfce7;color:#166534">YES</span>':'<span class="small muted">NO</span>'}${q.textbook_reference?`<div class="small muted">${qbEsc(q.textbook_reference)}</div>`:''}</td><td>${q.image_required?'<span class="tag" style="background:#fee2e2;color:#b91c1c">🖼 REQUIRED</span>':'<span class="small muted">—</span>'}${q.image_description?`<div class="small muted">${qbEsc(q.image_description)}</div>`:''}${q.has_images?`<div class="small muted">Uploaded ✓</div>`:''}</td><td><button onclick="qbEdit('${q.id}')">Edit</button> <button class="danger" onclick="qbDelete('${q.id}')">Delete</button></td></tr>`).join('')}
-  </tbody></table></div>`;
+  const html=`<div class="small muted" style="margin-bottom:8px">${qbTotal} question(s) &nbsp; | &nbsp; Textbook marking scope: <b>${qbEsc(scope)}</b></div>
+  ${pager}<div style="overflow:auto"><table><thead><tr><th>#</th><th>Question</th><th>Subject</th><th>Medium</th><th>Chapter / Lesson / Topic</th><th>Variation Group</th><th>PYQ</th><th>Type</th><th>Marks</th><th>Cognitive</th><th>Difficulty</th><th>Text_Book</th><th>Image</th><th>Actions</th></tr></thead><tbody>
+  ${pageRows.map((q,i)=>`<tr><td>${qbOff+i+1}</td><td class="qb-math-cell">${qbMathHtml(qbQuestionTextForMedium(q,med).slice(0,300))}${q.has_images?' 🖼️':''}</td><td>${qbEsc(schoolSubjectName(q.subject_id)||q.subject||'Mathematics')}</td><td>${qbEsc(qbQuestionLanguage(q)||'—')}</td><td>${qbChapterDisplay(qbChapters.find(c=>c.id===q.chapter_id))}${q.topic?`<div class="small muted">Topic: ${qbEsc(q.topic)}</div>`:''}</td><td>${q.variation_group?`<button class="tag" type="button" onclick="qbShowVariationGroup('${qbEsc(String(q.variation_group).replace(/'/g,"&#39;"))}')" title="View all questions in this variation group">${qbEsc(q.variation_group)}</button>`:'—'}</td><td>${q.pyq_year?`<span class="tag" style="background:#fef3c7;color:#92400e">${qbEsc(q.pyq_year)}</span>`:'—'}</td><td>${q.question_type}</td><td>${q.marks}</td><td>${q.cognitive_level}</td><td>${q.difficulty||'—'}</td><td>${q.text_book?'<span class="tag" style="background:#dcfce7;color:#166534">YES</span>':'<span class="small muted">NO</span>'}${q.textbook_reference?`<div class="small muted">${qbEsc(q.textbook_reference)}</div>`:''}</td><td>${q.image_required?'<span class="tag" style="background:#fee2e2;color:#b91c1c">🖼 REQUIRED</span>':'<span class="small muted">—</span>'}${q.image_description?`<div class="small muted">${qbEsc(q.image_description)}</div>`:''}${q.has_images?`<div class="small muted">Uploaded ✓</div>`:''}</td><td><button onclick="qbEdit('${q.id}')">Edit</button> <button class="danger" onclick="qbDelete('${q.id}')">Delete</button></td></tr>`).join('')}
+  </tbody></table></div>${pager}`;
   document.getElementById('qbTable').innerHTML=html;
   // Final DOM safety pass: if a browser/deployment bypasses the renderer,
   // convert any remaining raw delimiters in visible QB cells before display.
@@ -1322,6 +1342,7 @@ function qbFilteredRows(){
 }
 async function qbDownloadQuestions(){
   if(!window.XLSX)return notify('Excel library did not load. Refresh and try again.');
+  try{await qbEnsureDetails()}catch(e){return notify('Could not load question details: '+e.message)}
   const rows=qbFilteredRows();if(!rows.length)return notify('No questions match the current filters.');
   const head=['Question ID','Chapter No','Subchapter No','Chapter Name','Subject','Medium','Question Type','Marks','Cognitive Level','Difficulty','English Question','Assamese Question','Option A English','Option A Assamese','Option B English','Option B Assamese','Option C English','Option C Assamese','Option D English','Option D Assamese','Correct Answer','Explanation','Variation Group','Lesson / Topic','PYQ Year','Text_Book','Textbook_Reference','Image Required','Image Description','Image Position','Image File','Image File English','Image File Assamese'];
   const out=[head],picItems=[];
