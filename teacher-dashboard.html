@@ -2085,6 +2085,8 @@ async function loadPreviousSchoolGeneratedPapers(){
       <div class="actions school-paper-history-actions">
         <button onclick="viewPreviousSchoolPaper('${p.id}')">👁 View</button>
         <button class="secondary" onclick="reviewPreviousSchoolPaper('${p.id}')">✏ Review/Edit</button>
+        <button class="secondary" onclick="schoolPaperMcqKeyExcel('${p.id}')">📊 MCQ Answer Key (Excel)</button>
+        <button class="secondary" onclick="schoolPaperAnswerKeyPdf('${p.id}')">🔑 Answer Key PDF (MCQ + Explanations)</button>
         <button class="secondary" onclick="duplicatePreviousSchoolPaper('${p.id}')">📋 Duplicate</button>
         <button class="danger" onclick="deletePreviousSchoolPaper('${p.id}')">🗑 Delete</button>
       </div>
@@ -2195,7 +2197,7 @@ function qbModelAnswerHtml(q,idx,opts,lang){
     const o=opts.find(x=>x.question_id===q.id&&x.is_correct);
     const ans=o?.option_label||q.correct_answer||'—';
     const answerText=o?(lang==='AS'?qbMathHtml(o.option_text_as||''):lang==='BOTH'?(qbSameBilingualText(o.option_text_en,o.option_text_as)?qbMathHtml(o.option_text_en||''):`${qbMathHtml(o.option_text_en||'')}${o.option_text_en&&o.option_text_as?'<br>':''}${qbMathHtml(o.option_text_as||'')}`):qbMathHtml(o.option_text_en||'')):'';
-    return `<div class="key-q"><div class="key-num">${idx}.</div><div><b>Answer: ${qbEsc(ans)}</b>${answerText?`<div class="key-answer-text">${answerText}</div>`:''}</div><div class="key-marks">${Number(q.marks||0)}</div></div>`;
+    return `<div class="key-q"><div class="key-num">${idx}.</div><div><b>Answer: ${qbEsc(ans)}</b>${answerText?`<div class="key-answer-text">${answerText}</div>`:''}${String(q.explanation||'').trim()?`<div class="key-answer-text" style="margin-top:4px"><b>Explanation:</b> ${qbMathHtml(String(q.explanation))}</div>`:''}</div><div class="key-marks">${Number(q.marks||0)}</div></div>`;
   }
   const notes=q.explanation||q.model_answers||'';
   return `<div class="key-q"><div class="key-num">${idx}.</div><div><b>Model Answer / Marking Notes</b><div class="key-answer-text">${notes?qbMathHtml(typeof notes==='string'?notes:JSON.stringify(notes)): '<span class="muted">Model answer not provided.</span>'}</div></div><div class="key-marks">${Number(q.marks||0)}</div></div>`;
@@ -2512,6 +2514,35 @@ async function previewQuestionPaper(){
   const body=`<div class="paper"><div class="header"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div>${p.title?`<div style="font-size:18px;font-weight:700;margin:-4px 0 10px">${qbEsc(p.title)}</div>`:''}<div class="meta-row"><div><b>Subject:</b> ${qbEsc(p.subject||'')}</div><div><b>Class:</b> ${qbEsc(p.className||'')}</div><div><b>Medium:</b> ${qbEsc(qbPaperMedium(p.lang))}</div></div><div class="meta-row bottom"><div><b>Time:</b> ${qbEsc(p.duration||'')}</div><div style="text-align:right"><b>Full Marks:</b> ${Number(p.total||0)}</div></div></div>${mcqs.length?`<div class="section">SECTION A</div><div class="section-line"><span>Choose the correct answer.</span><span class="total">${mcqMarkLine}</span></div>${sectionA}`:''}${others.length?`<div class="section">${mcqs.length?'SECTION B':'QUESTIONS'}</div><div class="instruction">Answer the following questions.</div>${sectionB}`:''}<div class="end">--- End of Question Paper ---</div><div class="footer"><span>(c) Swarup Sir's Knowledge Hub</span><span></span></div></div>`;
   await qbOpenPrintWindow('Question Paper',body);
 }
+function gpMcqKeyExcel(p){
+  if(!p||!Array.isArray(p.selected))return notify('Paper not loaded.');
+  if(!window.XLSX)return notify('Excel library did not load. Refresh and try again.');
+  const sorted=qbPaperSortQuestions(p.selected);
+  const mcqs=sorted.filter(q=>String(q.question_type||'').toUpperCase()==='MCQ');
+  if(!mcqs.length)return notify('This paper has no MCQ questions.');
+  const lang=p.lang||'EN';
+  const pick=(en,as)=>{en=String(en||'').trim();as=String(as||'').trim();return lang==='AS'?(as||en):lang==='BOTH'?(en&&as&&en!==as?en+' / '+as:(en||as)):(en||as)};
+  const rows=mcqs.map((q,i)=>{
+    const o=(p.opts||[]).find(x=>x.question_id===q.id&&x.is_correct);
+    const ch=qbChapters.find(c=>c.id===q.chapter_id);
+    return [i+1,o?.option_label||q.correct_answer||'',o?pick(o.option_text_en,o.option_text_as):'',Number(q.marks||0),ch?qbChapterCode(ch):'',q.cognitive_level||'',pick(q.question_text_en,q.question_text_as).replace(/\s+/g,' ').slice(0,200)];
+  });
+  const head=['Q.No','Correct Option','Correct Answer','Marks','Chapter','Cognitive Level','Question'];
+  const meta=[[p.title||'School Question Paper'],['Subject: '+(p.subject||'')+'   Class: '+(p.className||'')+'   Medium: '+qbPaperMedium(lang)],['MCQ Answer Key — '+mcqs.length+' questions, '+rows.reduce((a,r)=>a+r[3],0)+' marks'],[]];
+  const ws=XLSX.utils.aoa_to_sheet(meta.concat([head],rows));
+  ws['!cols']=[{wch:7},{wch:15},{wch:34},{wch:8},{wch:9},{wch:16},{wch:80}];
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'MCQ Answer Key');
+  const nm=String(p.title||'Question_Paper').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,60)||'Question_Paper';
+  XLSX.writeFile(wb,nm+'_MCQ_Answer_Key.xlsx');
+}
+async function schoolPaperMcqKeyExcel(id){
+  try{if(!qbChapters.length)await loadQuestionBank(true);const p=await getPreviousSchoolPaper(id);restoreSchoolPaperSnapshot(p);gpMcqKeyExcel(window._generatedBankPaper)}
+  catch(e){notify('Could not create the answer key: '+e.message)}
+}
+async function schoolPaperAnswerKeyPdf(id){
+  try{const p=await getPreviousSchoolPaper(id);restoreSchoolPaperSnapshot(p);await previewModelAnswerKey()}
+  catch(e){notify('Could not create the answer key: '+e.message)}
+}
 async function previewModelAnswerKey(){
   const p=window._generatedBankPaper;if(!p)return;
   const selected=qbPaperSortQuestions(p.selected);
@@ -2747,7 +2778,7 @@ function previewBankPaper(){
   const p=window._generatedBankPaper;if(!p)return;
   if(document.getElementById('gpPdfOutputCard'))return;
   const selected=qbPaperSortQuestions(p.selected);
-  document.getElementById('gpResult').insertAdjacentHTML('beforeend',`<div class="card" id="gpPdfOutputCard" style="margin-top:12px"><b>PDF Output</b><div class="actions" style="margin-top:8px"><button onclick="previewQuestionPaper()">📝 Question Paper PDF</button><button class="secondary" onclick="previewModelAnswerKey()">🔑 Model Answer Key PDF</button></div><div class="small muted" style="margin-top:7px">The two documents are generated separately. Use Print / Save as PDF in each preview.</div></div>`);
+  document.getElementById('gpResult').insertAdjacentHTML('beforeend',`<div class="card" id="gpPdfOutputCard" style="margin-top:12px"><b>PDF Output</b><div class="actions" style="margin-top:8px"><button onclick="previewQuestionPaper()">📝 Question Paper PDF</button><button class="secondary" onclick="previewModelAnswerKey()">🔑 Answer Key PDF (MCQ + Explanations)</button><button class="secondary" onclick="gpMcqKeyExcel(window._generatedBankPaper)">📊 MCQ Answer Key (Excel)</button></div><div class="small muted" style="margin-top:7px">The two documents are generated separately. Use Print / Save as PDF in each preview.</div></div>`);
 }
 
 
