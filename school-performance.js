@@ -21,7 +21,23 @@ window.qbPaperSortQuestions=function(qs){
   return mc.concat(rest);
 };
 const _opw=window.qbOpenPrintWindow;
-window.qbOpenPrintWindow=function(t,b,c){if(window._spCollect){window._spCollect.push({b,c});return Promise.resolve()}return _opw(t,b,c)};
+/* Each page of an MCQ paper / key: small SET box (top-right, 9px) + footer line. Margins kept small. */
+function pageCss(){
+  const foot='"Swarup Sir\'s Knowledge Hub  |  Ph No: 9864390279"';
+  return SETS.map(c=>`@page set${c}{size:A4;margin:8mm 15mm 10mm;
+ @top-right{content:"SET ${c}";font:9px Arial,sans-serif;color:#000;border:1px solid #000;width:15mm;text-align:center;vertical-align:middle;margin:1mm 0}
+ @top-left{content:none}@top-center{content:none}
+ @bottom-center{content:${foot};font:9px Arial,sans-serif;color:#000;vertical-align:bottom;border-top:.5px solid #000;padding-top:.8mm}
+ @bottom-right{content:"Page " counter(page) " of " counter(pages);font:9px Arial,sans-serif;color:#444;vertical-align:bottom;white-space:nowrap}
+ @bottom-left{content:none}}`).join('\n');
+}
+function setWrap(b,code){return `<div style="page:set${code}">${b}</div>`}
+function wantsSetBox(t){const p=window._generatedBankPaper;return (t==='Question Paper'||t==='Model Answer Key')&&p&&(p.selected||[]).some(isMcq)}
+window.qbOpenPrintWindow=function(t,b,c){
+  if(window._spCollect){window._spCollect.push({b:setWrap(b,ACTIVE),c});return Promise.resolve()}
+  if(wantsSetBox(t))return _opw(t,setWrap(b,ACTIVE),pageCss()+(c||''));
+  return _opw(t,b,c);
+};
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function makeSets(selected){
   const base=_sort(selected).filter(isMcq).map(q=>q.id),sets={A:base},seen=[base.join()];
@@ -60,7 +76,7 @@ window.spPrintAllSets=async function(kind){
   finally{window._spCollect=null;ACTIVE='A';p.title=t}
   if(!out.length)return say('Nothing to print.');
   await autoLock(p);
-  await _opw(kind==='key'?'Answer Keys — Sets A–D':'Question Papers — Sets A–D',out.map(x=>x.b).join('<div style="break-after:page;page-break-after:always;height:0"></div>'),out[0].c||'');
+  await _opw(kind==='key'?'Answer Keys — Sets A–D':'Question Papers — Sets A–D',out.map(x=>x.b).join(''),pageCss()+(out[0].c||''));
 };
 function keyOf(q,opts){const o=(opts||[]).find(x=>x.question_id===q.id&&x.is_correct);return String(o?.option_label||q.correct_answer||'').trim().toUpperCase()}
 function orderFor(P,code){
@@ -85,7 +101,7 @@ window.spKeyExcelAll=function(){
 async function loadPaper(id){
   if(!qbChapters.length)await loadQuestionBank(true);
   const {data,error}=await sb.from('school_generated_question_papers').select('*').eq('id',id).eq('teacher_id',teacher.id).single();if(error)throw error;
-  const c=data.paper_config||{};return {id,title:c.title||data.title,subject:c.subject||data.subject||'',selected:c.selected||[],opts:c.opts||[],sets:c.sets||null,lang:c.lang||'EN',row:data,
+  const c=data.paper_config||{};return {id,title:c.title||data.title,subject:c.subject||data.subject||'',className:c.className||data.class_name||'',selected:c.selected||[],blocks:c.blocks||[],opts:c.opts||[],sets:c.sets||null,lang:c.lang||'EN',row:data,
     mcq:null};
 }
 function qMeta(q){const ch=qbChapters.find(c=>c.id===q.chapter_id);const root=ch&&ch.parent_chapter_id?qbChapters.find(c=>c.id===ch.parent_chapter_id)||ch:ch;
@@ -111,7 +127,7 @@ window.spHub=async function(){
 window.spReport=async function(pid,gid){
   try{
     const P=await loadPaper(pid);let group=gid||'';
-    document.getElementById('app').innerHTML=`${header('📈 '+E(P.title)+' — Results & Report')}<div class="card"><div class="actions"><button onclick="spUploadMcq('${pid}')">📥 Upload OMR Result (MCQ)</button><button onclick="spUploadDesc('${pid}')">📝 Upload Descriptive Grades</button><button class="secondary" onclick="spReportExcel('${pid}')">⬇ Report (Excel)</button><button class="secondary" onclick="spHub()">← Papers</button></div><div style="margin-top:10px"><label>Group</label><select id="spGrp" onchange="spReport('${pid}',this.value)"><option value="">All groups</option>${(groups||[]).map(g=>`<option value="${g.id}" ${g.id===group?'selected':''}>${E(g.name)}</option>`).join('')}</select></div></div><div id="spRep"><div class="card">Loading…</div></div>`;
+    document.getElementById('app').innerHTML=`${header('📈 '+E(P.title)+' — Results & Report')}<div class="card"><div class="actions"><button onclick="spUploadMcq('${pid}')">📥 Upload OMR Result (MCQ)</button><button onclick="spUploadDesc('${pid}')">📝 Upload Descriptive Grades</button><button onclick="spDiscussion('${pid}')">📽 Discussion PDF</button><button class="secondary" onclick="spReportExcel('${pid}')">⬇ Report (Excel)</button><button class="secondary" onclick="spHub()">← Papers</button></div><div style="margin-top:10px"><label>Group</label><select id="spGrp" onchange="spReport('${pid}',this.value)"><option value="">All groups</option>${(groups||[]).map(g=>`<option value="${g.id}" ${g.id===group?'selected':''}>${E(g.name)}</option>`).join('')}</select></div></div><div id="spRep"><div class="card">Loading…</div></div>`;
     const ans=await fetchAll(()=>{let q=sb.from('school_paper_answers').select('*').eq('paper_id',pid).eq('teacher_id',teacher.id);if(group)q=q.eq('school_group_id',group);return q.order('id')});
     const res=await fetchAll(()=>{let q=sb.from('school_paper_results').select('*').eq('paper_id',pid).eq('teacher_id',teacher.id);if(group)q=q.eq('school_group_id',group);return q.order('roll_no')});
     const gr=await fetchAll(()=>{let q=sb.from('school_descriptive_grades').select('*').eq('paper_id',pid).eq('teacher_id',teacher.id);if(group)q=q.eq('school_group_id',group);return q.order('id')});
@@ -189,7 +205,7 @@ window.spImportMcq=async function(pid){
     for(let i=0;i<ins.length;i+=100){const {data,error}=await sb.from('school_paper_results').insert(ins.slice(i,i+100)).select('id,roll_no');if(error)throw error;(data||[]).forEach(d=>idByRoll.set(d.roll_no,d.id))}
     const all=[];rows.forEach(r=>r.ans.forEach(a=>all.push({result_id:idByRoll.get(r.roll),teacher_id:teacher.id,paper_id:pid,student_id:r.student_id,school_group_id:r.group,set_code:r.set,...a})));
     for(let i=0;i<all.length;i+=500){const {error}=await sb.from('school_paper_answers').insert(all.slice(i,i+500));if(error)throw error;$('spProg').textContent=`Importing… ${Math.min(i+500,all.length)}/${all.length}`}
-    $('spProg').innerHTML=`<div class="success"><b>Imported ${rows.length} result(s).</b> The report and Error Bank are updated.</div><button onclick="spReport('${pid}')">📈 Open Report</button>`;
+    $('spProg').innerHTML=`<div class="success"><b>Imported ${rows.length} result(s).</b> The report and Error Bank are updated.</div><button onclick="spReport('${pid}')">📈 Open Report</button> <button class="secondary" onclick="spDiscussion('${pid}')">📽 Create Discussion PDF</button>`;
   }catch(e){console.error(e);$('spProg').innerHTML=`<div class="notice">${E(/does not exist|schema cache/i.test(e.message||'')?SQLMSG:'Import failed: '+e.message)}</div>`}
 };
 
@@ -337,4 +353,105 @@ window.gpRvEditSave=function(id){
 const _rr=window.gpRvRender;
 window.gpRvRender=function(){_rr.apply(this,arguments);if(!locked())return;const m=document.getElementById('gpReviewModal');
   if(m&&!document.getElementById('spLockNote'))(m.firstElementChild||m).insertAdjacentHTML('afterbegin','<div id="spLockNote" class="notice" style="margin:8px 0"><b>🔒 Sets locked.</b> You can fix typos and explanations, but Remove / Replace / Add and changing an MCQ\'s correct option are blocked.</div>')};
+
+/* ---------- Class discussion PDF after OMR import (JNVST-style: one wide page per question) ---------- */
+window.spDiscussion=async function(pid){
+  try{
+    const P=await loadPaper(pid);
+    const res=await fetchAll(()=>sb.from('school_paper_results').select('*').eq('paper_id',pid).eq('teacher_id',teacher.id).order('roll_no'));
+    if(!res.length)return say('Import the OMR result first, then create the discussion PDF.');
+    window._spDisc={P,res};
+    const old=$('spDiscDlg');if(old)old.remove();const d=document.createElement('div');d.id='spDiscDlg';
+    d.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+    const opt=(id,t,c)=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input id="${id}" type="checkbox" style="width:auto" ${c?'checked':''}> ${t}</label>`;
+    d.innerHTML=`<div class="card" style="max-width:560px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2 style="margin-top:0">📽 Class discussion PDF</h2>
+    <p class="small muted" style="margin-top:0">One wide page per MCQ in big letters: how many chose each option, the question number in every set, and who was wrong, skipped or right. Print window → Save as PDF.</p>
+    <label>Page shape</label><select id="sdShape"><option value="wide">16:9 widescreen (projector / smart board)</option><option value="a4">A4 landscape</option></select>
+    <label>Medium</label><select id="sdLang"><option value="EN" ${P.lang==='EN'?'selected':''}>English</option><option value="AS" ${P.lang==='AS'?'selected':''}>Assamese</option><option value="BOTH" ${P.lang==='BOTH'?'selected':''}>English + Assamese</option></select>
+    <label>Questions</label><select id="sdWhich"><option value="mist">Only questions someone got wrong or skipped</option><option value="all">All MCQs</option></select>
+    <label>Order</label><select id="sdOrder"><option value="most">Most mistakes first</option><option value="paper">Paper order (Set A numbering)</option></select>
+    <div style="margin-top:6px">${opt('sdAns','Mark the correct answer',1)}${opt('sdCount','Show how many chose each option',1)}${opt('sdNames','Show names of students who were wrong / skipped',1)}${opt('sdRight','Show names of students who answered correctly',0)}${opt('sdExpl','Add an answer + explanation page after each question',1)}${opt('sdSpace','Leave writing space for the pen tablet',0)}${opt('sdSum','Add a chapter-wise summary page',1)}</div>
+    <label style="margin-top:8px">Group</label><select id="sdGrp" onchange="spDiscStudents()"><option value="">All groups</option>${(groups||[]).filter(g=>res.some(r=>r.school_group_id===g.id)).map(g=>`<option value="${g.id}">${E(g.name)}</option>`).join('')}</select>
+    <div id="sdStu" style="max-height:150px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;padding:6px;margin-top:6px"></div>
+    <div class="actions" style="margin-top:14px"><button onclick="spDiscGo()">📽 Create PDF</button><button class="secondary" onclick="document.getElementById('spDiscDlg').remove()">Cancel</button></div><div id="sdMsg" class="small muted"></div></div>`;
+    document.body.appendChild(d);spDiscStudents();
+  }catch(e){console.error(e);say(/does not exist|schema cache/i.test(e.message||'')?SQLMSG:'Could not open: '+(e.message||e))}
+};
+window.spDiscStudents=function(){
+  const g=$('sdGrp')?.value||'',D=window._spDisc;const rows=D.res.filter(r=>!g||r.school_group_id===g);
+  $('sdStu').innerHTML=`<div class="small muted" style="margin-bottom:4px">Students included (${rows.length})</div>`+rows.map(r=>`<label style="display:flex;gap:6px;align-items:center;margin:2px 0;font-size:13px"><input type="checkbox" class="sdPick" value="${r.student_id||r.roll_no}" checked style="width:auto"> ${E(r.roll_no)} · ${E(r.student_name||'')}</label>`).join('');
+};
+window.spDiscGo=async function(){
+  const D=window._spDisc;if(!D)return;const picked=new Set([...document.querySelectorAll('.sdPick:checked')].map(x=>x.value));
+  if(!picked.size){$('sdMsg').textContent='Tick at least one student.';return}
+  const cfg={shape:$('sdShape').value,lang:$('sdLang').value,which:$('sdWhich').value,order:$('sdOrder').value,ans:$('sdAns').checked,count:$('sdCount').checked,names:$('sdNames').checked,right:$('sdRight').checked,expl:$('sdExpl').checked,space:$('sdSpace').checked,sum:$('sdSum').checked};
+  $('sdMsg').textContent='Preparing…';
+  try{
+    const ans=await fetchAll(()=>sb.from('school_paper_answers').select('*').eq('paper_id',D.P.id).eq('teacher_id',teacher.id).order('id'));
+    const res=D.res.filter(r=>picked.has(r.student_id||r.roll_no));const ids=new Set(res.map(r=>r.id));
+    const html=discHtml(D.P,res,ans.filter(a=>ids.has(a.result_id)),cfg);
+    if(!html)return $('sdMsg').textContent='No question matches (nobody got any wrong?). Choose "All MCQs".';
+    $('spDiscDlg').remove();
+    const extra=cfg.shape==='a4'?'@page{size:297mm 210mm;margin:0}#qbPrintStage .dq-page{height:210mm}':'';
+    await qbOpenPrintWindow('Discussion PDF',html,DD_CSS+DISC_CSS+extra);
+  }catch(e){console.error(e);$('sdMsg').textContent='Failed: '+(e.message||e)}
+};
+const DISC_CSS=`
+#qbPrintStage .dq-opt{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+#qbPrintStage .dq-opt .ot{flex:1;min-width:0}
+#qbPrintStage .dq-opt .cnt{flex:none;text-align:right;font-weight:700;font-size:.62em;line-height:1.15;color:#1f3a5f;white-space:nowrap}
+#qbPrintStage .dq-opt.ok .cnt{color:#127a3d}
+#qbPrintStage .dq-opt .bar{display:block;height:5px;border-radius:3px;background:#d2dbe8;margin-top:3px;position:relative;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#qbPrintStage .dq-opt .bar i{display:block;height:5px;border-radius:3px;background:#5b7fb3;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#qbPrintStage .dq-opt.ok .bar i{background:#1a9b4b}
+#qbPrintStage .dq-stat{font-weight:700}
+#qbPrintStage .dq-people{margin-top:8px;font-size:16px;line-height:1.35;flex:1;min-height:0;overflow:hidden}
+#qbPrintStage .dq-people .row{display:flex;gap:6px;align-items:baseline;margin:1px 0}
+#qbPrintStage .dq-people .tag{flex:none;font-weight:700;border-radius:5px;padding:0 6px;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#qbPrintStage .dq-people .tag.w{background:#c0392b}#qbPrintStage .dq-people .tag.s{background:#8a6d1d}#qbPrintStage .dq-people .tag.r{background:#1a9b4b}
+#qbPrintStage .dq-people .nm{display:flex;flex-wrap:wrap;gap:1px 12px}
+#qbPrintStage .dq-people .nm span{white-space:nowrap}
+#qbPrintStage .dq-sum{width:100%;border-collapse:collapse;font-size:17px;margin-top:6px}
+#qbPrintStage .dq-sum td,#qbPrintStage .dq-sum th{border-bottom:1px solid #d5dbe5;padding:3px 8px;text-align:left}
+#qbPrintStage .dq-sum .pb{width:40%}#qbPrintStage .dq-sum .pb span{display:block;height:11px;border-radius:5px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+`;
+function discHtml(P,res,ans,cfg){
+  const lang=cfg.lang,optsOf=id=>(P.opts||[]).filter(o=>o.question_id===id).sort((a,b)=>Number(a.display_order||0)-Number(b.display_order||0));
+  const blocksOf=id=>(P.blocks||[]).filter(b=>b.question_id===id).sort((a,b)=>Number(a.block_order||0)-Number(b.block_order||0));
+  const orderA=orderFor(P,'A')||[];const posA=new Map(orderA.map((q,i)=>[q.id,i+1]));
+  const by=new Map();ans.forEach(a=>{let o=by.get(a.question_id);if(!o)by.set(a.question_id,o=[]);o.push(a)});
+  const nm=a=>{const r=res.find(x=>x.id===a.result_id);return r?`${r.roll_no} ${String(r.student_name||'').split(' ')[0]}`:''};
+  let items=orderA.map(q=>{const rows=by.get(q.id)||[];const right=rows.filter(a=>a.is_correct),skipped=rows.filter(a=>!a.attempted),wrong=rows.filter(a=>a.attempted&&!a.is_correct);
+    const setNos=[...new Map(rows.map(a=>[a.set_code,a.qno])).entries()].sort((x,y)=>String(x[0]).localeCompare(y[0]));
+    return {q,rows,right,skipped,wrong,setNos,n:posA.get(q.id)}}).filter(x=>x.rows.length);
+  if(cfg.which==='mist')items=items.filter(x=>x.wrong.length+x.skipped.length>0);
+  if(cfg.order==='most')items.sort((a,b)=>(b.wrong.length+b.skipped.length)/b.rows.length-(a.wrong.length+a.skipped.length)/a.rows.length||a.n-b.n);
+  if(!items.length)return '';
+  const pages=[];const tot=res.reduce((a,r)=>a+(r.max_marks?r.total_marks/r.max_marks:0),0)/res.length*100;
+  const setsUsed=SETS.map(c=>c+' '+res.filter(r=>r.set_code===c).length).join(' · ');
+  pages.push(`<div class="dq-page"><div class="dq-title"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div><h1>${E(P.title)} — Discussion</h1><p>${res.length} students · class average ${tot.toFixed(1)}%</p><p>${items.length} question${items.length>1?'s':''} to discuss · Sets: ${E(setsUsed)}</p></div></div>`);
+  if(cfg.sum){const chm=new Map();ans.forEach(a=>{const k=a.chapter_name||'—';let o=chm.get(k);if(!o)chm.set(k,o={n:0,ok:0});o.n++;if(a.is_correct)o.ok++});
+    pages.push(`<div class="dq-page"><div class="dq-top"><span>Chapter-wise result (MCQ)</span><span>${res.length} students</span></div><table class="dq-sum"><thead><tr><th>Chapter</th><th>% correct</th><th class="pb"></th></tr></thead><tbody>${[...chm.entries()].sort((a,b)=>a[1].ok/a[1].n-b[1].ok/b[1].n).map(([k,o])=>{const p=pct(o.ok,o.n);return `<tr><td>${E(k)}</td><td><b>${p}%</b></td><td class="pb"><span style="width:${p}%;background:${p<40?'#e74c3c':p<60?'#f0b429':'#2ecc71'}"></span></td></tr>`}).join('')}</tbody></table></div>`)}
+  items.forEach(it=>{
+    const q=it.q,os=optsOf(q.id),bs=blocksOf(q.id),N=it.rows.length;
+    let qt=ddBi(lang,q.question_text_en,q.question_text_as);if(!qt)qt=bs.filter(b=>b.block_type==='TEXT').map(b=>ddBi(lang,b.text_en,b.text_as)).filter(Boolean).join('<br>');
+    const optT=o=>lang==='BOTH'?(qbSameBilingualText(o.option_text_en,o.option_text_as)?ddText(o.option_text_en):ddBi('BOTH',o.option_text_en,o.option_text_as)):(lang==='AS'?ddText(o.option_text_as||o.option_text_en):ddText(o.option_text_en||o.option_text_as));
+    const imgs=qbPickPaperImages(bs,lang),fig=imgs.length?`<div class="dq-fig" style="width:7cm">${imgs.map(b=>`<img src="${E(b.image_url)}" alt="" style="max-height:5cm">`).join('')}</div>`:'';
+    const raw=v=>String(v??'').replace(/<[^>]+>/g,'');
+    const len=raw(qt).length+os.reduce((s,o)=>s+raw(optT(o)).length*0.55,0);const fs=ddFs(len*1.45,!!imgs.length);
+    const key=keyOf(q,P.opts),cnt={A:0,B:0,C:0,D:0,blank:0};it.rows.forEach(a=>{const m=String(a.marked||'').toUpperCase();if(!a.attempted)cnt.blank++;else if(cnt[m]!==undefined)cnt[m]++});
+    const ch=qbChapters.find(c=>c.id===q.chapter_id);const tag=ch?E(qbChapterCode(ch)+'. '+ch.chapter_name):'';
+    const optHtml=os.length?`<div class="dq-opts">${os.map((o,k)=>{const lab=String(o.option_label||String.fromCharCode(65+k)).toUpperCase(),ok=cfg.ans&&lab===key;const c=cnt[lab]||0;
+      return `<div class="dq-opt ${ok?'ok':''}"><div class="ot"><b>${E(lab)}.</b>${optT(o)}${ok?' ✔':''}${cfg.count?`<span class="bar"><i style="width:${pct(c,N)}%"></i></span>`:''}</div>${cfg.count?`<div class="cnt">${c}<br>${pct(c,N)}%</div>`:''}</div>`}).join('')}</div>`:'';
+    const nameRows=(cls,lab,list,withOpt)=>list.length?`<div class="row"><span class="tag ${cls}">${lab} ${list.length}</span><div class="nm">${list.map(a=>`<span>${E(nm(a))}${withOpt&&a.marked?' ('+E(a.marked)+')':''}</span>`).join('')}</div></div>`:'';
+    const people=cfg.names||cfg.right?`<div class="dq-people">${cfg.names?nameRows('w','✖ Wrong',it.wrong,true)+nameRows('s','➖ Skipped',it.skipped,false):''}${cfg.right?nameRows('r','✔ Correct',it.right,false):''}</div>`:'';
+    const setTxt=it.setNos.map(([c,n])=>`Set ${c} Q${n}`).join(' · ');
+    pages.push(`<div class="dq-page ${fs}"><div class="dq-top"><span>${tag}</span><span>${setTxt} &nbsp;·&nbsp; <span class="dq-stat">${pct(it.right.length,N)}% correct (${it.right.length}/${N})</span></span></div><div class="dq-main">${fig}<div class="dq-q"><span class="dq-num">${it.n}.</span>${qt}</div>${optHtml}</div>${people}${cfg.space?'<div class="dq-write" style="max-height:30mm"><span>Discussion</span></div>':''}</div>`);
+    if(cfg.expl){const expl=ddText(q.explanation||'');
+      pages.push(`<div class="dq-page ${ddFs(len*1.25,!!imgs.length)}"><div class="dq-top ans"><span>${tag}</span><span>ANSWER · ${setTxt}</span></div><div class="dq-main">${fig}<div class="dq-q" style="font-weight:500"><span class="dq-num">${it.n}.</span>${qt}</div>${optHtml}<div><span class="dq-badge">Answer: ${E(key||'—')}</span></div></div><div class="dq-exp"><div class="lbl">EXPLANATION</div>${expl||'<span style="color:#888">No explanation added in the Question Bank.</span>'}</div></div>`)}
+  });
+  return pages.join('');
+}
+window.spDiscHtml=discHtml;
+window.spDiscCss=DISC_CSS;
 })();
