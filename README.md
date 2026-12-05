@@ -43,3 +43,9 @@ Pinned versions: supabase-js 2.117.2, MathJax 3.2.2, SheetJS 0.20.3, jsPDF 2.5.1
 ## Change log
 - Chapters/Subchapters and Bulk Chapters moved from Question Bank to School Course -> Subjects (per-subject buttons + bulk upload).
 - Question Bank shows nothing until a Subject is selected.
+
+## V60 — Paper sets, OMR results, descriptive grades, Error Bank
+- Run `sql/school/V60_PAPER_SETS_PERFORMANCE_ERROR_BANK.sql` once in Supabase.
+- `school-performance.js` (teacher) and `student-performance.js` (student) are new optional modules.
+- Generated papers have 4 sets (A–D): MCQ order differs, descriptive questions are identical. Option order is not shuffled.
+- Dashboard → Performance & Error Bank, or Previous Papers → Results & Report.

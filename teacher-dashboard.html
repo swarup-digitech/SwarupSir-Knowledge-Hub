@@ -114,7 +114,7 @@ function home(){document.getElementById('app').innerHTML=`${header('School Teach
 <h2>👨‍🏫 Teacher Tools</h2>
 <div class="actions">
 <button onclick="newAssessment()">📝 New School Assessment</button>
-<button onclick="manageSchoolSubjects()">📚 Subjects</button><button onclick="bulkQuestionUpload()">📥 Bulk Questions Upload</button><button onclick="questionBankHome()">📚 Question Bank</button><button onclick="generateBankPaper()">📄 Generate Paper</button><button onclick="discussionPdfBuilder()">🖥 Discussion PDF</button>
+<button onclick="manageSchoolSubjects()">📚 Subjects</button><button onclick="bulkQuestionUpload()">📥 Bulk Questions Upload</button><button onclick="questionBankHome()">📚 Question Bank</button><button onclick="generateBankPaper()">📄 Generate Paper</button><button onclick="spHub()">📈 Performance & Error Bank</button><button onclick="discussionPdfBuilder()">🖥 Discussion PDF</button>
 <button onclick="location.href='main.html?mode=teacher&portal=SCHOOL&action=newAssignment'">+ Create Assignment</button>
 <button onclick="location.href='main.html?mode=teacher&portal=SCHOOL&action=manageAssignments'">✎ Manage Assignments</button>
 <button onclick="manageSchoolAssessments()">📝 Manage School Assessments</button>
@@ -2092,7 +2092,8 @@ async function saveSchoolGeneratedPaper(paper){
         title:paper.title||'School Question Paper',
         className:paper.className||'',
         subject:paper.subject||'',
-        duration:paper.duration||''
+        duration:paper.duration||'',
+        sets:paper.sets||null
       }
     };
     const {data,error}=await sb.from('school_generated_question_papers').insert(payload).select().single();
@@ -2123,6 +2124,8 @@ async function loadPreviousSchoolGeneratedPapers(){
       </div>
       <div class="actions school-paper-history-actions">
         <button onclick="viewPreviousSchoolPaper('${p.id}')">👁 View</button>
+        <button class="secondary" onclick="spOpenSets('${p.id}')">🔀 4 Sets (A–D)</button>
+        <button class="secondary" onclick="spReport('${p.id}')">📈 Results & Report</button>
         <button class="secondary" onclick="reviewPreviousSchoolPaper('${p.id}')">✏ Review/Edit</button>
         <button class="secondary" onclick="schoolPaperMcqKeyExcel('${p.id}')">📊 MCQ Answer Key (Excel)</button>
         <button class="secondary" onclick="schoolPaperAnswerKeyPdf('${p.id}')">🔑 Answer Key PDF (MCQ + Explanations)</button>
@@ -2153,6 +2156,7 @@ function restoreSchoolPaperSnapshot(p){
     className:cfg.className||p.class_name||'',
     subject:cfg.subject||p.subject||'',
     duration:cfg.duration||'',
+    sets:cfg.sets||null,
     historyId:p.id||null
   };
 }
@@ -2621,7 +2625,7 @@ function gpRvRecalc(){
 }
 async function gpPersistPaper(){
   const p=window._generatedBankPaper;if(!p||!teacher?.id)return false;
-  const cfg={selected:p.selected,blocks:p.blocks,opts:p.opts,lang:p.lang,total:p.total,report:p.report,chapterRules:p.chapterRules,chapterMarks:p.chapterMarks,fixedIds:p.fixedIds,title:p.title,className:p.className,subject:p.subject,duration:p.duration||''};
+  const cfg={selected:p.selected,blocks:p.blocks,opts:p.opts,lang:p.lang,total:p.total,report:p.report,chapterRules:p.chapterRules,chapterMarks:p.chapterMarks,fixedIds:p.fixedIds,title:p.title,className:p.className,subject:p.subject,duration:p.duration||'',sets:p.sets||null};
   const upd={total_questions:p.selected.length,total_marks:Number(p.total||0),question_ids:p.selected.map(q=>q.id),paper_config:cfg};
   try{
     if(p.historyId){const {error}=await sb.from('school_generated_question_papers').update(upd).eq('id',p.historyId).eq('teacher_id',teacher.id);if(error)throw error;return true}
@@ -2963,4 +2967,4 @@ async function ddCreate(){
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
-</script></body></html>
+</script><script src="school-performance.js?v=1"></script></body></html>
