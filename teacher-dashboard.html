@@ -2093,7 +2093,8 @@ async function saveSchoolGeneratedPaper(paper){
         className:paper.className||'',
         subject:paper.subject||'',
         duration:paper.duration||'',
-        sets:paper.sets||null
+        sets:paper.sets||null,
+        setsLocked:!!paper.setsLocked
       }
     };
     const {data,error}=await sb.from('school_generated_question_papers').insert(payload).select().single();
@@ -2157,6 +2158,7 @@ function restoreSchoolPaperSnapshot(p){
     subject:cfg.subject||p.subject||'',
     duration:cfg.duration||'',
     sets:cfg.sets||null,
+    setsLocked:!!cfg.setsLocked,
     historyId:p.id||null
   };
 }
@@ -2625,7 +2627,7 @@ function gpRvRecalc(){
 }
 async function gpPersistPaper(){
   const p=window._generatedBankPaper;if(!p||!teacher?.id)return false;
-  const cfg={selected:p.selected,blocks:p.blocks,opts:p.opts,lang:p.lang,total:p.total,report:p.report,chapterRules:p.chapterRules,chapterMarks:p.chapterMarks,fixedIds:p.fixedIds,title:p.title,className:p.className,subject:p.subject,duration:p.duration||'',sets:p.sets||null};
+  const cfg={selected:p.selected,blocks:p.blocks,opts:p.opts,lang:p.lang,total:p.total,report:p.report,chapterRules:p.chapterRules,chapterMarks:p.chapterMarks,fixedIds:p.fixedIds,title:p.title,className:p.className,subject:p.subject,duration:p.duration||'',sets:p.sets||null,setsLocked:!!p.setsLocked};
   const upd={total_questions:p.selected.length,total_marks:Number(p.total||0),question_ids:p.selected.map(q=>q.id),paper_config:cfg};
   try{
     if(p.historyId){const {error}=await sb.from('school_generated_question_papers').update(upd).eq('id',p.historyId).eq('teacher_id',teacher.id);if(error)throw error;return true}

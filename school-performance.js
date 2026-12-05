@@ -30,20 +30,36 @@ function makeSets(selected){
 }
 window.spEnsureSets=function(p,persist){if(!p)return;if(!p.sets||!p.sets.A||SETS.some(c=>!p.sets[c])){p.sets=makeSets(p.selected||[]);if(persist&&typeof gpPersistPaper==='function')gpPersistPaper()}return p.sets};
 window.spSetBarHtml=function(){
+  const p=window._generatedBankPaper,lk=!!(p&&p.setsLocked);
   return `<div id="spSetBar" style="margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1"><b>4 Sets (A–D)</b> <span class="small muted">— MCQs are in a different order in each set; descriptive questions are the same.</span>
-  <div class="actions" style="margin-top:7px"><button onclick="spPrintAllSets('paper')">🖨 All 4 Question Papers (one PDF)</button><button class="secondary" onclick="spPrintAllSets('key')">🔑 All 4 Answer Keys (PDF)</button><button class="secondary" onclick="spKeyExcelAll()">📊 OMR Keys A–D (Excel)</button>
-  ${SETS.map(c=>`<button class="secondary" onclick="spPrintSet('${c}')">Set ${c}</button>`).join('')}<button class="secondary" onclick="spReshuffle()">🔀 Re-shuffle</button></div></div>`;
+  <div class="small" style="margin:6px 0;padding:6px 8px;border-radius:8px;background:${lk?'#dcfce7':'#fef3c7'}">${lk?'🔒 <b>Sets are locked</b> — the printed order and OMR keys can no longer change. (Locked automatically when a set was printed / downloaded, or results were imported.)':'🔓 <b>Sets are not locked yet.</b> You can still re-shuffle. They lock automatically after the first print / key download.'}</div>
+  <div class="actions"><button onclick="spPrintAllSets('paper')">🖨 All 4 Question Papers (one PDF)</button><button class="secondary" onclick="spPrintAllSets('key')">🔑 All 4 Answer Keys (PDF)</button><button class="secondary" onclick="spKeyExcelAll()">📊 OMR Keys A–D (Excel)</button>
+  ${SETS.map(c=>`<button class="secondary" onclick="spPrintSet('${c}')">Set ${c}</button>`).join('')}
+  ${lk?'<button class="secondary" onclick="spUnlockSets()">🔓 Unlock…</button>':'<button class="secondary" onclick="spReshuffle()">🔀 Re-shuffle</button><button class="secondary" onclick="spLockSets()">🔒 Lock now</button>'}</div></div>`;
 };
-window.spReshuffle=function(){const p=window._generatedBankPaper;if(!p)return;if(!confirm('Re-shuffle the sets? Do this only BEFORE the test is printed — the OMR answer keys will change.'))return;p.sets=makeSets(p.selected);gpPersistPaper();say('Sets re-shuffled and saved.')};
+function refreshBar(){const o=$('spSetBar');if(o)o.outerHTML=spSetBarHtml()}
+async function persistLock(p,on){p.setsLocked=on;if(p.historyId||p.id){const id=p.historyId||p.id;const {data}=await sb.from('school_generated_question_papers').select('paper_config').eq('id',id).eq('teacher_id',teacher.id).single();
+  if(data){const cfg=Object.assign({},data.paper_config||{},{setsLocked:on,sets:p.sets||data.paper_config?.sets||null});await sb.from('school_generated_question_papers').update({paper_config:cfg}).eq('id',id).eq('teacher_id',teacher.id)}}else if(typeof gpPersistPaper==='function')await gpPersistPaper();refreshBar()}
+async function autoLock(p){if(p&&!p.setsLocked){try{await persistLock(p,true)}catch(e){console.warn('lock failed',e)}}}
+window.spLockSets=async function(){const p=window._generatedBankPaper;if(!p)return;spEnsureSets(p,false);await persistLock(p,true);say('Sets locked.')};
+window.spUnlockSets=async function(){
+  const p=window._generatedBankPaper;if(!p)return;const id=p.historyId||p.id;
+  try{const {count}=await sb.from('school_paper_results').select('id',{count:'exact',head:true}).eq('paper_id',id).eq('teacher_id',teacher.id);
+    if(count>0)return say('Cannot unlock: OMR results for '+count+' student(s) are already imported against these sets. Changing the order now would make them wrong. Create a new paper instead.');}catch(_){}
+  if(!confirm('Unlock the sets?\n\nOnly do this if NO set has been printed or given to students. Any printed copies and OMR keys would become wrong after a re-shuffle.'))return;
+  await persistLock(p,false);say('Sets unlocked.');
+};
+window.spReshuffle=async function(){const p=window._generatedBankPaper;if(!p)return;if(p.setsLocked)return say('Sets are locked (a set was already printed or used). Unlock first, or create a new paper.');if(!confirm('Re-shuffle the sets? The OMR answer keys will change.'))return;p.sets=makeSets(p.selected);await gpPersistPaper();say('Sets re-shuffled and saved.')};
 window.spPrintSet=async function(code){
   const p=window._generatedBankPaper;if(!p)return;spEnsureSets(p,true);ACTIVE=code;const t=p.title;p.title=(t||'Question Paper')+' — SET '+code;
-  try{await previewQuestionPaper()}finally{p.title=t;ACTIVE='A'}
+  try{await previewQuestionPaper();await autoLock(p)}finally{p.title=t;ACTIVE='A'}
 };
 window.spPrintAllSets=async function(kind){
   const p=window._generatedBankPaper;if(!p)return;spEnsureSets(p,true);const out=[];window._spCollect=out;const t=p.title;
   try{for(const c of SETS){ACTIVE=c;p.title=(t||'Question Paper')+' — SET '+c;await(kind==='key'?previewModelAnswerKey():previewQuestionPaper())}}
   finally{window._spCollect=null;ACTIVE='A';p.title=t}
   if(!out.length)return say('Nothing to print.');
+  await autoLock(p);
   await _opw(kind==='key'?'Answer Keys — Sets A–D':'Question Papers — Sets A–D',out.map(x=>x.b).join('<div style="break-after:page;page-break-after:always;height:0"></div>'),out[0].c||'');
 };
 function keyOf(q,opts){const o=(opts||[]).find(x=>x.question_id===q.id&&x.is_correct);return String(o?.option_label||q.correct_answer||'').trim().toUpperCase()}
@@ -62,6 +78,7 @@ window.spKeyExcelAll=function(){
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(comb),'Keys A-D');
   sheets.forEach(([c,mc])=>{const r=[['Q.No','Correct Option','Marks','Chapter','Cognitive Level']];mc.forEach((q,i)=>{const ch=qbChapters.find(x=>x.id===q.chapter_id);r.push([i+1,keyOf(q,p.opts),Number(q.marks||0),ch?qbChapterCode(ch):'',q.cognitive_level||''])});XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(r),'Set '+c)});
   XLSX.writeFile(wb,String(p.title||'Paper').replace(/[^A-Za-z0-9]+/g,'_').slice(0,50)+'_OMR_Keys_A-D.xlsx');
+  autoLock(p);
 };
 
 /* ---------- helpers ---------- */
@@ -167,6 +184,7 @@ window.spImportMcq=async function(pid){
     const rolls=rows.map(r=>r.roll);
     for(let i=0;i<rolls.length;i+=100){const {error}=await sb.from('school_paper_results').delete().eq('paper_id',pid).eq('teacher_id',teacher.id).in('roll_no',rolls.slice(i,i+100));if(error)throw error}
     const ins=rows.map(r=>({teacher_id:teacher.id,paper_id:pid,set_code:r.set,student_id:r.student_id,school_group_id:r.group,roll_no:r.roll,student_name:r.name,exam_code:r.exam,paper_title:P.title,total_marks:r.tm,max_marks:r.mx,correct:r.ok,incorrect:r.wr,not_attempted:r.na}));
+    await sb.from('school_generated_question_papers').select('paper_config').eq('id',pid).eq('teacher_id',teacher.id).single().then(async({data})=>{if(data){await sb.from('school_generated_question_papers').update({paper_config:Object.assign({},data.paper_config||{},{setsLocked:true})}).eq('id',pid).eq('teacher_id',teacher.id)}}).catch(()=>{});
     const idByRoll=new Map();
     for(let i=0;i<ins.length;i+=100){const {data,error}=await sb.from('school_paper_results').insert(ins.slice(i,i+100)).select('id,roll_no');if(error)throw error;(data||[]).forEach(d=>idByRoll.set(d.roll_no,d.id))}
     const all=[];rows.forEach(r=>r.ans.forEach(a=>all.push({result_id:idByRoll.get(r.roll),teacher_id:teacher.id,paper_id:pid,student_id:r.student_id,school_group_id:r.group,set_code:r.set,...a})));
@@ -302,4 +320,21 @@ window.spOpenSets=async function(id){
     o.innerHTML=`<div style="background:#fff;border-radius:14px;padding:18px;max-width:760px;width:100%"><div style="display:flex;justify-content:space-between;gap:10px"><h3 style="margin:0">${E(window._generatedBankPaper.title)}</h3><button class="secondary" onclick="document.getElementById('spSetModal').remove()">✕</button></div>${spSetBarHtml()}</div>`;
   }catch(e){say('Could not open the sets: '+(e.message||e))}
 };
+
+/* ---------- locked paper: no structural changes in Review & Edit ---------- */
+const locked=()=>!!window._generatedBankPaper?.setsLocked;
+const LMSG='🔒 This paper\'s sets are locked (already printed / results imported). Removing, replacing or adding questions, or changing a correct answer, would make the printed copies and OMR keys wrong. Unlock the sets first, or create a new paper (Duplicate).';
+const _rm=window.gpRvRemove;window.gpRvRemove=function(){if(locked())return say(LMSG);return _rm.apply(this,arguments)};
+const _pk=window.gpRvPicker;window.gpRvPicker=function(){if(locked())return say(LMSG);return _pk.apply(this,arguments)};
+const _es=window.gpRvEditSave;
+window.gpRvEditSave=function(id){
+  const p=window._generatedBankPaper;
+  if(p&&p.setsLocked){const q=p.selected.find(x=>x.id===id);
+    if(q&&isMcq(q)){const os=p.opts.filter(o=>o.question_id===id).sort((a,b)=>Number(a.display_order||0)-Number(b.display_order||0)),cur=os.findIndex(o=>o.is_correct),r=document.querySelector('input[name="gpEdCorrect"]:checked');
+      if(r&&cur>=0&&Number(r.value)!==cur)return say('🔒 Sets are locked: the correct option of an MCQ cannot be changed (it would change the OMR key). Typo fixes in the text are allowed.')}}
+  return _es.apply(this,arguments);
+};
+const _rr=window.gpRvRender;
+window.gpRvRender=function(){_rr.apply(this,arguments);if(!locked())return;const m=document.getElementById('gpReviewModal');
+  if(m&&!document.getElementById('spLockNote'))(m.firstElementChild||m).insertAdjacentHTML('afterbegin','<div id="spLockNote" class="notice" style="margin:8px 0"><b>🔒 Sets locked.</b> You can fix typos and explanations, but Remove / Replace / Add and changing an MCQ\'s correct option are blocked.</div>')};
 })();
