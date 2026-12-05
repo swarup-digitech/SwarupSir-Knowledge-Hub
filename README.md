@@ -39,3 +39,7 @@ Run only the migrations your database is missing — do not blindly re-run every
 
 ## Libraries
 Pinned versions: supabase-js 2.117.2, MathJax 3.2.2, SheetJS 0.20.3, jsPDF 2.5.1, jsPDF-AutoTable 3.8.2, MathLive 0.110.0, mammoth 1.8.0. Excel, PDF, Word and the math keyboard load just after the first screen appears (`skhLib()` in the page head).
+
+## Change log
+- Chapters/Subchapters and Bulk Chapters moved from Question Bank to School Course -> Subjects (per-subject buttons + bulk upload).
+- Question Bank shows nothing until a Subject is selected.

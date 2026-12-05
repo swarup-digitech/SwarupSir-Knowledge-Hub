@@ -148,7 +148,8 @@ function schoolSubjectOptions(selected='',includeBlank=true){const out=[];if(inc
 function schoolSubjectName(id){return (schoolSubjects||[]).find(x=>String(x.id)===String(id))?.name||''}
 async function manageSchoolSubjects(){
   try{const {data,error}=await sb.from('school_subjects').select('*').eq('teacher_id',teacher.id).order('active',{ascending:false}).order('name');if(error)throw error;schoolSubjects=data||[]}catch(e){return notify('Could not load School Subjects: '+e.message)}
-  document.getElementById('app').innerHTML=`${header('📚 School Course — Subjects')}<div class="card"><h2 style="margin-top:0">Add Subject</h2><div class="grid"><div><label>Subject Name</label><input id="schoolSubjectName" placeholder="Mathematics"></div><div><label>Subject Code <span class="small muted">(optional)</span></label><input id="schoolSubjectCode" placeholder="MAT"></div></div><div class="actions" style="margin-top:10px"><button onclick="saveSchoolSubject()">+ Add Subject</button><button class="secondary" onclick="home()">← Dashboard</button></div><div class="notice small" style="margin-top:10px">Subjects are teacher-specific. School Question Bank, Chapters, Assessments, Assignments and Paper Generator use the same Subject list.</div></div><div class="card"><h2 style="margin-top:0">Existing Subjects</h2>${schoolSubjects.length?schoolSubjects.map(x=>`<div class="student-card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><div><b>${esc(x.name)}</b>${x.code?` <span class="tag">${esc(x.code)}</span>`:''}<div class="small muted">${x.active?'Active':'Inactive'}</div></div><div class="actions"><button class="secondary" onclick="renameSchoolSubject('${x.id}')">✎ Edit</button>${x.active?`<button class="secondary" onclick="toggleSchoolSubject('${x.id}',false)">Deactivate</button>`:`<button onclick="toggleSchoolSubject('${x.id}',true)">Activate</button>`}</div></div></div>`).join(''):'<div class="muted">No subjects yet.</div>'}</div>`;
+  try{const {data:chs}=await sb.from('school_question_bank_chapters').select('*').eq('teacher_id',teacher.id);qbChapters=(chs&&chs.length)?chs:qbChapters}catch(e){console.warn('Chapter count:',e)}
+  document.getElementById('app').innerHTML=`${header('📚 School Course — Subjects')}<div class="card"><h2 style="margin-top:0">Add Subject</h2><div class="grid"><div><label>Subject Name</label><input id="schoolSubjectName" placeholder="Mathematics"></div><div><label>Subject Code <span class="small muted">(optional)</span></label><input id="schoolSubjectCode" placeholder="MAT"></div></div><div class="actions" style="margin-top:10px"><button onclick="saveSchoolSubject()">+ Add Subject</button><button class="secondary" onclick="qbBulkChapterUpload()">📚 Bulk Upload Chapters / Subchapters (Excel)</button><button class="secondary" onclick="home()">← Dashboard</button></div><div class="notice small" style="margin-top:10px">Subjects are teacher-specific. School Question Bank, Chapters, Assessments, Assignments and Paper Generator use the same Subject list.</div></div><div class="card"><h2 style="margin-top:0">Existing Subjects</h2>${schoolSubjects.length?schoolSubjects.map(x=>`<div class="student-card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><div><b>${esc(x.name)}</b>${x.code?` <span class="tag">${esc(x.code)}</span>`:''}<div class="small muted">${x.active?'Active':'Inactive'} · ${(qbChapters||[]).filter(c=>String(c.subject_id)===String(x.id)&&!c.parent_chapter_id).length||'0'} chapter(s)</div></div><div class="actions"><button onclick="qbChapterManager('${x.id}')">📖 Chapters &amp; Subchapters</button><button class="secondary" onclick="qbBulkChapterUpload('${x.id}')">📚 Bulk Chapters</button><button class="secondary" onclick="renameSchoolSubject('${x.id}')">✎ Edit</button>${x.active?`<button class="secondary" onclick="toggleSchoolSubject('${x.id}',false)">Deactivate</button>`:`<button onclick="toggleSchoolSubject('${x.id}',true)">Activate</button>`}</div></div></div>`).join(''):'<div class="muted">No subjects yet.</div>'}</div>`;
 }
 async function saveSchoolSubject(){const name=document.getElementById('schoolSubjectName')?.value.trim(),code=document.getElementById('schoolSubjectCode')?.value.trim()||null;if(!name)return notify('Enter Subject Name.');const {error}=await sb.from('school_subjects').insert({teacher_id:teacher.id,name,code,active:true});if(error)return notify(error.message);await load();manageSchoolSubjects()}
 async function renameSchoolSubject(id){const s=schoolSubjects.find(x=>x.id===id);if(!s)return;const name=prompt('Subject name:',s.name);if(name===null||!name.trim())return;const code=prompt('Subject code (optional):',s.code||'');const {error}=await sb.from('school_subjects').update({name:name.trim(),code:code?.trim()||null,updated_at:new Date().toISOString()}).eq('id',id).eq('teacher_id',teacher.id);if(error)return notify(error.message);await load();manageSchoolSubjects()}
@@ -998,7 +999,7 @@ function qbChapterCode(c){return String(c?.chapter_code||c?.chapter_number||'').
 function qbChapterParent(c){return qbChapters.find(x=>x.id===c?.parent_chapter_id)||null}
 function qbChapterLabel(c){if(!c)return '—'; const code=qbChapterCode(c); const parent=qbChapterParent(c); return `${qbEsc(code)}. ${qbEsc(c.chapter_name)}${parent?' <span class=\"small muted\">(Subchapter of '+qbEsc(qbChapterCode(parent))+')</span>':''}`}
 function qbChapterOptions(selectedId='', includeBlank=true, subjectId=''){
-  const source=subjectId?qbChapters.filter(c=>!c.subject_id||String(c.subject_id)===String(subjectId)):qbChapters;
+  const source=subjectId==='__none__'?[]:subjectId?qbChapters.filter(c=>!c.subject_id||String(c.subject_id)===String(subjectId)):qbChapters;
   const roots=source.filter(c=>!c.parent_chapter_id).sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true}));
   const children=new Map(); source.filter(c=>c.parent_chapter_id).forEach(c=>{if(!children.has(c.parent_chapter_id))children.set(c.parent_chapter_id,[]);children.get(c.parent_chapter_id).push(c)});
   const out=[]; if(includeBlank)out.push('<option value=\"\">All Chapters / Subchapters</option>');
@@ -1012,8 +1013,7 @@ function questionBankHome(){
     document.getElementById('app').innerHTML=`${header('📚 Question Bank')}
     <div class="card">
       <div class="actions">
-        <button onclick="qbEditor()">+ Add Question</button><button onclick="qbBulkUpload()">📥 Bulk Question Update / Upload</button><button class="secondary" onclick="qbDownloadQuestions()">⬇ Download Questions (Excel + pictures)</button><button onclick="qbBulkChapterUpload()">📚 Bulk Chapters</button>
-        <button class="secondary" onclick="qbChapterManager()">📖 Chapters</button>
+        <button onclick="qbEditor()">+ Add Question</button><button onclick="qbBulkUpload()">📥 Bulk Question Update / Upload</button><button class="secondary" onclick="qbDownloadQuestions()">⬇ Download Questions (Excel + pictures)</button>
         <button class="secondary" onclick="generateBankPaper()">📄 Generate Paper</button>
         <button class="secondary" onclick="discussionPdfBuilder()">🖥 Discussion PDF</button>
         <button class="secondary" onclick="home()">← Dashboard</button>
@@ -1021,10 +1021,10 @@ function questionBankHome(){
       <div class="searchgrid" style="margin-top:14px">
         <input id="qbSearch" placeholder="Search question / topic / group..." oninput="qbSearchDebounced()">
 
-        <select id="qbSubjectFilter" onchange="qbRenderTable()"><option value="">All Subjects</option>${schoolSubjectOptions()}</select>
+        <select id="qbSubjectFilter" onchange="qbSubjectFilterChanged()"><option value="">— Select Subject to view questions —</option>${schoolSubjectOptions('',false)}</select>
         <select id="qbMediumFilter" onchange="qbRenderTable()"><option value="">All Mediums</option><option value="ENGLISH">English</option><option value="ASSAMESE">Assamese</option><option value="BOTH">English + Assamese</option></select>
         <select id="qbTypeFilter" onchange="qbRenderTable()"><option value="">All Types</option>${QB_TYPES.map(x=>`<option value="${qbEsc(x)}">${qbEsc(x)}</option>`).join('')}</select>
-        <select id="qbChapterFilter" onchange="qbRenderTable()">${qbChapterOptions()}</select>
+        <select id="qbChapterFilter" onchange="qbRenderTable()">${qbChapterOptions('',true,'__none__')}</select>
         <select id="qbVariationFilter" onchange="qbRenderTable()"><option value="">All Variation Groups</option>${qbVariationGroupOptions()}</select>
         <select id="qbPyqFilter" onchange="qbRenderTable()">${qbPyqFilterOptions()}</select><select id="qbLevelFilter" onchange="qbRenderTable()"><option value="">All Cognitive Levels</option>${QB_LEVELS.map(x=>`<option>${x}</option>`).join('')}</select><select id="qbTextBookFilter" onchange="qbRenderTable()"><option value="">Textbook: All</option><option value="YES">Textbook: YES</option><option value="NO">Textbook: NO</option></select>
         
@@ -1111,7 +1111,17 @@ function qbPagerHtml(total,pages){
   const from=qbPage*qbPageSize+1,to=Math.min(total,(qbPage+1)*qbPageSize);
   return `<div class="actions" style="align-items:center;margin:8px 0"><button type="button" class="secondary" ${qbPage<=0?'disabled':''} onclick="qbGoPage(0)">⏮ First</button><button type="button" class="secondary" ${qbPage<=0?'disabled':''} onclick="qbGoPage(${qbPage-1})">◀ Previous</button><span class="small">Showing <b>${from}–${to}</b> of <b>${total}</b> · Page <b>${qbPage+1}</b> / ${pages}</span><button type="button" ${qbPage>=pages-1?'disabled':''} onclick="qbGoPage(${qbPage+1})">Next ▶</button><button type="button" class="secondary" ${qbPage>=pages-1?'disabled':''} onclick="qbGoPage(${pages-1})">Last ⏭</button><span class="small">Per page <select onchange="qbSetPageSize(this.value)" style="width:auto">${[50,100,200,500].map(n=>`<option value="${n}" ${n===qbPageSize?'selected':''}>${n}</option>`).join('')}</select></span></div>`;
 }
+function qbSubjectFilterChanged(){
+  const sid=document.getElementById('qbSubjectFilter')?.value||'',ch=document.getElementById('qbChapterFilter');
+  if(ch)ch.innerHTML=qbChapterOptions('',true,sid||'__none__');
+  qbRenderTable();
+}
 function qbRenderTable(keepPage){
+  if(!(document.getElementById('qbSubjectFilter')?.value)){
+    const t=document.getElementById('qbTable');
+    if(t)t.innerHTML='<div class="notice" style="text-align:center;padding:26px"><b>Select a Subject above to view its questions.</b><div class="small muted" style="margin-top:6px">No questions are shown by default. Chapters and subchapters are managed under <b>School Course → Subjects</b>.</div></div>';
+    return;
+  }
   const s=(document.getElementById('qbSearch')?.value||'').toLowerCase(), subj=document.getElementById('qbSubjectFilter')?.value||'', ch=document.getElementById('qbChapterFilter')?.value||'', lv=document.getElementById('qbLevelFilter')?.value||'', med=(document.getElementById('qbMediumFilter')?.value||'').trim().toUpperCase(), typ=(document.getElementById('qbTypeFilter')?.value||'').trim().toUpperCase(), tb=document.getElementById('qbTextBookFilter')?.value||'', vg=(document.getElementById('qbVariationFilter')?.value||'').trim(), pyq=(document.getElementById('qbPyqFilter')?.value||'').trim();
   const allowed=ch?qbDescendantIds(ch):null; const rows=qbQuestions.filter(q=>{const hay=`${q.question_text_en||''} ${q.question_text_as||''} ${q.topic||''} ${q.variation_group||''} ${q.pyq_year||''}`.toLowerCase();return (!pyq||(pyq==='ANY'?!!String(q.pyq_year||'').trim():pyq==='NONE'?!String(q.pyq_year||'').trim():String(q.pyq_year||'').split(/[,;/\s]+/).includes(pyq)))&&(!subj||String(q.subject_id||'')===subj)&&(!s||hay.includes(s))&&(!med || (med==='ENGLISH' ? qbLanguageAvailable(q,'EN') : med==='ASSAMESE' ? qbLanguageAvailable(q,'AS') : med==='BOTH' ? qbLanguageAvailable(q,'BOTH') : true))&&(!typ||String(q.question_type||'').trim().toUpperCase()===typ)&&(!allowed||allowed.has(q.chapter_id))&&(!lv||q.cognitive_level===lv)&&(!tb||(tb==='YES'?!!q.text_book:!q.text_book))&&(!vg||String(q.variation_group||'').trim()===vg)});
   if(keepPage!==true)qbPage=0;
@@ -1143,7 +1153,7 @@ function qbRenderTable(keepPage){
 function qbDownloadExistingChapters(){
   try{
     if(typeof XLSX==='undefined') return notify('Excel library is not loaded. Please refresh the page and try again.');
-    const rows=(qbChapters||[]).slice().sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true})).map(c=>{
+    const rows=(qbChapters||[]).filter(c=>!qbChSubject||!c.subject_id||String(c.subject_id)===String(qbChSubject)).slice().sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true})).map(c=>{
       const parent=c.parent_chapter_id ? qbChapters.find(x=>x.id===c.parent_chapter_id) : null;
       return {
         'Subject': schoolSubjectName(c.subject_id)||'Mathematics',
@@ -1161,20 +1171,22 @@ function qbDownloadExistingChapters(){
     XLSX.writeFile(wb,'School_Question_Bank_Chapters_Existing.xlsx');
   }catch(e){notify('Could not create Excel file: '+e.message)}
 }
-function qbChapterManager(){
+let qbChSubject='';
+function qbChapterManager(sid){
+  if(sid!==undefined&&sid!==null&&typeof sid==='string')qbChSubject=sid;
   loadQuestionBank().then(()=>{
-    const defaultSubject=schoolSubjects.find(x=>x.name==='Mathematics')?.id||schoolSubjects[0]?.id||''; const parentOpts='<option value="">— Main Chapter —</option>'+qbChapters.filter(c=>(!c.parent_chapter_id)&&(!c.subject_id||String(c.subject_id)===String(defaultSubject))).sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true})).map(c=>`<option value="${c.id}">${qbChapterCode(c)}. ${qbEsc(c.chapter_name)}</option>`).join('');
-    document.getElementById('app').innerHTML=`${header('📖 Question Bank — Chapters & Subchapters')}
+    if(!qbChSubject||!schoolSubjects.some(x=>String(x.id)===String(qbChSubject)))qbChSubject=schoolSubjects.find(x=>x.name==='Mathematics')?.id||schoolSubjects[0]?.id||''; const defaultSubject=qbChSubject; const subjChapters=qbChapters.filter(c=>!c.subject_id||String(c.subject_id)===String(defaultSubject)); const parentOpts='<option value="">— Main Chapter —</option>'+qbChapters.filter(c=>(!c.parent_chapter_id)&&(!c.subject_id||String(c.subject_id)===String(defaultSubject))).sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true})).map(c=>`<option value="${c.id}">${qbChapterCode(c)}. ${qbEsc(c.chapter_name)}</option>`).join('');
+    document.getElementById('app').innerHTML=`${header('📖 School Course — Chapters & Subchapters')}
     <div class="card"><div class="grid">
-      <div><label>Subject</label><select id="qbcSubject">${schoolSubjectOptions(schoolSubjects.find(x=>x.name==='Mathematics')?.id||'')}</select>
+      <div><label>Subject</label><select id="qbcSubject" onchange="qbChapterManager(this.value)">${schoolSubjectOptions(defaultSubject,false)}</select>
       <label>Chapter / Subchapter No.</label><input id="qbcCode" placeholder="e.g. 1 or 1.1" pattern="\\d+(\\.\\d+)*">
       <label>Chapter / Subchapter Name</label><input id="qbcName">
       <label>Parent Chapter</label><select id="qbcParent">${parentOpts}</select>
       <label>Description</label><textarea id="qbcDesc"></textarea>
       <button onclick="qbAddChapter()">Add Chapter / Subchapter</button></div>
-      <div><h3>Existing Chapters</h3>${qbChapters.slice().sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true})).map(c=>`<div class="student-card"><b>${qbChapterDisplay(c)}</b><div class="small muted">Subject: <b>${qbEsc(schoolSubjectName(c.subject_id)||'Mathematics')}</b></div><div class="small muted">${qbEsc(c.description||'')}</div><button class="danger" style="margin-top:7px" onclick="qbDeleteChapter('${c.id}')">Delete</button></div>`).join('')||'<div class="muted">No chapters yet.</div>'}</div>
+      <div><h3>Existing Chapters</h3>${subjChapters.slice().sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true})).map(c=>`<div class="student-card"><b>${qbChapterDisplay(c)}</b><div class="small muted">Subject: <b>${qbEsc(schoolSubjectName(c.subject_id)||'Mathematics')}</b></div><div class="small muted">${qbEsc(c.description||'')}</div><button class="danger" style="margin-top:7px" onclick="qbDeleteChapter('${c.id}')">Delete</button></div>`).join('')||'<div class="muted">No chapters yet.</div>'}</div>
     </div></div>
-    <div class="actions"><button onclick="qbBulkChapterUpload()">📚 Bulk Upload Chapters (Excel)</button><button class="secondary" onclick="qbDownloadExistingChapters()">⬇ Download Existing Chapters + Subchapters (Excel)</button><a class="btn secondary" href="Question_Bank_Chapter_Bulk_Upload_Template.xlsx" download>⬇ Blank Chapter/Subchapter Template</a><button class="secondary" onclick="questionBankHome()">← Question Bank</button></div>`;
+    <div class="actions"><button onclick="qbBulkChapterUpload(qbChSubject)">📚 Bulk Upload Chapters (Excel)</button><button class="secondary" onclick="qbDownloadExistingChapters()">⬇ Download Existing Chapters + Subchapters (Excel)</button><a class="btn secondary" href="Question_Bank_Chapter_Bulk_Upload_Template.xlsx" download>⬇ Blank Chapter/Subchapter Template</a><button class="secondary" onclick="manageSchoolSubjects()">← Subjects</button></div>`;
   }).catch(e=>notify(e.message));
 }
 async function qbAddChapter(){
@@ -1194,12 +1206,13 @@ async function qbDeleteChapter(id){
   if(error)return notify(error.message);qbChapterManager();
 }
 
-function qbBulkChapterUpload(){
-  document.getElementById('app').innerHTML=`${header('📚 Question Bank — Bulk Chapter / Subchapter Upload')}
+function qbBulkChapterUpload(sid){
+  if(typeof sid==='string'&&sid)qbChSubject=sid;
+  document.getElementById('app').innerHTML=`${header('📚 School Course — Bulk Chapter / Subchapter Upload')}
   <div class="card"><div class="notice"><b>Upload chapters and subchapters in Excel.</b> Use the supplied template. Use Chapter No such as <b>1</b>, <b>1.1</b>, <b>1.2</b>. Parent Chapter No is required for subchapters.</div>
-  <div class="actions" style="margin-top:10px"><button onclick="qbDownloadExistingChapters()">⬇ Download Existing Chapters + Subchapters</button><a class="btn secondary" href="Question_Bank_Chapter_Bulk_Upload_Template.xlsx" download>⬇ Blank Chapter/Subchapter Template</a><button class="secondary" onclick="qbChapterManager()">📖 Chapter Manager</button><button class="secondary" onclick="questionBankHome()">← Question Bank</button></div></div>
-  <div class="card"><h3>Excel File</h3><p class="small muted">Columns: <b>Subject</b>, <b>Chapter No</b>, <b>Parent Chapter No</b>, <b>Chapter Name</b>, <b>Description</b>. Subject may be omitted; the selected default Subject is used.</p><label>Default Subject</label><select id="qbChapterBulkSubject">${schoolSubjectOptions(schoolSubjects.find(x=>x.name==='Mathematics')?.id||'')}</select><input type="file" accept=".xlsx,.xls" onchange="qbReadChapterExcel(event)"><div id="qbChapterBulkPreview" style="margin-top:12px"></div></div>
-  <div class="card"><h3>Duplicate Chapter/Subchapter Handling</h3><select id="qbChapterDuplicateAction"><option value="skip">Skip duplicates</option><option value="update">Update existing details</option><option value="stop">Stop if a duplicate is found</option></select><div id="qbChapterBulkStatus" style="margin-top:12px"></div><div class="actions" style="margin-top:12px"><button onclick="qbImportChapterExcel()">✅ Import Chapters</button><button class="secondary" onclick="qbChapterManager()">Cancel</button></div></div>`;
+  <div class="actions" style="margin-top:10px"><button onclick="qbDownloadExistingChapters()">⬇ Download Existing Chapters + Subchapters</button><a class="btn secondary" href="Question_Bank_Chapter_Bulk_Upload_Template.xlsx" download>⬇ Blank Chapter/Subchapter Template</a><button class="secondary" onclick="qbChapterManager(qbChSubject)">📖 Chapter Manager</button><button class="secondary" onclick="manageSchoolSubjects()">← Subjects</button></div></div>
+  <div class="card"><h3>Excel File</h3><p class="small muted">Columns: <b>Subject</b>, <b>Chapter No</b>, <b>Parent Chapter No</b>, <b>Chapter Name</b>, <b>Description</b>. Subject may be omitted; the selected default Subject is used.</p><label>Default Subject</label><select id="qbChapterBulkSubject">${schoolSubjectOptions(qbChSubject||schoolSubjects.find(x=>x.name==='Mathematics')?.id||'',false)}</select><input type="file" accept=".xlsx,.xls" onchange="qbReadChapterExcel(event)"><div id="qbChapterBulkPreview" style="margin-top:12px"></div></div>
+  <div class="card"><h3>Duplicate Chapter/Subchapter Handling</h3><select id="qbChapterDuplicateAction"><option value="skip">Skip duplicates</option><option value="update">Update existing details</option><option value="stop">Stop if a duplicate is found</option></select><div id="qbChapterBulkStatus" style="margin-top:12px"></div><div class="actions" style="margin-top:12px"><button onclick="qbImportChapterExcel()">✅ Import Chapters</button><button class="secondary" onclick="manageSchoolSubjects()">Cancel</button></div></div>`;
 }
 let qbBulkChapterRows=[];
 function qbReadChapterExcel(ev){
@@ -1230,7 +1243,7 @@ async function qbImportChapterExcel(){
       if(old){if(action==='stop')throw Error(`Chapter/Subchapter ${code} already exists.`);if(action==='skip'){skipped++;continue;} const {error:e}=await sb.from('school_question_bank_chapters').update({chapter_number:Number(code.split('.')[0]),chapter_code:code,parent_chapter_id:parentId,subject_id:subjectId,chapter_name:r.chapterName,description:r.description||null}).eq('id',old.id).eq('teacher_id',teacher.id);if(e)throw e;updated++;byCode.set(key,{...old,chapter_code:code,parent_chapter_id:parentId,subject_id:subjectId,chapter_name:r.chapterName,description:r.description||null});}
       else {const {data,error:e}=await sb.from('school_question_bank_chapters').insert({teacher_id:teacher.id,chapter_number:Number(code.split('.')[0]),chapter_code:code,parent_chapter_id:parentId,subject_id:subjectId,chapter_name:r.chapterName,description:r.description||null}).select().single();if(e)throw e;created++;byCode.set(key,data);}
     }
-    await loadQuestionBank();status.innerHTML=`<div class="success"><b>Chapter/subchapter import completed.</b> Created: ${created} &nbsp; Updated: ${updated} &nbsp; Skipped: ${skipped}</div><button onclick="qbChapterManager()">Open Chapter Manager</button>`;
+    await loadQuestionBank();status.innerHTML=`<div class="success"><b>Chapter/subchapter import completed.</b> Created: ${created} &nbsp; Updated: ${updated} &nbsp; Skipped: ${skipped}</div><button onclick="qbChapterManager(document.getElementById('qbChapterBulkSubject')?.value||qbChSubject)">Open Chapter Manager</button>`;
   }catch(e){status.innerHTML=msg('Import stopped: '+e.message)}
 }
 
@@ -1368,6 +1381,7 @@ async function qbDownloadQuestions(){
   if(!window.XLSX)await skhLib('xlsx');
   if(!window.XLSX)return notify('Excel library did not load. Refresh and try again.');
   try{await qbEnsureDetails()}catch(e){return notify('Could not load question details: '+e.message)}
+  if(!(document.getElementById('qbSubjectFilter')?.value))return notify('Select a Subject first, then download its questions.');
   const rows=qbFilteredRows();if(!rows.length)return notify('No questions match the current filters.');
   const head=['Question ID','Chapter No','Subchapter No','Chapter Name','Subject','Medium','Question Type','Marks','Cognitive Level','Difficulty','English Question','Assamese Question','Option A English','Option A Assamese','Option B English','Option B Assamese','Option C English','Option C Assamese','Option D English','Option D Assamese','Correct Answer','Explanation','Variation Group','Lesson / Topic','PYQ Year','Text_Book','Textbook_Reference','Image Required','Image Description','Image Position','Image File','Image File English','Image File Assamese'];
   const out=[head],picItems=[];
