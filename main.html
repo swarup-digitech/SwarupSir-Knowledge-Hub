@@ -8,12 +8,33 @@
 <link rel="icon" href="/skh-icon-192.png" type="image/png">
 <title>Swarup Sir's Knowledge Hub</title>
 <script src="common-ui.js?v=13"></script><script src="pwa-install.js?v=14" defer></script><script>window.notify=window.notify||function(m){window.alert(m instanceof Error?m.message:m)};</script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
-<script defer src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/mathlive@0.110.0/mathlive.min.js"></script>
 <script>window.MathJax={tex:{macros:{rupee:"\\text{₹}",Rupee:"\\text{₹}",inr:"\\text{₹}"},inlineMath:[["\\(","\\)"],["$","$"]],displayMath:[["\\[","\\]"],["$$","$$"]]},options:{skipHtmlTags:["script","noscript","style","textarea","pre","code"]}};</script>
+<script>
+/* Heavy libraries (Excel, PDF, Word, math keyboard) are not needed to draw the first screen.
+   They are fetched just after the page has loaded instead of blocking it. skhLib(name) returns a
+   promise if code needs one right away. */
+(function(){
+  var URL={
+    xlsx:'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
+    jspdf:'https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js',
+    autotable:'https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js',
+    mammoth:'https://unpkg.com/mammoth@1.8.0/mammoth.browser.min.js',
+    mathlive:'https://cdn.jsdelivr.net/npm/mathlive@0.110.0/mathlive.min.js'
+  },GLOBAL={xlsx:'XLSX',jspdf:'jspdf',autotable:'jspdf',mammoth:'mammoth',mathlive:'MathfieldElement'},P={};
+  function add(src){return new Promise(function(ok){var s=document.createElement('script');s.src=src;s.async=false;s.onload=s.onerror=function(){ok()};document.head.appendChild(s)})}
+  window.skhLib=function(n){
+    if(!URL[n])return Promise.resolve();
+    if(window[GLOBAL[n]]&&n!=='autotable')return Promise.resolve();
+    if(!P[n])P[n]=(n==='autotable'?window.skhLib('jspdf'):Promise.resolve()).then(function(){return add(URL[n])});
+    return P[n];
+  };
+  window.skhLibs=function(list){return Promise.all(list.map(window.skhLib))};
+  var LIST=['xlsx','jspdf','autotable','mathlive'];
+  function bg(){LIST.forEach(function(n){window.skhLib(n)})}
+  window.addEventListener('load',function(){(window.requestIdleCallback||function(f){setTimeout(f,800)})(bg,{timeout:3000})});
+})();
+</script>
 <script defer src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-mml-chtml.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-<script defer src="https://cdn.jsdelivr.net/npm/jspdf-autotable@3.8.2/dist/jspdf.plugin.autotable.min.js"></script>
 <style>
 *{box-sizing:border-box}body{margin:0;font-family:Arial,sans-serif;background:#f4f7fb;color:#172033}
 /* JNVST desktop layout: use the full available browser width without changing School Course. */

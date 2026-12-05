@@ -1,152 +1,28 @@
-<!DOCTYPE html>
-<html lang="ne">
+<!doctype html>
+<html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>न्यौपाने वंशावली · Neopane Family Tree</title>
-<meta name="description" content="न्यौपाने परिवारको वंशावली — Neopane Family Tree">
-<meta name="theme-color" content="#1F2A44">
-<link rel="manifest" href="manifest.webmanifest">
-<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
-<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
-<meta name="apple-mobile-web-app-capable" content="yes">
-<meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-title" content="वंशावली">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<script>
-  /* ─────────────────────────────────────────────────────────────
-     PASTE YOUR APPS SCRIPT WEB APP LINK HERE (the one ending in /exec,
-     without ?page=admin). Everything else on this page works by itself.
-     ───────────────────────────────────────────────────────────── */
-  const APP_URL = 'PASTE_YOUR_WEB_APP_URL_HERE';
-</script>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swarup Sir's Knowledge Hub</title>
+<meta name="theme-color" content="#087ed7">
+<link rel="manifest" href="/student-app.webmanifest">
+<link rel="icon" href="/skh-icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="/skh-icon-192.png">
 <style>
-  :root{--indigo:#1F2A44;--sindoor:#B3202A;--marigold:#E8A317;--paper:#F1F2EE}
-  *{box-sizing:border-box}
-  html,body{margin:0;height:100%;background:var(--indigo);overflow:hidden}
-  body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#F4F1EA}
-  #app{position:fixed;inset:0;width:100%;height:100%;border:0;background:var(--paper)}
-
-  /* splash while the family tree loads */
-  #splash{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:var(--indigo);transition:opacity .35s}
-  #splash.gone{opacity:0;pointer-events:none}
-  #splash img{width:112px;height:112px;border-radius:26px;box-shadow:0 10px 30px rgba(0,0,0,.35)}
-  #splash .t{font-size:24px;font-weight:700;color:#fff}
-  #splash .e{font-size:14px;color:#F3C969;margin-top:-10px}
-  #splash .dots{display:flex;gap:6px;margin-top:6px}
-  #splash .dots i{width:8px;height:8px;border-radius:50%;background:var(--marigold);animation:b 1s infinite}
-  #splash .dots i:nth-child(2){animation-delay:.15s}#splash .dots i:nth-child(3){animation-delay:.3s}
-  @keyframes b{0%,100%{opacity:.25}50%{opacity:1}}
-  @media (prefers-reduced-motion:reduce){#splash .dots i{animation:none;opacity:.8}}
-  #splash .msg{max-width:340px;text-align:center;color:#DDE1EA;font-size:14px;padding:0 16px}
-  #splash .msg a{color:#F3C969}
-
-  /* install banner (real Install button where the browser allows it) */
-  .bar{position:fixed;left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom));z-index:6;max-width:600px;margin:0 auto;
-    display:flex;gap:12px;align-items:center;flex-wrap:wrap;background:var(--indigo);border-radius:16px;padding:12px 14px;
-    box-shadow:0 10px 30px rgba(0,0,0,.35);border-top:4px solid var(--marigold)}
-  .bar img{width:44px;height:44px;border-radius:11px;flex:none}
-  .bar .tx{flex:1 1 200px;font-size:14px}
-  .bar .tx b{display:block;font-size:16px;color:#fff}
-  .bar .tx small{color:#C9CEDA}
-  .bar kbd{display:inline-block;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.15);font:inherit}
-  .bar .ac{display:flex;gap:6px;margin-left:auto}
-  .bar button{font:inherit;min-height:40px;padding:6px 14px;border-radius:10px;border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;cursor:pointer}
-  .bar button.go{background:var(--sindoor);border-color:var(--sindoor);font-weight:700}
-  .bar button:focus-visible{outline:2px solid var(--marigold);outline-offset:2px}
-  [hidden]{display:none!important}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;font-family:Arial,Helvetica,sans-serif;background:#eef8ff;color:#172033;padding:16px}
+.card{width:100%;max-width:420px;background:#fff;border-radius:18px;padding:28px 22px;box-shadow:0 8px 30px #0000001a;text-align:center}
+img{width:96px;height:auto;margin:0 auto 10px;display:block}h1{font-size:22px;margin:6px 0 4px}p{color:#64748b;margin:0 0 20px}
+a{display:block;text-decoration:none;border-radius:12px;padding:14px 16px;font-size:17px;font-weight:700;margin-top:12px;background:#087ed7;color:#fff}
+a.alt{background:#e8eef8;color:#172033}
 </style>
 </head>
 <body>
-<div id="splash" role="status" aria-live="polite">
-  <img src="icons/icon-512.png" alt="">
-  <div class="t">न्यौपाने वंशावली</div>
-  <div class="e">Neopane Family Tree</div>
-  <div class="dots" aria-hidden="true"><i></i><i></i><i></i></div>
-  <div class="msg" id="msg"></div>
-</div>
-
-<iframe id="app" title="न्यौपाने वंशावली · Neopane Family Tree"
-  allow="geolocation; clipboard-write; fullscreen"
-  referrerpolicy="no-referrer-when-downgrade"></iframe>
-
-<div class="bar" id="bar" hidden>
-  <img src="icons/icon-192.png" alt="">
-  <div class="tx" id="barText"></div>
-  <div class="ac">
-    <button type="button" class="go" id="install" hidden>इन्स्टल · Install</button>
-    <button type="button" id="later">पछि · Later</button>
-  </div>
-</div>
-
-<script>
-  const $ = id => document.getElementById(id);
-  const frame = $('app'), splash = $('splash'), msg = $('msg');
-  const store = { get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } },
-                  set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} } };
-
-  /* ---------- load the family tree ---------- */
-  if (!/^https:\/\/script\.google\.com\/.+\/exec/.test(APP_URL)) {
-    msg.innerHTML = 'Setup: open <b>index.html</b> on GitHub and paste your Apps Script web app link into <b>APP_URL</b>.';
-    document.querySelector('.dots').hidden = true;
-  } else if (!navigator.onLine) {
-    msg.innerHTML = 'इन्टरनेट छैन। जडान भएपछि फेरि खोल्नुहोस्।<br>You are offline. Please connect to the internet and open again.';
-    document.querySelector('.dots').hidden = true;
-  } else {
-    // shell=1 tells the family tree page that this front page handles the install banner.
-    frame.src = APP_URL + (APP_URL.includes('?') ? '&' : '?') + 'shell=1';
-    frame.addEventListener('load', () => setTimeout(() => splash.classList.add('gone'), 300));
-    setTimeout(() => {
-      if (!splash.classList.contains('gone')) msg.innerHTML = 'ढिलो भइरहेको छ… <a href="' + APP_URL + '">सिधै खोल्नुहोस् · Open directly</a>';
-    }, 15000);
-  }
-  window.addEventListener('online', () => { if (!frame.src && /\/exec/.test(APP_URL)) location.reload(); });
-
-  /* ---------- install ---------- */
-  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
-  const ua = navigator.userAgent || '';
-  const ios = /iPhone|iPad|iPod/i.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
-  let deferred = null;
-  const snoozed = () => { const t = +store.get('ft_install_later') || 0; return store.get('ft_install_done') || Date.now() - t < 7 * 864e5; };
-  function showBar(html, withButton) {
-    if (standalone || snoozed()) return;
-    $('barText').innerHTML = html;
-    $('install').hidden = !withButton;
-    $('bar').hidden = false;
-  }
-  window.addEventListener('beforeinstallprompt', e => {
-    e.preventDefault(); deferred = e;
-    setTimeout(() => showBar('<b>फोनमा एप राख्नुहोस्</b><small>Install the family tree app — one tap</small>', true), 2500);
-  });
-  $('install').onclick = async () => {
-    if (!deferred) return;
-    deferred.prompt();
-    const r = await deferred.userChoice;
-    deferred = null;
-    if (r && r.outcome === 'accepted') { $('bar').hidden = true; store.set('ft_install_done', '1'); }
-  };
-  $('later').onclick = () => { $('bar').hidden = true; store.set('ft_install_later', String(Date.now())); };
-  window.addEventListener('appinstalled', () => { $('bar').hidden = true; store.set('ft_install_done', '1'); });
-  if (ios) setTimeout(() => showBar('<b>फोनमा एप राख्नुहोस्</b><small>तल <kbd>⬆︎ Share</kbd> → <kbd>Add to Home Screen</kbd></small>', false), 3000);
-  if (standalone) store.set('ft_install_done', '1');
-
-  /* ---------- full screen (the tree's ⛶ button asks for it) ---------- */
-  window.addEventListener('message', e => {
-    const d = e.data || {};
-    if (d.ft !== 'fullscreen' || !/(^https:\/\/[\w.-]+\.googleusercontent\.com$)|(^https:\/\/script\.google\.com$)/.test(e.origin)) return;
-    try {
-      if (d.on && document.fullscreenEnabled && !document.fullscreenElement) {
-        document.documentElement.requestFullscreen({ navigationUI: 'hide' })
-          .then(() => { try { screen.orientation.lock('landscape').catch(() => {}); } catch (x) {} }).catch(() => {});
-      } else if (!d.on && document.fullscreenElement) {
-        try { screen.orientation.unlock(); } catch (x) {}
-        document.exitFullscreen().catch(() => {});
-      }
-    } catch (x) {}
-  });
-
-  /* ---------- offline support ---------- */
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
-</script>
+<main class="card">
+  <img src="/swarup-sir-logo.png" alt="Swarup Sir's Knowledge Hub" width="96" height="96">
+  <h1>Swarup Sir's Knowledge Hub</h1>
+  <p>Please choose how you want to log in.</p>
+  <a id="stu" href="/student-login.html">🎓 Student Login</a>
+  <a id="tea" class="alt" href="/teacher-login.html">👨‍🏫 Teacher Login</a>
+</main>
 </body>
 </html>
