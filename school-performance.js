@@ -389,7 +389,7 @@ window.spDiscGo=async function(){
   try{
     const ans=await fetchAll(()=>sb.from('school_paper_answers').select('*').eq('paper_id',D.P.id).eq('teacher_id',teacher.id).order('id'));
     const res=D.res.filter(r=>picked.has(r.student_id||r.roll_no));const ids=new Set(res.map(r=>r.id));
-    const html=discHtml(D.P,res,ans.filter(a=>ids.has(a.result_id)),cfg);
+    const _f=fillAs(D.P.opts);let html;try{html=discHtml(D.P,res,ans.filter(a=>ids.has(a.result_id)),cfg)}finally{undoAs(_f)}
     if(!html)return $('sdMsg').textContent='No question matches (nobody got any wrong?). Choose "All MCQs".';
     $('spDiscDlg').remove();
     const extra=cfg.shape==='a4'?'@page{size:297mm 210mm;margin:0}#qbPrintStage .dq-page{height:210mm}':'';
@@ -405,11 +405,11 @@ const DISC_CSS=`
 #qbPrintStage .dq-opt .bar i{display:block;height:5px;border-radius:3px;background:#5b7fb3;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #qbPrintStage .dq-opt.ok .bar i{background:#1a9b4b}
 #qbPrintStage .dq-stat{font-weight:700}
-#qbPrintStage .dq-people{margin-top:8px;font-size:16px;line-height:1.35;flex:1;min-height:0;overflow:hidden}
+#qbPrintStage .dq-people{margin-top:10px;font-size:24px;line-height:1.4;flex:1;min-height:0;overflow:hidden}
 #qbPrintStage .dq-people .row{display:flex;gap:6px;align-items:baseline;margin:1px 0}
-#qbPrintStage .dq-people .tag{flex:none;font-weight:700;border-radius:5px;padding:0 6px;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#qbPrintStage .dq-people .tag{flex:none;font-weight:700;border-radius:6px;padding:0 10px;font-size:.8em;color:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #qbPrintStage .dq-people .tag.w{background:#c0392b}#qbPrintStage .dq-people .tag.s{background:#8a6d1d}#qbPrintStage .dq-people .tag.r{background:#1a9b4b}
-#qbPrintStage .dq-people .nm{display:flex;flex-wrap:wrap;gap:1px 12px}
+#qbPrintStage .dq-people .nm{display:flex;flex-wrap:wrap;gap:2px 22px}
 #qbPrintStage .dq-people .nm span{white-space:nowrap}
 #qbPrintStage .dq-sum{width:100%;border-collapse:collapse;font-size:17px;margin-top:6px}
 #qbPrintStage .dq-sum td,#qbPrintStage .dq-sum th{border-bottom:1px solid #d5dbe5;padding:3px 8px;text-align:left}
@@ -454,4 +454,27 @@ function discHtml(P,res,ans,cfg){
 }
 window.spDiscHtml=discHtml;
 window.spDiscCss=DISC_CSS;
+
+/* ---------- Assamese fallback for stock options (e.g. "None of these") when the bank has no Assamese text ---------- */
+const AS_STOCK=[
+ [/^none of (these|the above|them)$/,'ইয়াৰ কোনোটোৱেই নহয়'],[/^all of (these|the above|them)$/,'ওপৰৰ সবকেইটাই'],
+ [/^(both|all) (of )?(a|\(a\)) and (b|\(b\))( are (true|correct))?$/,'(A) আৰু (B) দুয়োটা'],
+ [/^both \((i|ii|iii|iv)\) and \((i|ii|iii|iv)\)( are (true|correct))?$/,m=>`(${m[1]}) আৰু (${m[2]}) দুয়োটা`],
+ [/^neither \((i|ii|iii)\) nor \((i|ii|iii)\)$/,m=>`(${m[1]}) বা (${m[2]}) কোনোটোৱেই নহয়`],
+ [/^(i|ii|iii) only$/,m=>`কেৱল (${m[1]})`],[/^cannot be determined$/,'নিৰ্ণয় কৰিব নোৱাৰি'],[/^not defined$/,'সংজ্ঞাবদ্ধ নহয়'],
+ [/^(true)$/,'শুদ্ধ'],[/^(false)$/,'অশুদ্ধ'],[/^(yes)$/,'হয়'],[/^(no)$/,'নহয়']
+];
+window.spAsOpt=function(en){
+  const t=String(en||'').trim().replace(/[.\s]+$/,'').toLowerCase().replace(/\s+/g,' ');if(!t)return '';
+  for(const [re,out] of AS_STOCK){const mm=t.match(re);if(mm)return typeof out==='function'?out(mm):out}
+  return '';
+};
+function fillAs(opts){const done=[];(opts||[]).forEach(o=>{if(o&&!String(o.option_text_as||'').trim()){const a=spAsOpt(o.option_text_en);if(a){o.option_text_as=a;done.push(o)}}});return done}
+function undoAs(done){done.forEach(o=>{o.option_text_as=null})}
+function wrapFill(name,getOpts){const f=window[name];if(typeof f!=='function')return;window[name]=async function(){const done=fillAs(getOpts());try{return await f.apply(this,arguments)}finally{undoAs(done)}}}
+wrapFill('previewQuestionPaper',()=>window._generatedBankPaper?.opts);
+wrapFill('previewModelAnswerKey',()=>window._generatedBankPaper?.opts);
+wrapFill('ddCreate',()=>qbOptions);
+const _dh=discHtml;window.spDiscHtml=function(P){const d=fillAs(P.opts);try{return _dh.apply(this,arguments)}finally{undoAs(d)}};
+window.spDiscHtmlInner=_dh;
 })();
