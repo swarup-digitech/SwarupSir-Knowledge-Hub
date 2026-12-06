@@ -64,9 +64,9 @@ window.bpRead=function(ev,sid){
       if(k.startsWith('total'))S.total_marks=Number(v)||0;else if(k.startsWith('pass'))S.pass_marks=Number(v)||0;else if(k.startsWith('time'))S.time=String(v);else if(k.startsWith('easy'))S.easy=Number(v)||0;else if(k.startsWith('average'))S.average=Number(v)||0;else if(k.startsWith('hard'))S.hard=Number(v)||0;else if(k.startsWith('internal'))S.internal_options=Number(v)||0})}
     window._bpDraft={sid,cells,settings:S};
     const tot=cells.reduce((a,c)=>a+c.marks*c.count,0),nq=cells.reduce((a,c)=>a+c.count,0);
-    const warn=[];if(S.total_marks&&S.total_marks!==tot)warn.push(`Grid total is ${tot} marks but Settings says ${S.total_marks}.`);
+    const warn=[];const want=S.total_marks||90;S.total_marks=want;const bad=tot!==want;if(bad)warn.push(`BLUEPRINT TOTAL IS ${tot} MARKS, BUT IT MUST BE ${want}. Correct the Excel (difference ${tot-want>0?'+':''}${tot-want}) and upload again.`);window._bpDraft.bad=bad;
     if((S.easy||0)+(S.average||0)+(S.hard||0)&&(S.easy+S.average+S.hard)!==100)warn.push('Easy + Average + Hard should be 100%.');
-    $('bpPrev').innerHTML=`${errs.length?`<div class="notice">${E(errs.join('; '))}</div>`:''}${warn.length?`<div class="notice" style="margin-top:6px">${E(warn.join(' '))}</div>`:''}<div class="success" style="margin-top:6px"><b>${nq} questions · ${tot} marks</b></div>${gridHtml(cells,sid,S)}<div class="actions" style="margin-top:10px"><button onclick="bpSave()" ${cells.length?'':'disabled'}>💾 Save blueprint</button></div>`;
+    $('bpPrev').innerHTML=`${errs.length?`<div class="notice">${E(errs.join('; '))}</div>`:''}${warn.length?`<div class="notice" style="margin-top:6px">${E(warn.join(' '))}</div>`:''}<div class="${bad?'notice':'success'}" style="margin-top:6px"><b>${nq} questions · ${tot} marks ${bad?'✗':'✓'}</b></div>${gridHtml(cells,sid,S)}<div class="actions" style="margin-top:10px"><button onclick="bpSave()" ${cells.length&&!bad?'':'disabled'}>💾 Save blueprint</button></div>`;
   }catch(err){$('bpPrev').innerHTML=`<div class="notice">${E(err.message)}</div>`}};r.readAsArrayBuffer(f);
 };
 function gridHtml(cells,sid,S){
@@ -78,7 +78,7 @@ function gridHtml(cells,sid,S){
   <div class="small muted" style="margin-top:6px">${OBJ.map(([l,lv])=>`${l}: <b>${lvMarks(lv)}</b> (${(lvMarks(lv)*100/tot).toFixed(1)}%)`).join(' · ')}${S&&S.internal_options?` · Internal options: <b>${S.internal_options}</b>`:''}</div>`;
 }
 window.bpSave=async function(){
-  const d=window._bpDraft,name=($('bpName')?.value||'').trim();if(!d||!d.cells.length)return say('Upload a blueprint first.');if(!name)return say('Give the blueprint a name.');
+  const d=window._bpDraft,name=($('bpName')?.value||'').trim();if(!d||!d.cells.length)return say('Upload a blueprint first.');if(d.bad)return say('Blueprint total must equal the Total Marks in Settings (90).');if(!name)return say('Give the blueprint a name.');
   try{const {error}=await sb.from('school_blueprints').insert({teacher_id:teacher.id,subject_id:d.sid,name,settings:d.settings,cells:d.cells});if(error)throw error;say('Blueprint saved.');bpManager(d.sid)}
   catch(e){console.error(e);say(/does not exist|schema cache/i.test(e.message||'')?SQLMSG:'Save failed: '+e.message)}
 };
