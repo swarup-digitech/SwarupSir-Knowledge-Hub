@@ -114,7 +114,7 @@ function home(){document.getElementById('app').innerHTML=`${header('School Teach
 <h2>👨‍🏫 Teacher Tools</h2>
 <div class="actions">
 <button onclick="newAssessment()">📝 New School Assessment</button>
-<button onclick="manageSchoolSubjects()">📚 Subjects</button><button onclick="bulkQuestionUpload()">📥 Bulk Questions Upload</button><button onclick="questionBankHome()">📚 Question Bank</button><button onclick="generateBankPaper()">📄 Generate Paper</button><button onclick="spHub()">📈 Performance & Error Bank</button><button onclick="discussionPdfBuilder()">🖥 Discussion PDF</button>
+<button onclick="manageSchoolSubjects()">📚 Subjects</button><button onclick="bulkQuestionUpload()">📥 Bulk Questions Upload</button><button onclick="questionBankHome()">📚 Question Bank</button><button onclick="generateBankPaper()">📄 Generate Paper</button><button onclick="bpGenerate()">📐 Paper by Blueprint</button><button onclick="spHub()">📈 Performance & Error Bank</button><button onclick="discussionPdfBuilder()">🖥 Discussion PDF</button>
 <button onclick="location.href='main.html?mode=teacher&portal=SCHOOL&action=newAssignment'">+ Create Assignment</button>
 <button onclick="location.href='main.html?mode=teacher&portal=SCHOOL&action=manageAssignments'">✎ Manage Assignments</button>
 <button onclick="manageSchoolAssessments()">📝 Manage School Assessments</button>
@@ -2969,4 +2969,4 @@ async function ddCreate(){
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
-</script><script src="school-performance.js?v=1"></script></body></html>
+</script><script src="school-performance.js?v=1"></script><script src="school-blueprint.js?v=1"></script></body></html>

@@ -370,7 +370,7 @@ window.spDiscussion=async function(pid){
     <label>Medium</label><select id="sdLang"><option value="EN" ${P.lang==='EN'?'selected':''}>English</option><option value="AS" ${P.lang==='AS'?'selected':''}>Assamese</option><option value="BOTH" ${P.lang==='BOTH'?'selected':''}>English + Assamese</option></select>
     <label>Questions</label><select id="sdWhich"><option value="mist">Only questions someone got wrong or skipped</option><option value="all">All MCQs</option></select>
     <label>Order</label><select id="sdOrder"><option value="most">Most mistakes first</option><option value="paper">Paper order (Set A numbering)</option></select>
-    <div style="margin-top:6px">${opt('sdAns','Mark the correct answer',1)}${opt('sdCount','Show how many chose each option',1)}${opt('sdNames','Show names of students who were wrong / skipped',1)}${opt('sdRight','Show names of students who answered correctly',0)}${opt('sdExpl','Add an answer + explanation page after each question',1)}${opt('sdSpace','Leave writing space for the pen tablet',0)}${opt('sdSum','Add a chapter-wise summary page',1)}</div>
+    <div style="margin-top:6px">${opt('sdAns','Mark the correct answer',1)}${opt('sdCount','Show how many chose each option',1)}${opt('sdNames','Show names of students who were wrong / skipped',1)}${opt('sdRight','Show names of students who answered correctly',0)}${opt('sdExpl','Add an answer + explanation page after each question',1)}${opt('sdGen','✨ Generate missing explanations (AI) before creating the PDF',0)}${opt('sdSave','↳ Save generated explanations to the Question Bank (check them later)',0)}${opt('sdSpace','Leave writing space for the pen tablet',0)}${opt('sdSum','Add a chapter-wise summary page',1)}</div>
     <label style="margin-top:8px">Group</label><select id="sdGrp" onchange="spDiscStudents()"><option value="">All groups</option>${(groups||[]).filter(g=>res.some(r=>r.school_group_id===g.id)).map(g=>`<option value="${g.id}">${E(g.name)}</option>`).join('')}</select>
     <div id="sdStu" style="max-height:150px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;padding:6px;margin-top:6px"></div>
     <div class="actions" style="margin-top:14px"><button onclick="spDiscGo()">📽 Create PDF</button><button class="secondary" onclick="document.getElementById('spDiscDlg').remove()">Cancel</button></div><div id="sdMsg" class="small muted"></div></div>`;
@@ -384,11 +384,12 @@ window.spDiscStudents=function(){
 window.spDiscGo=async function(){
   const D=window._spDisc;if(!D)return;const picked=new Set([...document.querySelectorAll('.sdPick:checked')].map(x=>x.value));
   if(!picked.size){$('sdMsg').textContent='Tick at least one student.';return}
-  const cfg={shape:$('sdShape').value,lang:$('sdLang').value,which:$('sdWhich').value,order:$('sdOrder').value,ans:$('sdAns').checked,count:$('sdCount').checked,names:$('sdNames').checked,right:$('sdRight').checked,expl:$('sdExpl').checked,space:$('sdSpace').checked,sum:$('sdSum').checked};
+  const cfg={shape:$('sdShape').value,lang:$('sdLang').value,which:$('sdWhich').value,order:$('sdOrder').value,ans:$('sdAns').checked,count:$('sdCount').checked,names:$('sdNames').checked,right:$('sdRight').checked,expl:$('sdExpl').checked||$('sdGen').checked,gen:$('sdGen').checked,save:$('sdSave').checked,space:$('sdSpace').checked,sum:$('sdSum').checked};
   $('sdMsg').textContent='Preparing…';
   try{
     const ans=await fetchAll(()=>sb.from('school_paper_answers').select('*').eq('paper_id',D.P.id).eq('teacher_id',teacher.id).order('id'));
     const res=D.res.filter(r=>picked.has(r.student_id||r.roll_no));const ids=new Set(res.map(r=>r.id));
+    if(cfg.gen){const warn=await genExplanations(D.P,ans.filter(a=>ids.has(a.result_id)),cfg);if(warn&&warn.length)say('⚠ AI could not confirm the key of: '+warn.join(', ')+'. Check these questions in the bank.')}
     const _f=fillAs(D.P.opts);let html;try{html=discHtml(D.P,res,ans.filter(a=>ids.has(a.result_id)),cfg)}finally{undoAs(_f)}
     if(!html)return $('sdMsg').textContent='No question matches (nobody got any wrong?). Choose "All MCQs".';
     $('spDiscDlg').remove();
@@ -477,4 +478,26 @@ wrapFill('previewModelAnswerKey',()=>window._generatedBankPaper?.opts);
 wrapFill('ddCreate',()=>qbOptions);
 const _dh=discHtml;window.spDiscHtml=function(P){const d=fillAs(P.opts);try{return _dh.apply(this,arguments)}finally{undoAs(d)}};
 window.spDiscHtmlInner=_dh;
+
+/* ---------- AI explanations for the Discussion PDF ---------- */
+async function genExplanations(P,ans,cfg){
+  const need=new Set();const by=new Map();ans.forEach(a=>{let o=by.get(a.question_id);if(!o)by.set(a.question_id,o={bad:0});if(!a.is_correct)o.bad++});
+  P.selected.filter(isMcq).forEach(q=>{const o=by.get(q.id);if(!o)return;if(cfg.which==='mist'&&!o.bad)return;if(!String(q.explanation||'').trim())need.add(q.id)});
+  const list=P.selected.filter(q=>need.has(q.id));if(!list.length){$('sdMsg').textContent='All needed questions already have explanations.';return []}
+  const optsOf=id=>(P.opts||[]).filter(o=>o.question_id===id).sort((a,b)=>Number(a.display_order||0)-Number(b.display_order||0));
+  const txt=(en,as)=>cfg.lang==='AS'?(as||en||''):(en||as||'');
+  const payload=list.map(q=>({id:q.id,text:txt(q.question_text_en,q.question_text_as),options:optsOf(q.id).map(o=>txt(o.option_text_en,o.option_text_as)),answer:keyOf(q,P.opts)}));
+  const bad=[];let done=0;
+  for(let i=0;i<payload.length;i+=6){
+    $('sdMsg').textContent=`Generating explanations… ${done}/${payload.length}`;
+    const {data,error}=await sb.functions.invoke('generate-explanations',{body:{questions:payload.slice(i,i+6),lang:cfg.lang}});
+    if(error||data?.error)throw new Error('Explanation service: '+((data&&data.error)||error.message)+' (deploy the generate-explanations function and set ANTHROPIC_API_KEY — see README)');
+    for(const r of data.results||[]){
+      const q=list.find(x=>x.id===r.id);if(!q||!r.explanation)continue;q.explanation=r.explanation;done++;
+      if(r.key_ok===false){const k=P.selected.findIndex(x=>x.id===q.id);bad.push('Q'+(orderFor(P,'A').findIndex(x=>x.id===q.id)+1))}
+      if(cfg.save){try{await sb.from('school_question_bank_questions').update({explanation:r.explanation}).eq('id',q.id).eq('teacher_id',teacher.id)}catch(_){}}
+    }
+  }
+  $('sdMsg').textContent=`Generated ${done} explanation(s).`;return bad;
+}
 })();

@@ -49,3 +49,11 @@ Pinned versions: supabase-js 2.117.2, MathJax 3.2.2, SheetJS 0.20.3, jsPDF 2.5.1
 - `school-performance.js` (teacher) and `student-performance.js` (student) are new optional modules.
 - Generated papers have 4 sets (A–D): MCQ order differs, descriptive questions are identical. Option order is not shuffled.
 - Dashboard → Performance & Error Bank, or Previous Papers → Results & Report.
+
+### AI explanations (Discussion PDF)
+`supabase functions deploy generate-explanations` and `supabase secrets set ANTHROPIC_API_KEY=...`. Without it the tick-box shows an error and everything else works.
+
+## V61 — Design a paper by blueprint
+Run `sql/school/V61_BLUEPRINTS.sql` once. School Course → Subjects → **📐 Blueprints** (or dashboard **📐 Paper by Blueprint**):
+download the subject's template (rows = chapters), enter the number of questions per objective × marks (Knowledge, Understanding/Comprehension, Application/Expression, Skill = HOTS), upload, check the totals preview, save.
+Generate: picks questions per cell (chapter incl. sub-chapters, marks, cognitive level), avoids near-duplicates, follows the easy/average/hard split, prints internal **OR** options (2–5 marks), reports shortages, then continues into Review & Edit, 4 sets, OMR and reports. 1-mark = MCQ (tick VSA to also allow short 1-mark).
