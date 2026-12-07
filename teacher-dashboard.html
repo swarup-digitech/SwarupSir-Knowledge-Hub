@@ -2396,6 +2396,17 @@ html,body{margin:0;padding:0}
     if(document.fonts?.ready){
       try{await document.fonts.ready;}catch(_){}
     }
+    // Wait until every picture in the print stage has loaded (otherwise the
+    // PDF is created while the images are still blank).
+    {
+      const pend=[...stage.querySelectorAll('img')].filter(im=>!(im.complete&&im.naturalWidth>0)).map(im=>new Promise(r=>{
+        im.loading='eager';
+        const done=()=>r();
+        im.addEventListener('load',done,{once:true});im.addEventListener('error',done,{once:true});
+        setTimeout(done,20000);
+      }));
+      if(pend.length)await Promise.all(pend);
+    }
     await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));
     await new Promise(r=>setTimeout(r,150));
 
@@ -2955,6 +2966,7 @@ function ddRender(){
   document.getElementById('ddSummary').innerHTML=`<b>${pool.length}</b> questions selected (${m} MCQ → ${pool.length+m+1} pages including answer pages and a title page).`;
 }
 async function ddCreate(){
+  try{await qbEnsureDetails()}catch(_){}
   const pool=ddPool();if(!pool.length)return notify('Select at least one chapter that has questions.');
   const lang=document.getElementById('ddLang').value,order=document.getElementById('ddOrder').value;
   let qs=pool.slice();
