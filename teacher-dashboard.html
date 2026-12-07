@@ -3003,8 +3003,18 @@ async function ddCreate(){
   const t=q=>String(q.created_at||'');
   if(order==='random'){for(let i=qs.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[qs[i],qs[j]]=[qs[j],qs[i]]}}
   else qs.sort((a,b)=>cmp(cc(a),cc(b))||(order==='chapter'?isM(a)-isM(b):0)||cmp(t(a),t(b))||cmp(a.id,b.id));
+  // make sure every MCQ has its option rows (the background load can fail or be reset silently)
+  let optList=(qbOptions||[]).slice(),blkList=(qbBlocks||[]);
+  try{
+    const have=new Set(optList.map(o=>o.question_id));
+    const need=qs.filter(q=>String(q.question_type||'').trim().toUpperCase()==='MCQ'&&!have.has(q.id)).map(q=>q.id);
+    if(need.length){const got=await qbFetchByQuestionIds('school_question_bank_options','display_order',need);optList=optList.concat(got||[]);}
+    if(!blkList.length){const hb=await qbFetchByQuestionIds('school_question_bank_blocks','block_order',qs.map(q=>q.id));blkList=hb||[];}
+  }catch(err){notify('Could not load the MCQ options: '+(err.message||err));return}
+  const noOpt=qs.filter(q=>String(q.question_type||'').trim().toUpperCase()==='MCQ'&&!optList.some(o=>o.question_id===q.id)).length;
+  if(noOpt)notify(noOpt+' MCQ(s) have no options saved in the Question Bank, so their options cannot be shown. Open them in the Question Bank and add the options.');
   const sub=schoolSubjects.find(x=>String(x.id)===String(ddSubjectId()));
-  const body=ddPagesHtml(qs,{lang,showAns:document.getElementById('ddAns').value!=='none',key:!!document.getElementById('ddKey').value,writing:document.getElementById('ddWrite').value,title:document.getElementById('ddTitle').value.trim()||'Class Discussion',className:document.getElementById('ddClass').value.trim(),subject:sub?.name||''},{blocks:qbBlocks,opts:qbOptions,chapters:qbChapters});
+  const body=ddPagesHtml(qs,{lang,showAns:document.getElementById('ddAns').value!=='none',key:!!document.getElementById('ddKey').value,writing:document.getElementById('ddWrite').value,title:document.getElementById('ddTitle').value.trim()||'Class Discussion',className:document.getElementById('ddClass').value.trim(),subject:sub?.name||''},{blocks:blkList,opts:optList,chapters:qbChapters});
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
