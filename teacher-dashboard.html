@@ -2983,15 +2983,24 @@ function ddRender(){
 function ddRenderQ(){
   const box=document.getElementById('ddQList');if(!box)return;
   const f=(document.getElementById('ddFind')?.value||'').trim().toLowerCase();
-  const plain=q=>String(q.question_text_en||q.question_text_as||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+  const plain=ddQPlain;
   const all=ddPool0(),list=all.filter(q=>!f||plain(q).toLowerCase().includes(f));
   const shown=list.slice(0,400);
   box.innerHTML=shown.length?shown.map((q,i)=>{const t=plain(q)||'(image / block question)';return `<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 0;border-bottom:1px dashed #e2e8f0;cursor:pointer"><input type="checkbox" style="width:auto;margin-top:3px" ${ddOff.has(q.id)?'':'checked'} onchange="ddQToggle('${q.id}',this.checked)"><span class="small"><b>${String(q.question_type||'').toUpperCase()}</b> · ${qbEsc(t.length>140?t.slice(0,140)+'…':t)}</span></label>`}).join('')+(list.length>shown.length?`<div class="small muted" style="padding:6px">Showing the first ${shown.length} of ${list.length}; use search to narrow down.</div>`:''):'<div class="small muted" style="padding:8px">Tick chapters above to list their questions.</div>';
   const c=document.getElementById('ddQCount');if(c)c.textContent=`(${all.filter(q=>!ddOff.has(q.id)).length} of ${all.length} ticked)`;
 }
+function ddQPlain(q){
+  const lang=document.getElementById('ddLang')?.value||'EN';
+  const clean=v=>String(v??'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();
+  let en=clean(q.question_text_en),as=clean(q.question_text_as);
+  if(!en&&!as){const bs=(qbBlocks||[]).filter(b=>b.question_id===q.id&&b.block_type==='TEXT').sort((a,b)=>Number(a.block_order||0)-Number(b.block_order||0));en=clean(bs.map(b=>b.text_en).join(' '));as=clean(bs.map(b=>b.text_as).join(' '));}
+  if(lang==='AS')return as||en;
+  if(lang==='BOTH')return en&&as&&en!==as?en+' / '+as:(en||as);
+  return en||as;
+}
 function ddQToggle(id,on){on?ddOff.delete(id):ddOff.add(id);ddSummaryOnly()}
 function ddSummaryOnly(){const pool=ddPool(),m=pool.filter(q=>String(q.question_type||'').toUpperCase()==='MCQ').length;const showAns=(document.getElementById('ddAns')?.value||'pages')!=='none',key=!!document.getElementById('ddKey')?.value;const pages=pool.length+(showAns?m:0)+1+(key?Math.max(1,Math.ceil(m/60)):0);document.getElementById('ddSummary').innerHTML=`<b>${pool.length}</b> questions selected (${m} MCQ → ${pages} pages including ${showAns?'answer pages, ':''}${key?'the answer key page, ':''}and a title page).`;const c=document.getElementById('ddQCount'),all=ddPool0();if(c)c.textContent=`(${all.filter(q=>!ddOff.has(q.id)).length} of ${all.length} ticked)`}
-function ddQAll(on){const f=(document.getElementById('ddFind')?.value||'').trim().toLowerCase();const plain=q=>String(q.question_text_en||q.question_text_as||'').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim();ddPool0().filter(q=>!f||plain(q).toLowerCase().includes(f)).forEach(q=>on?ddOff.delete(q.id):ddOff.add(q.id));ddRenderQ();ddSummaryOnly()}
+function ddQAll(on){const f=(document.getElementById('ddFind')?.value||'').trim().toLowerCase();const plain=ddQPlain;ddPool0().filter(q=>!f||plain(q).toLowerCase().includes(f)).forEach(q=>on?ddOff.delete(q.id):ddOff.add(q.id));ddRenderQ();ddSummaryOnly()}
 async function ddCreate(){
   try{await qbEnsureDetails()}catch(_){}
   const pool=ddPool();if(!pool.length)return notify('Select at least one chapter and keep at least one question ticked.');
