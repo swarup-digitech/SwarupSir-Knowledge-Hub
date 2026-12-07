@@ -373,19 +373,47 @@ function bankDiscussionPdf(ids,opt){
   d.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
   d.innerHTML=`<div class="card" style="max-width:520px;width:100%;margin:0;max-height:92vh;overflow:auto">
     <h2 style="margin-top:0">📽 Discussion PDF</h2>
-    <p class="small muted" style="margin-top:0">${ids.length} question${ids.length===1?'':'s'} chosen. One wide page per question in big letters; the answer is not shown on the pages.</p>
+    <p class="small muted" style="margin-top:0"><b id="bdCnt">${ids.length}</b> of ${ids.length} question${ids.length===1?'':'s'} selected. One wide page per question in big letters. You decide below whether the correct answer is shown.</p>
+    <div id="bdPick" style="border:1px solid #cbd5e1;border-radius:8px;margin:0 0 10px">
+      <div style="display:flex;gap:6px;align-items:center;padding:6px;border-bottom:1px solid #e2e8f0;flex-wrap:wrap">
+        <input id="bdFind" placeholder="Search in these questions…" style="flex:1;min-width:140px;margin:0">
+        <button type="button" class="secondary" id="bdAll" style="padding:4px 10px">Select all</button>
+        <button type="button" class="secondary" id="bdNone" style="padding:4px 10px">Select none</button>
+      </div>
+      <div id="bdList" style="max-height:230px;overflow:auto;padding:4px 6px"><div class="small muted" style="padding:8px">Loading the questions…</div></div>
+    </div>
     <label>Title (on every page)</label><input id="bdTitle" value="${e(opt.title||'Class discussion')}" maxlength="80">
     <label>Page shape</label><select id="bdShape"><option value="a4">A4 landscape (print or projector)</option><option value="wide">16:9 widescreen (projector / smart board)</option></select>
     <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input id="bdVar" type="checkbox" style="width:auto" checked> Add all variations of each Variation Group</label>
     <label>Variations in</label><select id="bdLang"><option value="same">The same medium as the chosen question (English / Assamese / Common)</option><option value="all">Every medium</option></select>
     <label style="display:flex;gap:8px;align-items:center;margin-top:10px"><input id="bdSpace" type="checkbox" style="width:auto" checked> Leave writing space for the pen tablet</label>
+    <label>Correct answer on the question pages</label><select id="bdShowAns"><option value="hide">Hidden (students cannot see the answer)</option><option value="mark">Visible — mark the correct option with ✓</option></select>
     <label style="display:flex;gap:8px;align-items:center"><input id="bdKey" type="checkbox" style="width:auto"> Answer key at the end (last page)</label>
     ${opt.answerPages?'<label style="display:flex;gap:8px;align-items:center"><input id="bdAns" type="checkbox" style="width:auto"> Answer page after each question (answer + explanation)</label>':''}
     <div class="actions" style="margin-top:14px"><button id="bdGo">📽 Create PDF</button><button class="secondary" onclick="document.getElementById('omrDiscDlg').remove()">Cancel</button></div>
     <div id="bdMsg" class="small muted"></div></div>`;
   document.body.appendChild(d);
   d.addEventListener('click',ev=>{if(ev.target===d)d.remove();});
-  q$('bdGo').onclick=()=>buildBank(ids,{title:q$('bdTitle').value.trim()||'Class discussion',shape:q$('bdShape').value,vars:q$('bdVar').checked,lang:q$('bdLang').value,space:q$('bdSpace').checked,key:q$('bdKey').checked,ansPage:!!(q$('bdAns')&&q$('bdAns').checked),ans:false,count:false,expl:false,names:false,right:false});
+  // V36: choose which of the questions go into the PDF (all start ticked)
+  const sel=new Set(ids);
+  const upd=()=>{const c=q$('bdCnt');if(c)c.textContent=sel.size;const g=q$('bdGo');if(g)g.disabled=!sel.size;};
+  const plain=t=>String(t||'').replace(/<[^>]*>/g,' ').replace(/\\\(|\\\)|\$/g,'').replace(/\s+/g,' ').trim();
+  const info=new Map();
+  const draw=()=>{
+    const box=q$('bdList');if(!box)return;
+    const f=(q$('bdFind').value||'').trim().toLowerCase();
+    const rows=ids.map((id,i)=>({id,i,r:info.get(id)})).filter(x=>!f||(x.r&&(plain(x.r.question_text)+' '+(x.r.topic||'')+' '+(x.r.variation_group||'')).toLowerCase().includes(f)));
+    box.innerHTML=rows.length?rows.map(x=>{const t=x.r?plain(x.r.question_text):'(question text not available)';
+      return `<label style="display:flex;gap:8px;align-items:flex-start;padding:4px 2px;border-bottom:1px dashed #e2e8f0;cursor:pointer"><input type="checkbox" data-id="${e(x.id)}" style="width:auto;margin-top:3px" ${sel.has(x.id)?'checked':''}><span class="small"><b>${x.i+1}.</b> ${e(t.length>130?t.slice(0,130)+'…':t)}${x.r&&x.r.variation_group?` <i class="muted">[${e(x.r.variation_group)}]</i>`:''}</span></label>`;}).join(''):'<div class="small muted" style="padding:8px">No question matches.</div>';
+    box.querySelectorAll('input[type=checkbox]').forEach(cb=>cb.onchange=()=>{cb.checked?sel.add(cb.dataset.id):sel.delete(cb.dataset.id);upd();});
+  };
+  const shownIds=()=>[...q$('bdList').querySelectorAll('input[type=checkbox]')].map(c=>c.dataset.id);
+  q$('bdFind').oninput=draw;
+  q$('bdAll').onclick=()=>{(q$('bdFind').value.trim()?shownIds():ids).forEach(i=>sel.add(i));draw();upd();};
+  q$('bdNone').onclick=()=>{(q$('bdFind').value.trim()?shownIds():ids).forEach(i=>sel.delete(i));draw();upd();};
+  draw();
+  (async()=>{try{for(let i=0;i<ids.length;i+=150){const {data}=await sb.from('mock_question_bank').select('id,question_text,topic,variation_group').in('id',ids.slice(i,i+150));(data||[]).forEach(r=>info.set(r.id,r));}}catch(_){}draw();})();
+  q$('bdGo').onclick=()=>buildBank(ids.filter(i=>sel.has(i)),{title:q$('bdTitle').value.trim()||'Class discussion',shape:q$('bdShape').value,vars:q$('bdVar').checked,lang:q$('bdLang').value,space:q$('bdSpace').checked,key:q$('bdKey').checked,ansPage:!!(q$('bdAns')&&q$('bdAns').checked),ans:q$('bdShowAns').value==='mark',count:false,expl:false,names:false,right:false});
 }
 const sameMedium=(a,b)=>{a=String(a||'').toUpperCase();b=String(b||'').toUpperCase();return !a||!b||a===b||a==='COMMON'||b==='COMMON';};
 async function collectBank(ids,o){
