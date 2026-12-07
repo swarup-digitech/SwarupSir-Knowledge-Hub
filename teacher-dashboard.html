@@ -2932,12 +2932,32 @@ function ddPagesHtml(qs,cfg,data){
   return pages.join('');
 }
 let ddSel=new Set();let ddOff=new Set();
+/* Busy overlay: shows instantly on click so the teacher knows the button worked. */
+function qbBusy(msg,sub){
+  let o=document.getElementById('qbBusyOv');
+  if(!o){
+    if(!document.getElementById('qbBusyCss')){const st=document.createElement('style');st.id='qbBusyCss';st.textContent='#qbBusyOv{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:100000;display:flex;align-items:center;justify-content:center;padding:16px}#qbBusyOv .bx{background:#fff;border-radius:14px;padding:22px 28px;max-width:420px;width:100%;text-align:center;box-shadow:0 10px 40px rgba(0,0,0,.25)}#qbBusyOv .sp{width:46px;height:46px;border:5px solid #dbe3ef;border-top-color:#1f3a5f;border-radius:50%;margin:0 auto 12px;animation:qbSpin .8s linear infinite}#qbBusyOv .bar{height:6px;background:#e2e8f0;border-radius:6px;overflow:hidden;margin-top:12px}#qbBusyOv .bar i{display:block;height:100%;width:40%;background:#1f3a5f;border-radius:6px;animation:qbSlide 1.2s ease-in-out infinite}@keyframes qbSpin{to{transform:rotate(360deg)}}@keyframes qbSlide{0%{margin-left:-40%}100%{margin-left:100%}}';document.head.appendChild(st);}
+    o=document.createElement('div');o.id='qbBusyOv';o.innerHTML='<div class="bx"><div class="sp"></div><b id="qbBusyMsg"></b><div id="qbBusySub" class="small muted" style="margin-top:6px"></div><div class="bar"><i></i></div></div>';document.body.appendChild(o);
+  }
+  document.getElementById('qbBusyMsg').textContent=msg||'Please wait…';
+  document.getElementById('qbBusySub').textContent=sub||'This can take a few seconds for a large Question Bank. Please do not click again.';
+}
+function qbBusyDone(){const o=document.getElementById('qbBusyOv');if(o)o.remove()}
+let ddOpening=false;
 async function discussionPdfBuilder(){
-  await loadQuestionBank().catch(e=>{notify(e.message)});
+  if(ddOpening)return;ddOpening=true;
+  qbBusy('Opening Discussion PDF…','Loading your chapters and questions.');
+  await new Promise(r=>setTimeout(r,30));   // let the overlay paint first
+  try{
+    // lazy: show the page as soon as chapters + questions are in; options/images load in the background
+    await loadQuestionBank(true).catch(e=>{notify(e.message)});
+  }finally{ddOpening=false;}
+  qbBusyDone();
   if(!qbQuestions.length)return notify('Add questions to the Question Bank first.');
+  try{(qbDetailsPromise||Promise.resolve()).then(()=>{const n=document.getElementById('ddLoadNote');if(n)n.remove()}).catch(()=>{const n=document.getElementById('ddLoadNote');if(n)n.textContent='Options could not be loaded in the background; they will be fetched again when you create the PDF.'})}catch(_){}
   ddSel=new Set();ddOff=new Set();
   document.getElementById('app').innerHTML=`${header('🖥 Discussion PDF (projector / TV)')}
-  <div class="card"><p class="small muted">One question per landscape page in a big font, with space to explain. For MCQs the next page shows the answer and the explanation. Choose chapters / subchapters, then create the PDF (print → Save as PDF).</p>
+  <div class="card"><div id="ddLoadNote" class="small" style="background:#fff7e0;border:1px solid #f0d58a;border-radius:8px;padding:6px 10px;margin-bottom:8px">⏳ Loading options and images in the background… you can already choose chapters and questions.</div><p class="small muted">One question per landscape page in a big font, with space to explain. For MCQs the next page shows the answer and the explanation. Choose chapters / subchapters, then create the PDF (print → Save as PDF).</p>
   <div class="grid">
    <div><label>Title</label><input id="ddTitle" placeholder="e.g. Triangles — Class Discussion"></div>
    <div><label>Class</label><input id="ddClass" placeholder="e.g. X"></div>
@@ -3002,6 +3022,11 @@ function ddQToggle(id,on){on?ddOff.delete(id):ddOff.add(id);ddSummaryOnly()}
 function ddSummaryOnly(){const pool=ddPool(),m=pool.filter(q=>String(q.question_type||'').toUpperCase()==='MCQ').length;const showAns=(document.getElementById('ddAns')?.value||'pages')!=='none',key=!!document.getElementById('ddKey')?.value;const pages=pool.length+(showAns?m:0)+1+(key?Math.max(1,Math.ceil(m/60)):0);document.getElementById('ddSummary').innerHTML=`<b>${pool.length}</b> questions selected (${m} MCQ → ${pages} pages including ${showAns?'answer pages, ':''}${key?'the answer key page, ':''}and a title page).`;const c=document.getElementById('ddQCount'),all=ddPool0();if(c)c.textContent=`(${all.filter(q=>!ddOff.has(q.id)).length} of ${all.length} ticked)`}
 function ddQAll(on){const f=(document.getElementById('ddFind')?.value||'').trim().toLowerCase();const plain=ddQPlain;ddPool0().filter(q=>!f||plain(q).toLowerCase().includes(f)).forEach(q=>on?ddOff.delete(q.id):ddOff.add(q.id));ddRenderQ();ddSummaryOnly()}
 async function ddCreate(){
+  qbBusy('Preparing the Discussion PDF…','Collecting questions, options and images, then opening the print window.');
+  await new Promise(r=>setTimeout(r,30));
+  try{await ddCreate0()}finally{qbBusyDone()}
+}
+async function ddCreate0(){
   try{await qbEnsureDetails()}catch(_){}
   const pool=ddPool();if(!pool.length)return notify('Select at least one chapter and keep at least one question ticked.');
   const lang=document.getElementById('ddLang').value,order=document.getElementById('ddOrder').value;
@@ -3024,6 +3049,7 @@ async function ddCreate(){
   if(noOpt)notify(noOpt+' MCQ(s) have no options saved in the Question Bank, so their options cannot be shown. Open them in the Question Bank and add the options.');
   const sub=schoolSubjects.find(x=>String(x.id)===String(ddSubjectId()));
   const body=ddPagesHtml(qs,{lang,showAns:document.getElementById('ddAns').value!=='none',key:!!document.getElementById('ddKey').value,writing:document.getElementById('ddWrite').value,title:document.getElementById('ddTitle').value.trim()||'Class Discussion',className:document.getElementById('ddClass').value.trim(),subject:sub?.name||''},{blocks:blkList,opts:optList,chapters:qbChapters});
+  qbBusyDone();   // remove the overlay before the print view opens
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
