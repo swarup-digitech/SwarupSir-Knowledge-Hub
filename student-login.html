@@ -334,6 +334,8 @@ const selectedCourseOnPage=requestedCourse || savedCourse;
 const courseNames={
   'JNVST-6':'JNVST-6 — Navodaya Selection Test for Class VI',
   'JNVST-9':'JNVST-9 — Navodaya Selection Test for Class IX',
+  'AISSEE-6':'AISSEE-6 — Sainik School Entrance Exam for Class VI',
+  'AISSEE-9':'AISSEE-9 — Sainik School Entrance Exam for Class IX',
   'SCHOOL':'School Course'
 };
 if(!courseNames[selectedCourseOnPage]){
@@ -356,7 +358,7 @@ document.getElementById('loginForm').addEventListener('submit',async e=>{
  e.preventDefault();
  const selectedCourse=new URLSearchParams(location.search).get('course') || localStorage.getItem('skh_selected_course') || '';
  const roll=rollNo.value.trim(),pw=password.value;
- const validJnv=['JNVST-6','JNVST-9'].includes(selectedCourse);
+ const validJnv=['JNVST-6','JNVST-9','AISSEE-6','AISSEE-9'].includes(selectedCourse);
  const validSchool=String(selectedCourse).toUpperCase()==='SCHOOL';
  if(!validJnv && !validSchool){
    location.replace('/student-course-selection.html');

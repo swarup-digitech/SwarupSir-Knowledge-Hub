@@ -1695,6 +1695,11 @@ async function generateMockResultPDF(attemptId){try{const data=await loadMockTea
 function jnvstBaseKey(c){
  const n=String(c?.name||"").trim().toUpperCase().replace(/\s+/g," ");
  const course=String(c?.course||"").trim().toUpperCase();
+ // AISSEE fixed groups are always top-level rows; a sub-group never counts as one.
+ if(!c?.jnvst_parent_id){
+  if(/^AISSEE\s*[- ]?(?:VI|6)(?:\s*\([^)]*\))?$/.test(n))return "AISSEE-VI";
+  if(/^AISSEE\s*[- ]?(?:IX|9)(?:\s*\([^)]*\))?$/.test(n))return "AISSEE-IX";
+ }
  // Treat the fixed Class VI label consistently even when older records use
  // variants such as "JNVST-VI (Class-IV)", "JNVST-VI (Class VI)" or "JNVST-6".
  if(/^JNVST\s*[- ]?(?:VI|6)(?:\s*\([^)]*\))?$/i.test(n) || n==="CLASS VI" || n==="CLASS 6" || course==="JNVST-6" && /^JNVST\s*[- ]?(?:VI|6)(?:\s*\([^)]*\))?$/i.test(n))return "JNVST-VI";
@@ -1704,7 +1709,7 @@ function jnvstBaseKey(c){
 }
 function jnvstSubgroupParent(c){
  const d=String(c?.description||"");
- const m=d.match(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX)\s*\|?/i);
+ const m=d.match(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX|AISSEE-VI|AISSEE-IX)\s*\|?/i);
  return m?m[1].toUpperCase():"";
 }
 function isJnvstMainGroup(c){
@@ -1731,7 +1736,9 @@ async function ensureJnvstBaseClasses(allClasses){
  const created=[];
  const bases=[
   {key:"JNVST-VI",name:"JNVST-VI (Class-IV)",course:"JNVST-6",description:"Fixed JNVST Class VI group for Class IV students preparing for JNVST VI. Create sub-groups under this group."},
-  {key:"JNVST-IX",name:"JNVST-IX (Class IX)",course:"JNVST-9",description:"Fixed JNVST Class IX group. Create sub-groups under this group."}
+  {key:"JNVST-IX",name:"JNVST-IX (Class IX)",course:"JNVST-9",description:"Fixed JNVST Class IX group. Create sub-groups under this group."},
+  {key:"AISSEE-VI",name:"AISSEE-VI (Class VI)",course:"AISSEE-6",description:"Fixed AISSEE Class VI group (Sainik School entrance). Create sub-groups under this group."},
+  {key:"AISSEE-IX",name:"AISSEE-IX (Class IX)",course:"AISSEE-9",description:"Fixed AISSEE Class IX group (Sainik School entrance). Create sub-groups under this group."}
  ];
  for(const base of bases){
   let candidates=existing.filter(c=>jnvstBaseKey(c)===base.key);
@@ -1742,13 +1749,24 @@ async function ensureJnvstBaseClasses(allClasses){
 
   if(!found){
    const {data,error}=await sb.from("classes").insert({name:base.name,description:base.description,teacher_id:current.id,course:base.course,jnvst_group_type:"MAIN",jnvst_parent_id:null}).select("*").single();
+   if(error&&base.key.startsWith("AISSEE")&&error.code==="23514"){window._aisseeSetupNeeded=true;continue;}
    if(error)throw error;
    found=data; created.push(data); existing.push(data);
   }else{
    const {data,error}=await sb.from("classes").update({name:base.name,description:base.description,course:base.course,jnvst_group_type:"MAIN",jnvst_parent_id:null}).eq("id",found.id).eq("teacher_id",current.id).select("*").single();
+   if(error&&base.key.startsWith("AISSEE")&&error.code==="23514"){window._aisseeSetupNeeded=true;continue;}
    if(error)throw error;
    found=data;
    const idx=existing.findIndex(c=>c.id===found.id);if(idx>=0)existing[idx]=found;
+  }
+
+  if(base.key.startsWith("AISSEE")){
+   for(const child of existing.filter(c=>c.jnvst_parent_id===found.id&&(c.course!==base.course||jnvstSubgroupParent(c)!==base.key))){
+    const clean=String(child.description||"").replace(/^JNVST_SUBGROUP_PARENT(?:_ID)?:[^|]*\|?\s*/i,"").trim();
+    const {data,error}=await sb.from("classes").update({course:base.course,jnvst_group_type:"SUB",description:`JNVST_SUBGROUP_PARENT:${base.key}| ${clean}`.trim()}).eq("id",child.id).eq("teacher_id",current.id).select("*").single();
+    if(error)throw error;
+    existing[existing.findIndex(c=>c.id===child.id)]=data;
+   }
   }
 
   const duplicates=candidates.filter(c=>c.id!==found.id);
@@ -1771,7 +1789,7 @@ async function ensureJnvstBaseClasses(allClasses){
      const {error:ce}=await sb.from("classes").delete().eq("id",child.id).eq("teacher_id",current.id);if(ce)throw ce;
      const ix=existing.findIndex(x=>x.id===child.id);if(ix>=0)existing.splice(ix,1);
     }else{
-     const clean=String(child.description||"").replace(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX)\s*\|?\s*/i,"").trim();
+     const clean=String(child.description||"").replace(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX|AISSEE-VI|AISSEE-IX)\s*\|?\s*/i,"").trim();
      const {data:updated,error:ue}=await sb.from("classes").update({jnvst_parent_id:found.id,jnvst_group_type:"SUB",course:base.course,description:`JNVST_SUBGROUP_PARENT:${base.key}| ${clean}`.trim()}).eq("id",child.id).eq("teacher_id",current.id).select("*").single();if(ue)throw ue;
      const ix=existing.findIndex(x=>x.id===child.id);if(ix>=0)existing[ix]=updated;
     }
@@ -1806,7 +1824,7 @@ async function migrateLegacyNavodayaGroups(allClasses){
    const target=result.find(c=>String(c.name||"").trim().toLowerCase()===String(source.name||"").trim().toLowerCase() && jnvstSubgroupParent(c)==="JNVST-VI" && c.id!==source.id);
    if(!target){
      const oldDesc=String(source.description||"").trim();
-     const cleanDesc=oldDesc.replace(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX)\s*\|?\s*/i,"").trim();
+     const cleanDesc=oldDesc.replace(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX|AISSEE-VI|AISSEE-IX)\s*\|?\s*/i,"").trim();
      const fullDesc=`JNVST_SUBGROUP_PARENT:JNVST-VI| ${cleanDesc||"Migrated from previous Navodaya class."}`.trim();
      const {data,error}=await sb.from("classes").update({description:fullDesc,course:"JNVST-6",name:source.name}).eq("id",source.id).eq("teacher_id",current.id).select("*").single();
      if(error)throw error;
@@ -1850,18 +1868,18 @@ async function migrateLegacyNavodayaGroups(allClasses){
  return {classes:result,studentsMoved,groupsMigrated};
 }
 function renderJnvstClassManager(classes,students,assignments){
- const bases=["JNVST-VI","JNVST-IX"];
+ const bases=["JNVST-VI","JNVST-IX","AISSEE-VI","AISSEE-IX"];
  const baseCards=bases.map(key=>{
   const base=classes.find(c=>jnvstBaseKey(c)===key);
   const subs=classes.filter(c=>jnvstSubgroupParent(c)===key);
   const directStudents=base?students.filter(s=>s.class_id===base.id).length:0;
   return `<div class="student-card" style="border:2px solid #dbeafe;background:#f8fbff">
    <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
-    <div><h3 style="margin:0">${key==="JNVST-VI"?"📘 JNVST-VI (Class-IV)":"📗 JNVST-IX (Class IX)"}</h3><div class="muted small">Fixed class — cannot be deleted.</div></div>
+    <div><h3 style="margin:0">${{"JNVST-VI":"📘 JNVST-VI (Class-IV)","JNVST-IX":"📗 JNVST-IX (Class IX)","AISSEE-VI":"📙 AISSEE-VI (Class VI)","AISSEE-IX":"📕 AISSEE-IX (Class IX)"}[key]}</h3><div class="muted small">Fixed class — cannot be deleted.</div></div>
     <span class="tag">${subs.length} Sub-group${subs.length===1?"":"s"}</span>
    </div>
    <div class="small" style="margin-top:7px">${directStudents} student(s) directly in this fixed class.</div>
-   <div style="margin-top:10px">${subs.length?subs.map(c=>{const sc=students.filter(s=>s.class_id===c.id).length,ac=assignments.filter(a=>a.class_id===c.id).length;return `<div class="student-card" style="background:#fff"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${esc(c.name)}</b><div class="muted small">${sc} student(s) • ${ac} assignment(s)</div>${String(c.description||"").replace(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX)\s*\|?\s*/i,"")?`<div class="small muted">${esc(String(c.description||"").replace(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX)\s*\|?\s*/i,""))}</div>`:""}</div><button class="danger" onclick="deleteJnvstClass('${c.id}')">Delete</button></div></div>`}).join(""):"<div class='muted small'>No sub-groups yet.</div>"}</div>
+   <div style="margin-top:10px">${subs.length?subs.map(c=>{const sc=students.filter(s=>s.class_id===c.id).length,ac=assignments.filter(a=>a.class_id===c.id).length;return `<div class="student-card" style="background:#fff"><div style="display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b>${esc(c.name)}</b><div class="muted small">${sc} student(s) • ${ac} assignment(s)</div>${String(c.description||"").replace(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX|AISSEE-VI|AISSEE-IX)\s*\|?\s*/i,"")?`<div class="small muted">${esc(String(c.description||"").replace(/^JNVST_SUBGROUP_PARENT:(JNVST-VI|JNVST-IX|AISSEE-VI|AISSEE-IX)\s*\|?\s*/i,""))}</div>`:""}</div><button class="danger" onclick="deleteJnvstClass('${c.id}')">Delete</button></div></div>`}).join(""):"<div class='muted small'>No sub-groups yet.</div>"}</div>
    <button style="margin-top:10px" onclick="newJnvstSubgroup('${key}')">+ Create Sub-group</button>
   </div>`;
  }).join("");
@@ -1890,7 +1908,7 @@ async function loadTeacherFeeData(){
   const {data:jnvstClasses,error:ce}=await sb.from("classes")
     .select("id,name,course,teacher_id")
     .eq("teacher_id",current.id)
-    .in("course",["JNVST-6","JNVST-9"]);
+    .in("course",EXAM_COURSES);
   if(ce)throw new Error("Could not load JNVST classes: "+ce.message);
 
   const classIds=(jnvstClasses||[]).map(c=>c.id).filter(Boolean);
@@ -1910,7 +1928,7 @@ async function loadTeacherFeeData(){
       .select("id,full_name,roll_no,course")
       .eq("role","student")
       .in("id",studentIds)
-      .in("course",["JNVST-6","JNVST-9"])
+      .in("course",EXAM_COURSES)
       .order("full_name");
     if(se)throw new Error("Could not load JNVST students: "+se.message);
     students=studentRows||[];
@@ -2053,16 +2071,16 @@ async function teacherHome(){
    const {data:members,error:me}=await sb.from("class_students").select("student_id,class_id").in("class_id",[...classIds]);
    if(me)return render(`<div class="wrap">${header("JNVST Course Teacher Dashboard")}<div class="card">${message(me.message)}</div></div>`);
    const cm=new Map((members||[]).map(x=>[x.student_id,x.class_id]));
-   students=(allStudents||[]).filter(st=>["JNVST-6","JNVST-9"].includes(String(st.course||"").trim().toUpperCase()) && cm.has(st.id)).map(st=>({...st,class_id:cm.get(st.id)||""}));
+   students=(allStudents||[]).filter(st=>EXAM_COURSES.includes(String(st.course||"").trim().toUpperCase()) && cm.has(st.id)).map(st=>({...st,class_id:cm.get(st.id)||""}));
  }
  const assignments=(allAssignments||[]).filter(a=>classIds.has(a.class_id));
  const normalAssignments=assignments.filter(a=>a.assignment_type!=="MOCK"&&a.assignment_type!=="mock");
  window._jnvstClasses=classes;window._jnvstStudents=students;window._jnvstAssignments=assignments;
  render(`<div class="wrap">${header("JNVST Course Teacher Dashboard",false)}
-  <div class="card" style="border:2px solid #2563eb;background:#eff6ff"><h2 style="margin:0;color:#1d4ed8">📚 JNVST Course</h2><p class="muted" style="margin:6px 0 0">JNVST-VI (Class-IV) • JNVST-IX (Class IX)</p>${window._jnvstMigration?.groupsMigrated?.length?`<div class="success" style="margin-top:10px"><b>Previous Navodaya groups migrated:</b> ${esc(window._jnvstMigration.groupsMigrated.join(" • "))}. Students are now under the JNVST-VI (Class-IV) sub-groups.</div>`:""}</div>
-  <div class="grid"><div class="card"><div class="muted">Fixed JNVST Classes</div><div class="stat">2</div></div><div class="card"><div class="muted">Sub-groups</div><div class="stat">${classes.filter(c=>!!jnvstSubgroupParent(c)).length}</div></div><div class="card"><div class="muted">JNVST Students</div><div class="stat">${students.length}</div></div><div class="card"><div class="muted">Assignments</div><div class="stat">${teacherAssignmentCount(normalAssignments)}</div></div></div>
+  <div class="card" style="border:2px solid #2563eb;background:#eff6ff"><h2 style="margin:0;color:#1d4ed8">📚 JNVST Course</h2><p class="muted" style="margin:6px 0 0">JNVST-VI (Class-IV) • JNVST-IX (Class IX) • AISSEE-VI (Class VI) • AISSEE-IX (Class IX)</p>${window._aisseeSetupNeeded?`<div class="notice" style="margin-top:10px">AISSEE groups are not set up yet. Run <b>AISSEE_GROUPS_SETUP.sql</b> in the Supabase SQL Editor, then reload.</div>`:""}${window._jnvstMigration?.groupsMigrated?.length?`<div class="success" style="margin-top:10px"><b>Previous Navodaya groups migrated:</b> ${esc(window._jnvstMigration.groupsMigrated.join(" • "))}. Students are now under the JNVST-VI (Class-IV) sub-groups.</div>`:""}</div>
+  <div class="grid"><div class="card"><div class="muted">Fixed Classes</div><div class="stat">${classes.filter(c=>!!jnvstBaseKey(c)).length}</div></div><div class="card"><div class="muted">Sub-groups</div><div class="stat">${classes.filter(c=>!!jnvstSubgroupParent(c)).length}</div></div><div class="card"><div class="muted">Students</div><div class="stat">${students.length}</div></div><div class="card"><div class="muted">Assignments</div><div class="stat">${teacherAssignmentCount(normalAssignments)}</div></div></div>
   <div class="card"><div class="actions"><button onclick="manageJnvstClasses()">🏫 Manage Groups & Subjects</button><button onclick="jnvstQuestionBankHome()">📚 JNVST Question Bank</button><button onclick="jnvstManualAddQuestion()">➕ Add JNVST Question</button><button onclick="jnvstQuestionBulkUpload()">📥 Bulk Upload JNVST Questions</button><button onclick="addStudent()">+ Add Student</button><button onclick="bulkImportStudents()">↑ Bulk Students (Excel)</button><button onclick="newAssignment()">+ New Assignment</button><button onclick="customAdaptiveHome()" style="background:#7c3aed">🎯 Custom Adaptive Assignment</button><button onclick="window.customTestHome?customTestHome():notify('Custom Test is not available. Please reload the page.')" style="background:#b45309">📝 Custom Test</button><button onclick="teacherResultsDashboard()">📊 Assignment Results</button><button onclick="mockTestManagement()">🎯 Mock Test Management</button><button onclick="downloadAllResultsExcel()">⬇ All Results (Excel)</button><button onclick="manageStudentAccounts()">👥 Student Accounts</button><button onclick="manageStudentFees()">💰 Students Fees</button></div></div>
-  <div class="card"><h2>JNVST Classes</h2>${renderJnvstClassManager(classes,students,assignments)}</div>
+  <div class="card"><h2>JNVST & AISSEE Classes</h2>${renderJnvstClassManager(classes,students,assignments)}</div>
   <div class="card"><h2>Assignments</h2><div class="grid" style="margin-bottom:12px"><div><label>Main Group</label><select id="teacherAssignmentMainFilter" onchange="filterTeacherAssignments()"><option value="all">All Main Groups</option>${jnvstMainGroups(classes).map(g=>`<option value="${esc(g.name)}">${esc(g.name)}</option>`).join("")}</select></div><div><label>Sub-Group</label><select id="teacherAssignmentSubFilter" onchange="filterTeacherAssignments()"><option value="all">All Sub-Groups</option>${[...new Set(classes.filter(c=>isJnvstSubGroup(c)).map(c=>c.name))].sort().map(g=>`<option value="${esc(g)}">${esc(g)}</option>`).join("")}</select></div></div><div id="teacherAssignmentsList">${renderTeacherAssignmentsPanel(assignments)}</div></div>
  </div>`);
  applyTeacherAssignmentView();
@@ -2177,7 +2195,7 @@ async function addStudent(){
       .eq("teacher_id",current.id)
       .order("name");
     if(error) throw error;
-    const jclasses=(classes||[]).filter(c=>String(c.course||"").toUpperCase().startsWith("JNVST"));
+    const jclasses=(classes||[]).filter(c=>isExamClassCourse(c.course));
     if(!jclasses.length){
       return render(`<div class="wrap">${header("Add JNVST Student")}<div class="card">${message("No JNVST classes or sub-groups are available. Please create/verify the JNVST groups first.")}<div class="actions"><button class="secondary" onclick="teacherHome()">← Dashboard</button></div></div></div>`);
     }
@@ -2259,7 +2277,7 @@ async function uploadJnvstBulkStudents(){
   try{
     const {data:classes,error}=await sb.from("classes").select("id,name,course").eq("teacher_id",current.id);
     if(error)throw error;
-    const cmap=new Map((classes||[]).filter(c=>String(c.course||"").toUpperCase().startsWith("JNVST")).map(c=>[String(c.name).trim().toLowerCase(),c.id]));
+    const cmap=new Map((classes||[]).filter(c=>isExamClassCourse(c.course)).map(c=>[String(c.name).trim().toLowerCase(),c.id]));
     const missing=[...new Set(bulkStudents.filter(x=>!cmap.has(x.className.toLowerCase())).map(x=>x.className))];
     if(missing.length)throw new Error("JNVST Class/Group not found: "+missing.join(", "));
     const j=await callTeacherFn({action:"createStudents",students:bulkStudents.map(x=>({name:x.name,roll_no:x.roll_no,password:x.password,class_id:cmap.get(x.className.toLowerCase())}))});
@@ -2270,7 +2288,7 @@ async function uploadJnvstBulkStudents(){
 async function manageStudentAccounts(){
  try{
   const j=await callTeacherFn({action:"listCredentials"});
-  const students=(j.students||[]).filter(s=>{const c=String(s.course||"").toUpperCase();return c.startsWith("JNVST")||((s.memberships||[]).some(m=>String(m.course||"").toUpperCase().startsWith("JNVST")));});
+  const students=(j.students||[]).filter(s=>{const c=String(s.course||"").toUpperCase();return isExamClassCourse(c)||((s.memberships||[]).some(m=>isExamClassCourse(m.course)));});
   const allGroups=(j.groups||[]).map(g=>({
     key:`${g.main_group_id||g.id||""}::${g.is_subgroup?g.id:""}`,
     mainId:g.main_group_id||g.id||"",
@@ -2407,7 +2425,7 @@ async function enrollJnvstPastAssignments(studentId){
   const memberships=(membershipRows||[]).map(x=>({
     class_id:x.class_id,
     class:x.classes
-  })).filter(x=>String(x.class?.course||"").toUpperCase().startsWith("JNVST"));
+  })).filter(x=>isExamClassCourse(x.class?.course));
   if(!memberships.length)return notify("This student is not linked to a JNVST main group/sub-group.");
 
   const {data:classes,error:ce}=await sb.from("classes")
@@ -2449,7 +2467,7 @@ async function enrollJnvstPastAssignments(studentId){
     const c=classMap.get(String(a.class_id||""));
     // Only JNVST assignments are eligible here. The previous condition was
     // inverted and therefore excluded every JNVST assignment.
-    if(!c || !String(c.course||"").toUpperCase().startsWith("JNVST"))return false;
+    if(!c || !isExamClassCourse(c.course))return false;
     const classId=String(a.class_id||"");
     const mainId=String(c.jnvst_parent_id||classId);
     const subText=String(a.sub_group||"").trim();
@@ -2636,7 +2654,7 @@ function manageJnvstClasses(){
  }).join("");
  const subjects=jnvstSubjects||[];
  return render(`<div class="wrap">${header("Manage JNVST Groups & Subjects")}
-  <div class="card"><div class="notice"><b>Assignment structure:</b> Main Group → Sub-group(s) → Students. JNVST-VI and JNVST-IX are fixed main groups. You may create additional main groups, sub-groups and subjects.</div>
+  <div class="card"><div class="notice"><b>Assignment structure:</b> Main Group → Sub-group(s) → Students. JNVST-VI, JNVST-IX, AISSEE-VI and AISSEE-IX are fixed main groups. You may create additional main groups, sub-groups and subjects.</div>
    <div class="actions" style="margin-top:12px"><button onclick="newJnvstMainGroup()">+ Create Main Group</button><button onclick="newJnvstSubject()">+ Create Subject</button><button onclick="jnvstLessonBulkUpload()">↑ Bulk Upload Lessons / Sub-lessons</button><button class="secondary" onclick="downloadJnvstLessonTemplate()">↓ Excel Template</button><button class="secondary" onclick="teacherHome()">← Dashboard</button></div>
   </div>
   <div class="card"><h2>📚 Main Groups & Sub-groups</h2>${mainCards||"<div class='notice'>No groups found.</div>"}</div>
@@ -3264,7 +3282,7 @@ async function saveJnvstSubgroup(parentId){
  if(!name)return notify("Enter a sub-group name.");
  const exists=jnvstSubgroupsForMain(window._jnvstClasses||[],parent).some(c=>String(c.name||"").trim().toLowerCase()===name.toLowerCase());
  if(exists)return notify("A sub-group with this name already exists under this main group.");
- const key=jnvstBaseKey(parent),course=key==="JNVST-VI"?"JNVST-6":key==="JNVST-IX"?"JNVST-9":"JNVST-CUSTOM";
+ const key=jnvstBaseKey(parent),course={"JNVST-VI":"JNVST-6","JNVST-IX":"JNVST-9","AISSEE-VI":"AISSEE-6","AISSEE-IX":"AISSEE-9"}[key]||"JNVST-CUSTOM";
  const fullDesc=key?`JNVST_SUBGROUP_PARENT:${key}| ${desc}`.trim():`JNVST_SUBGROUP_PARENT_ID:${parent.id}| ${desc}`.trim();
  const {error}=await sb.from("classes").insert({name,description:fullDesc,teacher_id:current.id,course,jnvst_group_type:"SUB",jnvst_parent_id:parent.id});
  if(error)return notify(error.message);
@@ -3326,7 +3344,7 @@ async function deleteJnvstSubject(id){
 }
 async function deleteJnvstMainGroup(id){
  const c=(window._jnvstClasses||[]).find(x=>x.id===id);if(!c)return;
- if(jnvstBaseKey(c))return notify("JNVST-VI and JNVST-IX are fixed main groups and cannot be deleted.");
+ if(jnvstBaseKey(c))return notify("The JNVST and AISSEE fixed main groups cannot be deleted.");
  const subs=jnvstSubgroupsForMain(window._jnvstClasses||[],c);
  const members=await sb.from("class_students").select("student_id").eq("class_id",id);
  const assignments=await sb.from("assignments").select("id,title").eq("class_id",id);
@@ -3338,7 +3356,7 @@ async function deleteJnvstMainGroup(id){
  const {error}=await sb.from("classes").delete().eq("id",id).eq("teacher_id",current.id);if(error)return notify("Could not delete main group: "+error.message);
  await teacherHome();
 }
-async function deleteJnvstClass(id){const c=(window._jnvstClasses||[]).find(x=>x.id===id);if(!c)return;if(jnvstBaseKey(c))return notify("JNVST-VI and JNVST-IX are fixed classes and cannot be deleted.");const [{data:members,error:me},{data:assignments,error:ae}]=await Promise.all([sb.from("class_students").select("student_id").eq("class_id",id),sb.from("assignments").select("id,title").eq("class_id",id)]);if(me)return notify(me.message);if(ae)return notify(ae.message);if((members||[]).length)return notify("This class/sub-group has students assigned to it. Move or remove the students before deleting the class.");if((assignments||[]).length)return notify("This class/sub-group has assignments. Delete or reassign those assignments before deleting the class.");if(!confirm(`WARNING: Delete sub-group "${c.name}"?\n\nThis group has no students or assignments. The sub-group definition will be permanently removed. Continue?`))return;const {error}=await sb.from("classes").delete().eq("id",id).eq("teacher_id",current.id);if(error)return notify("Could not delete class: "+error.message);await teacherHome()}
+async function deleteJnvstClass(id){const c=(window._jnvstClasses||[]).find(x=>x.id===id);if(!c)return;if(jnvstBaseKey(c))return notify("The JNVST and AISSEE fixed classes cannot be deleted.");const [{data:members,error:me},{data:assignments,error:ae}]=await Promise.all([sb.from("class_students").select("student_id").eq("class_id",id),sb.from("assignments").select("id,title").eq("class_id",id)]);if(me)return notify(me.message);if(ae)return notify(ae.message);if((members||[]).length)return notify("This class/sub-group has students assigned to it. Move or remove the students before deleting the class.");if((assignments||[]).length)return notify("This class/sub-group has assignments. Delete or reassign those assignments before deleting the class.");if(!confirm(`WARNING: Delete sub-group "${c.name}"?\n\nThis group has no students or assignments. The sub-group definition will be permanently removed. Continue?`))return;const {error}=await sb.from("classes").delete().eq("id",id).eq("teacher_id",current.id);if(error)return notify("Could not delete class: "+error.message);await teacherHome()}
 function renderTeacherAssignmentCards(assignments){
  return assignments.map(a=>`<div class="assignment teacher-assignment-row" data-main-group="${esc(a.main_group||"")}" data-sub-group="${esc(a.sub_group||"")}" data-title="${esc(String(a.title||"").toLowerCase())}"><div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap"><div><h3>${esc(a.title)}</h3><p class="muted">${esc(a.subject||"")}</p></div><div class="actions">${groupBadge(a)}${a.adaptive_mode&&a.adaptive_selection_summary?.student_name?`<span class="tag" style="background:#f3e8ff;color:#6b21a8">🎯 ${esc(a.adaptive_selection_summary.student_name)}${a.adaptive_selection_summary.roll_no?' · '+esc(a.adaptive_selection_summary.roll_no):''} · ${Number(a.adaptive_weakness_count||0)} mistakes</span>`:''}${(a.assignment_type==="MOCK"||a.assignment_type==="mock")?`<span class="mock-badge">📝 MOCK TEST</span>`:`<span class="tag">${a.video_url?"MCQ + Video":"MCQ"}</span>`}<span class="tag">${a.deadline?`Deadline: ${new Date(a.deadline).toLocaleDateString()}`:"Active"}</span></div></div><div class="actions"><button onclick="viewAssignment('${a.id}')">View</button><button onclick="editAssignmentDetails('${a.id}')">✎ Edit Details</button><button onclick="editAssignmentGroup('${a.id}')">▣ Edit Group</button><button onclick="editAssignmentQuestions('${a.id}')">✎ Edit Questions</button><button onclick="editAssignmentSupport('${a.id}','hint')">💡 Add Hints</button><button onclick="editAssignmentSupport('${a.id}','video')">🎥 Add Solution Video</button><button onclick="editAssignmentSupport('${a.id}','explanation')">📖 Add Explanation</button><button onclick="reassignAssignment('${a.id}')">Assign / Reassign</button><button onclick="reassignFresh('${a.id}')">↻ Reassign Fresh</button><button class="secondary" onclick="results('${a.id}')">Results</button><button class="danger" onclick="deleteAssignment('${a.id}')">Delete</button></div></div>`).join("")||"<p class='muted'>No assignments yet.</p>";
 }
@@ -3544,7 +3562,7 @@ async function teacherResultsDashboard(preset){
     const assignments=(allAssignments||[]).filter(a=>classIds.has(a.class_id));
     const students=(allStudents||[]).filter(s=>schoolTeacherMode
       ? String(s.course||"").trim().toUpperCase()==="SCHOOL"
-      : ["JNVST-6","JNVST-9"].includes(String(s.course||"").trim().toUpperCase()));
+      : EXAM_COURSES.includes(String(s.course||"").trim().toUpperCase()));
     const aids=assignments.map(a=>a.id);
     let attempts=[],links=[],memberships=[];
     if(aids.length){
@@ -3603,7 +3621,7 @@ function resultAssignmentGroups(d,a){
 function teacherResultsMainNames(d){
   const names=new Set();
   (d.assignments||[]).forEach(a=>resultAssignmentGroups(d,a).forEach(g=>names.add(g.main)));
-  return [...names].sort((a,b)=>{const rank=x=>x==="JNVST-VI (Class-IV)"?0:x==="JNVST-IX (Class IX)"?1:2;return rank(a)-rank(b)||String(a).localeCompare(String(b))});
+  return [...names].sort((a,b)=>{const order=["JNVST-VI (Class-IV)","JNVST-IX (Class IX)","AISSEE-VI (Class VI)","AISSEE-IX (Class IX)"],rank=x=>order.includes(x)?order.indexOf(x):order.length;return rank(a)-rank(b)||String(a).localeCompare(String(b))});
 }
 function updateTeacherResultsSubGroupOptions(){
   const d=window._teacherResults;if(!d)return;
@@ -3814,7 +3832,7 @@ async function downloadFilteredTeacherResultsExcel(){
       const row={
         "Student Name":p.full_name||"",
         "Roll No":p.roll_no||"",
-        "Course":schoolTeacherMode?"School Course":(String(p.course||"").toUpperCase()==="JNVST-9"?"JNVST Class IX":"JNVST Class VI"),
+        "Course":schoolTeacherMode?"School Course":({"JNVST-9":"JNVST Class IX","AISSEE-6":"AISSEE Class VI","AISSEE-9":"AISSEE Class IX"}[String(p.course||"").toUpperCase()]||"JNVST Class VI"),
         "Class":r.className||"",
         "Assignment Name":a.title||"",
         "Main Group":(r.groups?.[0]||resultAssignmentGroup(a,new Map((window._teacherResults.classes||[]).map(c=>[c.id,c])))).main,

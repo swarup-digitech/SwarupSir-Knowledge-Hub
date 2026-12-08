@@ -185,7 +185,7 @@ const tag=(r)=>{const x=REASON[r]||[r,'#e5e7eb','#374151'];return `<span class="
 async function loadData(){
   const school=!!schoolTeacherMode;
   const classes=(await fetchAll((a,b)=>sb.from('classes').select('id,name,course,jnvst_parent_id,jnvst_group_type').eq('teacher_id',current.id).order('id').range(a,b)))
-    .filter(c=>school?String(c.course||'').toUpperCase()==='SCHOOL':String(c.course||'').toUpperCase().startsWith('JNVST'));
+    .filter(c=>school?String(c.course||'').toUpperCase()==='SCHOOL':isExamClassCourse(c.course));
   const classIds=classes.map(c=>c.id);
   const members=classIds.length?await inChunks(classIds,ids=>fetchAll((a,b)=>sb.from('class_students').select('class_id,student_id').in('class_id',ids).order('class_id').order('student_id').range(a,b))):[];
   const classOf=new Map();members.forEach(m=>{if(!classOf.has(m.student_id))classOf.set(m.student_id,m.class_id);});

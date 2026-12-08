@@ -339,19 +339,19 @@ function loadTeacherApp(){
   if(!__teacherAppPromise){
     __teacherAppPromise=new Promise((resolve,reject)=>{
       const s=document.createElement("script");
-      s.src="teacher-app.js?v=82";
+      s.src="teacher-app.js?v=83";
       s.onload=()=>{
         // V15: Custom Adaptive Assignment module (optional — teacher tools still work without it)
         const c=document.createElement("script");
-        c.src="custom-adaptive.js?v=5";
+        c.src="custom-adaptive.js?v=6";
         c.onload=c.onerror=()=>{
           // V16: Custom Adaptive Question Paper module (needs custom-adaptive.js; optional)
           const p=document.createElement("script");
-          p.src="custom-adaptive-paper.js?v=5";
+          p.src="custom-adaptive-paper.js?v=6";
           p.onload=p.onerror=()=>{
            // V23: Custom Test (teacher-chosen questions, a variation per student; optional)
            const t=document.createElement("script");
-           t.src="custom-test.js?v=4";
+           t.src="custom-test.js?v=5";
            t.onload=t.onerror=()=>{
             // V17: personal OMR sheets / scanning (optional)
             const e=document.createElement("script");
@@ -1003,7 +1003,9 @@ function cacheStudentProfile(p){
 }
 
 
-const MAIN_GROUPS=["JNVST-VI (Class-IV)","JNVST-IX (Class IX)"];
+const MAIN_GROUPS=["JNVST-VI (Class-IV)","JNVST-IX (Class IX)","AISSEE-VI (Class VI)","AISSEE-IX (Class IX)"];
+const EXAM_COURSES=["JNVST-6","JNVST-9","AISSEE-6","AISSEE-9"];
+const isExamClassCourse=c=>/^(JNVST|AISSEE)/i.test(String(c||"").trim());
 const SUB_GROUPS=["Mental Ability","EVS","Arithmetic","Language"];
 let jnvstSubjects=[];
 let jnvstSubjectLessons=[];
@@ -1037,7 +1039,7 @@ async function init(){
         if(portal==="SCHOOL_ASSESSMENTS") return schoolStudentAssessments();
         return schoolStudentHome();
       }
-      if(["JNVST-6","JNVST-9"].includes(String(profile.course||"").toUpperCase())) return studentHome();
+      if(EXAM_COURSES.includes(String(profile.course||"").toUpperCase())) return studentHome();
     }
 
     const {data:p,error}=await sb.from("profiles").select("*").eq("id",current.id).single();
@@ -1058,7 +1060,7 @@ async function init(){
       return schoolStudentHome();
     }
 
-    if(course==="JNVST-6" || course==="JNVST-9") return studentHome();
+    if(EXAM_COURSES.includes(course)) return studentHome();
 
     await sb.auth.signOut();
     localStorage.removeItem("skh_selected_course");
@@ -1137,7 +1139,7 @@ async function doStudentLogin(){
     const actual=String(p.course||"").toUpperCase();
     if(!chosen || chosen!==actual)throw new Error(`This Roll No is registered for ${p.course||"another course"}. Please choose the correct course.`);
     if(actual==="SCHOOL")return schoolStudentHome();
-    if(actual==="JNVST-6"||actual==="JNVST-9")return studentHome();
+    if(EXAM_COURSES.includes(actual))return studentHome();
     throw new Error("This student account has no valid course.");
   }catch(e){msg.innerHTML=message(e.message||String(e))}
 }

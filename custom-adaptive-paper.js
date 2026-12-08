@@ -230,7 +230,7 @@ function withSubject(subject,fn){
 /* ------------------------------ data loading ------------------------------ */
 async function loadData(){
   const classes=(await fetchAll((a,b)=>sb.from('classes').select('id,name,course,jnvst_parent_id').eq('teacher_id',current.id).order('id').range(a,b)))
-    .filter(c=>String(c.course||'').toUpperCase().startsWith('JNVST'));
+    .filter(c=>isExamClassCourse(c.course));
   const classIds=classes.map(c=>c.id);
   const members=classIds.length?await inChunks(classIds,ids=>fetchAll((a,b)=>sb.from('class_students').select('class_id,student_id').in('class_id',ids).order('class_id').order('student_id').range(a,b))):[];
   const classOf=new Map();members.forEach(m=>{if(!classOf.has(m.student_id))classOf.set(m.student_id,m.class_id);});

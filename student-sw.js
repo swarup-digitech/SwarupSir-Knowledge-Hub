@@ -7,7 +7,7 @@
  * - Images and version-stamped scripts (?v=...): served from the cache instantly,
  *   refreshed in the background.
  */
-const CACHE = 'skh-pwa-v15-student';
+const CACHE = 'skh-pwa-v16-student';
 const APP_SHELL = [
   '/main.html',
   '/common-ui.js?v=13',
