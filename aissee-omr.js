@@ -149,20 +149,20 @@ function printSet(letter){
       shared=img;
       body+=`<div class="pass"><p>${as?`প্ৰশ্ন ${group[0]} – ${group.at(-1)} তলৰ ছবিখনৰ ওপৰত আধাৰিত।`:`Questions ${group[0]} – ${group.at(-1)} are based on this picture.`}</p><img src="${E(img)}"></div>`;
     }
-    const long=LETTERS.some(L=>String(r.x[L]).length>18);
-    body+=`<div class="q"><div><b>${r.no}.</b> <span class="p">${r.x.question==='[IMAGE QUESTION]'?'':math(r.x.question)}</span></div>${img&&img!==shared?`<img src="${E(img)}">`:''}<div class="o${long?' one':''}">${LETTERS.map(L=>`<div>(${L}) ${math(r.x[L])}</div>`).join('')}</div></div>`;
+    const long=LETTERS.some(L=>String(r.x[L]).length>15);
+    body+=`<div class="q"><div><b>${r.no}.</b> <span class="p">${r.x.question==='[IMAGE QUESTION]'?'':math(r.x.question)}</span></div>${img&&img!==shared?`<img src="${E(img)}"${r.x.question==='[IMAGE QUESTION]'?' class="whole"':''}>`:''}<div class="o${long?' one':''}">${LETTERS.map(L=>`<div>(${L}) ${math(r.x[L])}</div>`).join('')}</div></div>`;
   });
   const code=`${x.code}-${letter}`;
   w.document.write(`<!doctype html><meta charset="utf-8"><title>${E(x.title)} — Set ${letter}</title>
   <style>@page{size:A4;margin:12mm 11mm 14mm;@bottom-center{content:"${code} · Page " counter(page);font-size:9px}}
   @page :first{@bottom-center{content:"${A.FOOTER}";font:700 11px Arial}@bottom-right{content:"${code} · Page 1";font-size:9px}}
   ${A.HEAD_CSS}
-  body{font-family:'Noto Sans Bengali','Nirmala UI',Arial,sans-serif;font-size:12.5px;line-height:1.45;margin:0}
-    .meta{display:flex;justify-content:space-between;border-top:1.5px solid #000;border-bottom:1.5px solid #000;padding:3px 0;margin:6px 0}
+  body{font-family:'Noto Sans Bengali','Nirmala UI',Arial,sans-serif;font-size:12.5pt;line-height:1.4;margin:0}
+    .meta{display:flex;justify-content:space-between;border-top:1.5px solid #000;border-bottom:1.5px solid #000;padding:3px 0;margin:6px 0;font-size:10.5pt;gap:8px;white-space:nowrap}
   .who{display:flex;gap:20px;margin:10px 0}.ins{border:1px solid #888;padding:5px 9px;margin-bottom:8px}
-  .cols{column-count:2;column-gap:9mm;column-rule:1px solid #999}h2{column-span:all;text-align:center;font-size:14px;margin:8px 0;break-after:avoid}
-  .q{break-inside:avoid;margin:0 0 9px}.p{white-space:pre-wrap}img{max-width:100%;max-height:70mm;display:block;margin:3px auto}
-  .pass{column-span:all;text-align:center;break-inside:avoid;margin:6px 0}.pass img{max-width:85%;max-height:150mm}.pass p{font-weight:700;margin:3px}
+  .cols{column-count:2;column-gap:9mm;column-rule:1px solid #999}h2{column-span:all;text-align:center;font-size:13pt;margin:8px 0;break-after:avoid}
+  .q{break-inside:avoid;margin:0 0 9px}.p{white-space:pre-wrap}img{width:72%;max-height:42mm;object-fit:contain;display:block;margin:3px auto}img.whole{width:auto;max-width:100%;max-height:80mm}
+  .pass{column-span:all;text-align:center;break-inside:avoid;margin:6px 0}.pass img{width:72%;max-height:115mm}.pass p{font-weight:700;margin:3px}
   .o{display:grid;grid-template-columns:1fr 1fr;gap:1px 8px;margin:2px 0 0 18px}.o.one{grid-template-columns:1fr}</style>
   ${A.paperHead(letter,x.title)}
   <div class="meta"><span>${as?`প্ৰশ্ন: ${rows.length} · নম্বৰ: ${marks}${x.minutes?` · সময়: ${x.minutes} মিনিট`:''} · মাধ্যম: অসমীয়া`:`Questions: ${rows.length} · Marks: ${marks}${x.minutes?` · Time: ${x.minutes} minutes`:''} · Medium: English`}</span><span>Paper code: ${code}</span></div>
