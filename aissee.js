@@ -395,95 +395,269 @@ async function saveRows(button){
   await load();notify(`${rows.length} question(s) uploaded.`,'success');bank();
 }
 
-/* ---------- create a mock test or practice assignment ---------- */
+/* ---------- question paper: language, students, subjects, questions ---------- */
 async function loadClasses(){
   const all=await must(sb.from('classes').select('id,name,course,jnvst_parent_id').eq('teacher_id',current.id).eq('course',cfg().course).order('name'));
   S.classes=(all||[]).sort((a,b)=>!!a.jnvst_parent_id-!!b.jnvst_parent_id||a.name.localeCompare(b.name));
 }
-async function testForm(kind){
-  await load();await loadClasses();
-  S.draft=null;S.kind=kind;
-  const mock=kind==='MOCK';
-  page(`${cfg().label} — ${mock?'Mock Test':'Practice Assignment'}`,`<div class="card">
-    <label>Title</label><input id="aiTTitle" value="${E(`${cfg().label} ${mock?'Mock Test':'Practice'} ${new Date().toLocaleDateString('en-IN')}`)}">
-    <div class="grid"><div><label>Language</label><select id="aiTLang">${cfg().assamese?'<option value="BOTH">English + Assamese</option><option value="EN">English</option><option value="AS">Assamese</option>':'<option value="EN">English</option>'}</select></div>
-    ${mock?`<div><label>Time (minutes)</label><input id="aiTTime" type="number" min="1" value="${cfg().minutes}"></div>`:''}</div>
-    <h3>Questions per subject</h3><div class="grid">${S.subjects.map(s=>`<div><label>${E(s.name)} <span class="small muted">(${S.questions.filter(q=>q.subject_id===s.id).length} in bank)</span></label>
-      <input class="aiTCount" data-subject="${s.id}" type="number" min="0" value="${mock?s.question_count:0}">
-      ${mock?'':`<select class="aiTLesson" data-subject="${s.id}">${lessonOptions(s.id,'','All lessons')}</select>`}</div>`).join('')}</div>
-    <h3>Give to</h3>${S.classes.map(c=>`<label style="display:block"><input type="checkbox" class="aiTClass" value="${c.id}" style="width:auto;margin-right:8px">${c.jnvst_parent_id?'Sub-group: ':'Everyone directly in '}${E(c.name)}</label>`).join('')||'<div class="notice">No AISSEE group yet. Open the Dashboard once so the fixed groups are created.</div>'}
-    <div class="actions"><button onclick="aisseePick()">Pick Questions & Preview</button>${back()}</div></div><div id="aiDraft"></div>`);
+async function loadStudents(){
+  const ids=S.classes.map(c=>c.id);
+  const members=ids.length?await fetchAll(()=>sb.from('class_students').select('student_id,class_id').in('class_id',ids).order('student_id').order('class_id')):[];
+  const groups=new Map();
+  members.forEach(m=>{if(!groups.has(m.student_id))groups.set(m.student_id,new Set());groups.get(m.student_id).add(m.class_id);});
+  let people=[];
+  for(const part of chunks([...groups.keys()]))people=people.concat(await must(sb.from('profiles').select('id,full_name,roll_no').in('id',part)));
+  const byId=new Map(people.map(p=>[p.id,p]));
+  S.students=[...groups].map(([id,classIds])=>({id,classIds,name:byId.get(id)?.full_name||'(no name)',roll:byId.get(id)?.roll_no||''}))
+    .sort((a,b)=>String(a.roll).localeCompare(String(b.roll),undefined,{numeric:true})||a.name.localeCompare(b.name));
 }
+const LANG_NAMES={BOTH:'English + Assamese',EN:'English',AS:'Assamese'};
+const isLanguage=s=>cfg().assamese&&/^language/i.test(t(s.name));
+const secLang=s=>isLanguage(s)?S.P.langPart:S.P.lang;
+const inLesson=(q,lid)=>!lid||q.lesson_id===lid||lesson(q.lesson_id)?.parent_id===lid;
+const pool=s=>S.questions.filter(q=>q.subject_id===s.id&&hasLang(q,secLang(s))&&inLesson(q,S.P.rows[s.id].lesson)
+  &&!(S.P.hideGiven&&S.P.given.has(q.id)));
+const question=id=>S.questions.find(q=>q.id===id);
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
-function pick(){
-  const lang=$('aiTLang').value,title=t($('aiTTitle').value);
-  const classIds=[...document.querySelectorAll('.aiTClass:checked')].map(x=>x.value);
-  if(!title)return notify('Enter a title.');
-  const sections=[],short=[];
-  S.subjects.forEach(s=>{
-    const want=Number(document.querySelector(`.aiTCount[data-subject="${s.id}"]`)?.value||0);
-    if(want<=0)return;
-    const lid=document.querySelector(`.aiTLesson[data-subject="${s.id}"]`)?.value||'';
-    const pool=S.questions.filter(q=>q.subject_id===s.id&&hasLang(q,lang)&&(!lid||q.lesson_id===lid||lesson(q.lesson_id)?.parent_id===lid));
-    if(pool.length<want)short.push(`${s.name}: ${pool.length} of ${want} available`);
-    const items=shuffle(pool).slice(0,want);
-    if(items.length)sections.push({subject:s,items});
+const ticked=()=>S.subjects.filter(s=>S.P.rows[s.id].on);
+
+async function testForm(kind){
+  page(`${cfg().label} — Question Paper`,`<div class="card"><p class="muted">Loading…</p></div>`);
+  await load();await loadClasses();await loadStudents();
+  const mock=kind==='MOCK';
+  S.draft=null;
+  S.P={kind,lang:cfg().assamese?'BOTH':'EN',langPart:'EN',minutes:cfg().minutes,selected:new Set(),find:'',hideGiven:false,given:new Set(),
+    tab:'',qfind:'',rows:Object.fromEntries(S.subjects.map(s=>[s.id,{on:mock&&s.question_count>0,count:mock?s.question_count:10,lesson:'',chosen:[]}]))};
+  const years=[...new Set(S.lessons.filter(l=>norm(lesson(l.parent_id)?.name)==='previous year papers').map(l=>l.name))].sort().reverse();
+  page(`${cfg().label} — Question Paper`,`<div class="card"><h2>1. Paper and language</h2>
+    <label>Title</label><input id="aiTTitle" value="${E(`${cfg().label} ${mock?'Mock Test':'Practice'} ${new Date().toLocaleDateString('en-IN')}`)}">
+    <div class="grid"><div><label>Type</label><select id="aiTKind" onchange="aisseeKind(this.value)"><option value="MOCK" ${mock?'selected':''}>Mock Test</option><option value="PRACTICE" ${mock?'':'selected'}>Practice Assignment</option></select></div>
+    <div><label>Language</label><select id="aiTLang" onchange="aisseeLang(this.value)">${(cfg().assamese?['BOTH','EN','AS']:['EN']).map(v=>`<option value="${v}">${LANG_NAMES[v]}</option>`).join('')}</select></div>
+    <div id="aiTTimeBox" ${mock?'':'class="hidden" style="display:none"'}><label>Time (minutes)</label><input id="aiTTime" type="number" min="1" value="${cfg().minutes}"></div></div></div>
+  <div class="card"><h2>2. Students <span class="small muted" id="aiSelCount"></span></h2>
+    ${S.students.length?`<div>${S.classes.map(c=>{const n=S.students.filter(s=>s.classIds.has(c.id)).length;return n?`<label style="display:inline-block;margin:0 16px 6px 0"><input type="checkbox" class="aiTClass" value="${c.id}" style="width:auto;margin-right:6px" onchange="aisseeGroup('${c.id}',this.checked)">${c.jnvst_parent_id?'Sub-group':'Group'}: ${E(c.name)} (${n})</label>`:'';}).join('')}</div>
+    <input id="aiTFind" placeholder="Search name or roll number" oninput="aisseeFind(this.value)">
+    <div class="actions"><button class="secondary" onclick="aisseeAll(true)">Select all shown</button><button class="secondary" onclick="aisseeAll(false)">Clear all</button></div>
+    <div id="aiStudents" style="max-height:260px;overflow:auto"></div>`
+    :'<div class="notice">No students in the AISSEE groups yet. You can still build and print a paper.</div>'}</div>
+  <div class="card"><h2>3. Subjects</h2>
+    ${years.length?`<label>Previous year paper (optional)</label><select id="aiTYear" onchange="aisseeYear(this.value)"><option value="">— Choose my own —</option>${years.map(y=>`<option value="${E(y)}">${E(y)}</option>`).join('')}</select>`:''}
+    <div id="aiSubjects"></div>
+    <label style="display:block;margin-top:8px"><input type="checkbox" id="aiHide" style="width:auto;margin-right:8px" onchange="aisseeHide(this.checked)">Hide questions already given to the selected students</label></div>
+  <div class="card"><h2>4. Questions</h2><p class="small muted">Tick the questions you want. Any places left are filled automatically when you press Preview.</p>
+    <div id="aiTabs" class="actions"></div><input id="aiQFind" placeholder="Search questions, then press Enter" onchange="aisseeQFind(this.value)"><div id="aiPickList" style="max-height:420px;overflow:auto"></div></div>
+  <div class="card"><div class="actions"><button onclick="aisseePick()">Preview Paper</button>${back()}</div></div><div id="aiDraft"></div>`);
+  drawStudents();drawSubjects();drawPicker();
+}
+
+/* step 2: students */
+const shownStudents=()=>{const f=S.P.find.toLowerCase();return S.students.filter(s=>!f||`${s.name} ${s.roll}`.toLowerCase().includes(f));};
+function drawStudents(){
+  const el=$('aiStudents');if(!el)return;
+  el.innerHTML=shownStudents().map(s=>`<label style="display:block"><input type="checkbox" class="aiTStudent" value="${E(s.id)}" ${S.P.selected.has(s.id)?'checked':''} style="width:auto;margin-right:8px" onchange="aisseeStudent(this.value,this.checked)">${s.roll?E(s.roll)+' · ':''}${E(s.name)} <span class="small muted">${E([...s.classIds].map(id=>S.classes.find(c=>c.id===id)?.name).filter(Boolean).join(', '))}</span></label>`).join('')||'<p class="muted">No students match.</p>';
+  $('aiSelCount').textContent=`${S.P.selected.size} selected`;
+  document.querySelectorAll('.aiTClass').forEach(box=>{
+    const members=S.students.filter(s=>s.classIds.has(box.value)),n=members.filter(s=>S.P.selected.has(s.id)).length;
+    box.checked=!!n&&n===members.length;box.indeterminate=n>0&&n<members.length;
   });
-  const total=sections.reduce((n,x)=>n+x.items.length,0);
-  if(!total){S.draft=null;$('aiDraft').innerHTML=message(`No questions picked. ${short.join('; ')||'Enter how many questions you want.'}`);return;}
-  const marks=sections.reduce((n,x)=>n+x.items.length*x.subject.marks_each,0);
-  S.draft={title,lang,classIds,sections,total,marks,short,kind:S.kind,minutes:S.kind==='MOCK'?Math.max(1,Number($('aiTTime').value)||cfg().minutes):null};
-  let n=0;
-  $('aiDraft').innerHTML=`<div class="card"><h2>${total} question(s) · ${marks} marks</h2>
-    ${short.length?`<div class="notice"><b>Not enough questions:</b> ${E(short.join('; '))}</div>`:''}
-    <div class="actions"><button id="aiAssign" onclick="aisseeAssign()">✅ Assign to Students</button><button class="secondary" onclick="aisseePick()">↻ Pick Again</button>
-    <button class="secondary" onclick="aisseePrint(false)">🖨 Question Paper</button><button class="secondary" onclick="aisseePrint(true)">🖨 Answer Key</button></div>
-    ${sections.map(sec=>`<h3>${E(sec.subject.name)} (${sec.items.length})</h3>${sec.items.map(q=>`<div class="student-card"><b>${++n}.</b> <span style="white-space:pre-wrap">${math(textFor(q,lang).question)}</span> <span class="small muted">Answer ${q.correct_option}</span></div>`).join('')}`).join('')}</div>`;
+}
+async function studentsChanged(){
+  drawStudents();
+  if(S.P.hideGiven){await loadGiven();dropAuto();drawSubjects();drawPicker();}
+}
+async function toggleStudent(id,on){S.P.selected[on?'add':'delete'](id);await studentsChanged();}
+async function toggleGroup(classId,on){S.students.filter(s=>s.classIds.has(classId)).forEach(s=>S.P.selected[on?'add':'delete'](s.id));await studentsChanged();}
+async function toggleAll(on){if(on)shownStudents().forEach(s=>S.P.selected.add(s.id));else S.P.selected.clear();await studentsChanged();}
+async function loadGiven(){
+  const given=new Set();
+  const mine=await fetchAll(()=>sb.from('assignments').select('id').eq('created_by',current.id).eq('aissee_class',S.level).order('id'));
+  const ours=new Set(mine.map(a=>a.id)),had=new Set();
+  for(const part of chunks([...S.P.selected]))(await fetchAll(()=>sb.from('assignment_students').select('assignment_id,student_id').in('student_id',part).order('assignment_id').order('student_id')))
+    .forEach(l=>{if(ours.has(l.assignment_id))had.add(l.assignment_id);});
+  for(const part of chunks([...had]))(await fetchAll(()=>sb.from('questions').select('id,aissee_question_id').in('assignment_id',part).order('id')))
+    .forEach(q=>{if(q.aissee_question_id)given.add(q.aissee_question_id);});
+  S.P.given=given;
+}
+
+/* step 3: subjects */
+function drawSubjects(){
+  $('aiSubjects').innerHTML=S.subjects.map(s=>{const r=S.P.rows[s.id];return `<div class="student-card">
+    <label><input type="checkbox" class="aiTOn" data-subject="${s.id}" ${r.on?'checked':''} style="width:auto;margin-right:8px" onchange="aisseeRow('${s.id}','on',this.checked)"><b>${E(s.name)}</b> <span class="small muted">${pool(s).length} available</span></label>
+    ${r.on?`<div class="grid"><div><label>Number of questions</label><input class="aiTCount" data-subject="${s.id}" type="number" min="1" value="${r.count}" onchange="aisseeRow('${s.id}','count',this.value)"></div>
+      <div><label>Lesson / year</label><select class="aiTLesson" data-subject="${s.id}" onchange="aisseeRow('${s.id}','lesson',this.value)">${lessonOptions(s.id,r.lesson,'All lessons')}</select></div>
+      ${isLanguage(s)?`<div><label>Language of this section</label><select id="aiTLangPart" onchange="aisseeLangPart(this.value)">${['EN','AS'].map(v=>`<option value="${v}" ${v===S.P.langPart?'selected':''}>${LANG_NAMES[v]}</option>`).join('')}</select></div>`:''}</div>`:''}</div>`;}).join('');
+}
+function clearPreview(){S.draft=null;if($('aiDraft'))$('aiDraft').innerHTML='';}
+// Automatic picks are thrown away on any change; hand picks stay while their language still fits.
+function dropAuto(){
+  S.subjects.forEach(s=>{const r=S.P.rows[s.id];r.chosen=r.chosen.filter(x=>!x.auto&&question(x.id)&&hasLang(question(x.id),secLang(s)));});
+  clearPreview();
+}
+function changed(){dropAuto();drawSubjects();drawPicker();}
+function setRow(id,key,value){
+  const r=S.P.rows[id];
+  if(key==='count')r.count=Math.max(1,Math.floor(Number(value))||1);else r[key]=value;
+  dropAuto();
+  if(r.chosen.length>r.count)r.chosen.length=r.count;
+  drawSubjects();drawPicker();
+}
+function setLang(lang){S.P.lang=lang;S.P.langPart=lang==='AS'?'AS':'EN';changed();}
+function setLangPart(lang){S.P.langPart=lang;changed();}
+function setKind(kind){
+  S.P.kind=kind;
+  $('aiTTimeBox').style.display=kind==='MOCK'?'':'none';$('aiTTimeBox').classList.toggle('hidden',kind!=='MOCK');
+  clearPreview();
+}
+async function setHide(on){S.P.hideGiven=on;if(on)await loadGiven();changed();}
+function setYear(year){
+  S.subjects.forEach(s=>{
+    const r=S.P.rows[s.id];r.chosen=[];
+    if(!year){r.lesson='';return;}
+    const l=S.lessons.find(x=>x.subject_id===s.id&&x.name===year&&norm(lesson(x.parent_id)?.name)==='previous year papers');
+    r.lesson=l?l.id:'';
+    const n=l?pool(s).length:0;
+    r.on=n>0;if(n)r.count=n;
+  });
+  changed();
+}
+
+/* step 4: questions */
+const counter=s=>`${s.name}: ${S.P.rows[s.id].chosen.length} of ${S.P.rows[s.id].count}`;
+function drawTabs(){
+  $('aiTabs').innerHTML=ticked().map(s=>`<button class="${s.id===S.P.tab?'':'secondary'}" onclick="aisseeTab('${s.id}')">${E(counter(s))}</button>`).join('');
+}
+function drawPicker(){
+  const list=ticked();
+  if(!list.some(s=>s.id===S.P.tab))S.P.tab=list[0]?.id||'';
+  drawTabs();
+  const s=list.find(x=>x.id===S.P.tab);
+  if(!s){$('aiPickList').innerHTML='<p class="muted">Tick a subject in step 3.</p>';return;}
+  const r=S.P.rows[s.id],lang=secLang(s),chosen=new Set(r.chosen.map(x=>x.id)),needle=S.P.qfind.toLowerCase();
+  const matches=q=>!needle||Object.values(q).join(' ').toLowerCase().includes(needle);
+  const rows=[...r.chosen.map(x=>question(x.id)),...pool(s).filter(q=>!chosen.has(q.id))].filter(matches);
+  $('aiPickList').innerHTML=(rows.slice(0,150).map(q=>{const x=textFor(q,lang);return `<label class="student-card" style="display:block;border-bottom:1px solid #e2e8f0;padding:8px 0"><input type="checkbox" class="aiTQ" value="${q.id}" ${chosen.has(q.id)?'checked':''} style="width:auto;margin-right:8px" onchange="aisseeChoose('${s.id}',this)">
+    <span style="white-space:pre-wrap">${x.question==='[IMAGE QUESTION]'?'Picture question':math(x.question)}</span>
+    ${q.image_url?`<br><img src="${E(q.image_url)}" alt="" style="max-width:100%;max-height:120px">`:''}
+    <span class="small muted">Answer ${q.correct_option}${q.lesson_id?' · '+E(lessonPath(q.lesson_id)):''}${S.P.given.has(q.id)?' · given before':''}</span></label>`;}).join('')||'<p class="muted">No questions found for this language and lesson.</p>')
+    +(rows.length>150?`<p class="small muted">Showing 150 of ${rows.length}. Search or choose a lesson to see others.</p>`:'');
   typeset();
 }
+function chooseQuestion(subjectId,box){
+  const r=S.P.rows[subjectId];
+  r.chosen=r.chosen.filter(x=>x.id!==box.value);
+  if(box.checked){
+    r.chosen.push({id:box.value,auto:false});
+    if(r.chosen.length>r.count){r.count=r.chosen.length;drawSubjects();}
+  }
+  clearPreview();drawTabs();
+}
+function fill(){
+  ticked().forEach(s=>{
+    const r=S.P.rows[s.id],chosen=new Set(r.chosen.map(x=>x.id));
+    const more=shuffle(pool(s).filter(q=>!chosen.has(q.id))).slice(0,Math.max(0,r.count-r.chosen.length));
+    r.chosen.push(...more.map(q=>({id:q.id,auto:true})));
+  });
+}
+
+/* preview, print and assign */
+function pick(){
+  fill();drawPreview();drawPicker();
+}
+function pickAgain(){dropAuto();pick();}
+function drawPreview(){
+  const sections=ticked().map(s=>({subject:s,lang:secLang(s),items:S.P.rows[s.id].chosen.map(x=>question(x.id))})).filter(x=>x.items.length);
+  const short=ticked().filter(s=>S.P.rows[s.id].chosen.length<S.P.rows[s.id].count).map(s=>`${s.name}: ${S.P.rows[s.id].chosen.length} of ${S.P.rows[s.id].count} available`);
+  const total=sections.reduce((n,x)=>n+x.items.length,0);
+  if(!total){S.draft=null;$('aiDraft').innerHTML=message(`No questions picked. ${short.join('; ')||'Tick a subject and enter how many questions you want.'}`);return;}
+  const marks=sections.reduce((n,x)=>n+x.items.length*x.subject.marks_each,0);
+  S.draft={sections,total,marks,lang:S.P.lang,assigned:false};
+  const other=cfg().assamese&&S.P.lang!=='BOTH'?(S.P.lang==='EN'?'AS':'EN'):'';
+  let n=0;
+  $('aiDraft').innerHTML=`<div class="card"><h2>Preview: ${total} question(s) · ${marks} marks</h2>
+    ${short.length?`<div class="notice"><b>Not enough questions:</b> ${E(short.join('; '))}</div>`:''}
+    <div class="actions"><button id="aiAssign" onclick="aisseeAssign()">✅ Assign to Students</button><button class="secondary" onclick="aisseePickAgain()">↻ Pick Again</button>
+    <button class="secondary" onclick="aisseePrint(false)">🖨 Question Paper</button><button class="secondary" onclick="aisseePrint(true)">🖨 Answer Key</button>
+    ${other?`<button class="secondary" onclick="aisseeCopy('${other}')">Make ${LANG_NAMES[other]} copy</button>`:''}</div>
+    <p class="small muted">Pick Again keeps the questions you ticked yourself.</p>
+    ${sections.map(sec=>`<h3>${E(sec.subject.name)} (${sec.items.length})${sec.lang!==S.P.lang?' — '+LANG_NAMES[sec.lang]:''}</h3>${sec.items.map(q=>{const x=textFor(q,sec.lang);return `<div class="student-card aiPQ" style="border-bottom:1px solid #e2e8f0;padding:10px 0"><b>${++n}.</b> <span style="white-space:pre-wrap">${x.question==='[IMAGE QUESTION]'?'':math(x.question)}</span>
+      ${q.image_url?`<br><img src="${E(q.image_url)}" alt="" style="max-width:100%;max-height:160px">`:''}
+      <div class="small">${LETTERS.map(L=>`(${L}) ${math(x[L])}`).join(' &nbsp; ')}</div>
+      <span class="small muted">Answer ${q.correct_option}</span>
+      <div class="actions"><button class="secondary" onclick="aisseeSwap('${sec.subject.id}','${q.id}')">Replace</button><button class="danger" onclick="aisseeRemove('${sec.subject.id}','${q.id}')">Remove</button></div></div>`;}).join('')}`).join('')}</div>`;
+  typeset();
+}
+function swapQuestion(subjectId,id){
+  const s=subject(subjectId),r=S.P.rows[subjectId],used=new Set(r.chosen.map(x=>x.id));
+  const next=shuffle(pool(s).filter(q=>!used.has(q.id)))[0];
+  if(!next)return notify('There is no other question for this subject and lesson.');
+  r.chosen[r.chosen.findIndex(x=>x.id===id)]={id:next.id,auto:true};
+  drawPreview();drawPicker();
+}
+function removeQuestion(subjectId,id){
+  const r=S.P.rows[subjectId];
+  r.chosen=r.chosen.filter(x=>x.id!==id);
+  r.count=Math.max(1,r.chosen.length);
+  if(!r.chosen.length)r.on=false;
+  drawSubjects();drawPreview();drawPicker();
+}
+// Same questions in the other medium. Only the Language section gets different questions.
+function otherCopy(lang){
+  const before=LANG_NAMES[S.P.lang];let replaced=0;
+  S.P.lang=lang;S.P.langPart=lang;
+  S.subjects.forEach(s=>{const r=S.P.rows[s.id];
+    if(isLanguage(s)){r.chosen=[];r.lesson=r.lesson&&pool(s).length?r.lesson:'';}
+    else{const n=r.chosen.length;r.chosen=r.chosen.filter(x=>hasLang(question(x.id),lang)).map(x=>({id:x.id,auto:false}));if(r.on)replaced+=n-r.chosen.length;}
+  });
+  S.P.selected.clear();S.P.hideGiven=false;S.P.given=new Set();
+  if($('aiHide'))$('aiHide').checked=false;
+  $('aiTLang').value=lang;
+  const title=$('aiTTitle');title.value=`${title.value.replace(new RegExp(`\\s*\\((English|Assamese)\\)$`),'')} (${LANG_NAMES[lang]})`;
+  drawStudents();drawSubjects();pick();
+  notify(`${LANG_NAMES[lang]} copy of the ${before} paper is ready. Now select its students.${replaced?` ${replaced} question(s) had no ${LANG_NAMES[lang]} version, so please check the preview.`:''}`,'success');
+}
 function printPaper(keyOnly){
-  const d=S.draft;if(!d)return notify('Pick the questions first.');
+  const d=S.draft;if(!d)return notify('Preview the paper first.');
+  const title=t($('aiTTitle').value),minutes=S.P.kind==='MOCK'?Math.max(1,Number($('aiTTime').value)||cfg().minutes):null;
   const w=window.open('','_blank');if(!w)return notify('Allow pop-ups to print.');
   let n=0;
   const body=d.sections.map(sec=>`<h2>${E(sec.subject.name)}</h2>`+sec.items.map(q=>{
-    const x=textFor(q,d.lang);n++;
+    const x=textFor(q,sec.lang);n++;
     if(keyOnly)return `<span class="k">${n}. <b>${q.correct_option}</b></span>`;
     return `<div class="q"><div><b>${n}.</b> <span class="p">${x.question==='[IMAGE QUESTION]'?'':math(x.question)}</span></div>${q.image_url?`<img src="${E(q.image_url)}">`:''}<div class="o">${LETTERS.map(L=>`<div>(${L}) ${math(x[L])}</div>`).join('')}</div></div>`;
   }).join('')).join('');
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>${E(d.title)}</title><style>body{font-family:'Noto Sans Bengali',Arial,sans-serif;margin:24px}h1,h2{text-align:center;margin:8px}h2{font-size:17px}.q{break-inside:avoid;margin:12px 0}.p{white-space:pre-wrap}img{max-width:70%;max-height:260px}.o{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:4px 0 0 24px}.k{display:inline-block;width:80px;margin:3px 0}</style>
-  <h1>${E(d.title)}${keyOnly?' — Answer Key':''}</h1><p style="text-align:center">Questions: ${d.total} · Marks: ${d.marks}${d.minutes?` · Time: ${d.minutes} minutes`:''}</p>${body}
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>${E(title)}</title><style>body{font-family:'Noto Sans Bengali',Arial,sans-serif;margin:24px}h1,h2{text-align:center;margin:8px}h2{font-size:17px}.q{break-inside:avoid;margin:12px 0}.p{white-space:pre-wrap}img{max-width:70%;max-height:260px}.o{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:4px 0 0 24px}.k{display:inline-block;width:80px;margin:3px 0}</style>
+  <h1>${E(title)}${keyOnly?' — Answer Key':''}</h1><p style="text-align:center">Questions: ${d.total} · Marks: ${d.marks}${minutes?` · Time: ${minutes} minutes`:''}</p>${body}
   <script>window.MathJax={startup:{pageReady:()=>MathJax.startup.defaultPageReady().then(()=>print())}}<\/script><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"><\/script>`);
   w.document.close();
 }
 async function assign(){
-  const d=S.draft;if(!d)return;
-  // Read the ticks again: they may have changed since the preview.
-  d.classIds=[...document.querySelectorAll('.aiTClass:checked')].map(x=>x.value);
-  if(!d.classIds.length)return notify('Tick at least one group under "Give to".');
-  $('aiAssign').disabled=true;
+  const d=S.draft;if(!d||d.assigned)return;
+  const title=t($('aiTTitle').value);
+  if(!title)return notify('Enter a title.');
+  const studentIds=[...S.P.selected];
+  if(!studentIds.length)return notify('Select at least one student in step 2.');
+  const button=$('aiAssign');button.disabled=true;
   let created=null;
   try{
-    const members=await fetchAll(()=>sb.from('class_students').select('student_id,class_id').in('class_id',d.classIds).order('student_id'));
-    const studentIds=[...new Set(members.map(m=>m.student_id))];
-    if(!studentIds.length){$('aiAssign').disabled=false;return notify('There are no students in the ticked group(s).');}
-    if(!confirm(`Give "${d.title}" (${d.total} questions) to ${studentIds.length} student(s)?`)){$('aiAssign').disabled=false;return;}
-    const chosen=d.classIds.map(id=>S.classes.find(c=>c.id===id));
+    if(!confirm(`Give "${title}" (${d.total} questions) to ${studentIds.length} student(s)?`)){button.disabled=false;return;}
+    const used=S.classes.filter(c=>S.students.some(s=>S.P.selected.has(s.id)&&s.classIds.has(c.id)));
+    const subs=used.filter(c=>c.jnvst_parent_id);
     const main=S.classes.find(c=>!c.jnvst_parent_id);
-    const mock=d.kind==='MOCK';
-    created=await must(sb.from('assignments').insert({class_id:chosen[0].id,title:d.title,subject:d.sections.length===1?d.sections[0].subject.name:cfg().label,
-      description:'',video_url:null,assignment_type:mock?'MOCK':'MCQ',time_limit:d.minutes,shuffle_questions:false,shuffle_options:false,
-      main_group:main?.name||cfg().label,sub_group:chosen.filter(c=>c.jnvst_parent_id).map(c=>c.name).join(', '),created_by:current.id,aissee_class:S.level}).select('id').single());
+    const mock=S.P.kind==='MOCK';
+    created=await must(sb.from('assignments').insert({class_id:(subs[0]||used[0]).id,title,subject:d.sections.length===1?d.sections[0].subject.name:cfg().label,
+      description:'',video_url:null,assignment_type:mock?'MOCK':'MCQ',time_limit:mock?Math.max(1,Number($('aiTTime').value)||cfg().minutes):null,shuffle_questions:false,shuffle_options:false,
+      main_group:main?.name||cfg().label,sub_group:subs.map(c=>c.name).join(', '),created_by:current.id,aissee_class:S.level}).select('id').single());
     let order=0;
-    const questions=d.sections.flatMap(sec=>sec.items.map(q=>{const x=textFor(q,d.lang);return {assignment_id:created.id,question_text:x.question,
+    const questions=d.sections.flatMap(sec=>sec.items.map(q=>{const x=textFor(q,sec.lang);return {assignment_id:created.id,question_text:x.question,
       option_a:x.A,option_b:x.B,option_c:x.C,option_d:x.D,correct_option:q.correct_option,explanation:q.explanation||null,image_url:q.image_url||null,
       question_order:++order,aissee_question_id:q.id,aissee_subject:sec.subject.name,aissee_marks:Number(sec.subject.marks_each)};}));
     await must(sb.from('questions').insert(questions));
     await must(sb.from('assignment_students').insert(studentIds.map(student_id=>({assignment_id:created.id,student_id}))));
+    d.assigned=true;button.textContent=`Assigned to ${studentIds.length} student(s)`;
     notify(`Assigned to ${studentIds.length} student(s).`,'success');
-    S.draft=null;await tests();
   }catch(e){
     if(created){await sb.from('questions').delete().eq('assignment_id',created.id);await sb.from('assignments').delete().eq('id',created.id);}
-    if($('aiAssign'))$('aiAssign').disabled=false;
+    button.disabled=false;
     throw e;
   }
 }
@@ -545,7 +719,10 @@ Object.assign(window,{
   aisseeRemoveImage:btn=>{S.editImage=null;btn.parentElement.remove()},aisseeSaveQuestion:guard(saveQuestion),
   aisseeBank:bank,aisseeFilter:setFilter,aisseeDeleteQuestion:guard(deleteQuestion),
   aisseeBulk:bulk,aisseeTemplate:template,aisseeReadExcel:readExcel,aisseePictures:guard(readPictures),aisseeImport:guard(importRows),
-  aisseeTestForm:guard(testForm),aisseePick:pick,aisseePrint:printPaper,aisseeAssign:guard(assign),
+  aisseeTestForm:guard(testForm),aisseePick:pick,aisseePickAgain:pickAgain,aisseePrint:printPaper,aisseeAssign:guard(assign),
+  aisseeKind:setKind,aisseeLang:setLang,aisseeLangPart:setLangPart,aisseeStudent:guard(toggleStudent),aisseeGroup:guard(toggleGroup),aisseeAll:guard(toggleAll),
+  aisseeFind:v=>{S.P.find=v;drawStudents()},aisseeRow:setRow,aisseeHide:guard(setHide),aisseeYear:setYear,aisseeTab:id=>{S.P.tab=id;drawPicker()},
+  aisseeQFind:v=>{S.P.qfind=v;drawPicker()},aisseeChoose:chooseQuestion,aisseeSwap:swapQuestion,aisseeRemove:removeQuestion,aisseeCopy:otherCopy,
   aisseeTests:guard(tests),aisseeResults:guard(results),aisseeExport:exportResults,aisseeDeleteTest:guard(deleteTest)
 });
 })();
