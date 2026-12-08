@@ -339,19 +339,21 @@ function loadTeacherApp(){
   if(!__teacherAppPromise){
     __teacherAppPromise=new Promise((resolve,reject)=>{
       const s=document.createElement("script");
-      s.src="teacher-app.js?v=83";
+      s.src="teacher-app.js?v=84";
       s.onload=()=>{
+        // AISSEE: own subjects, question bank, tests and results (optional)
+        const ai=document.createElement("script");ai.src="aissee.js?v=1";document.head.appendChild(ai);
         // V15: Custom Adaptive Assignment module (optional — teacher tools still work without it)
         const c=document.createElement("script");
-        c.src="custom-adaptive.js?v=6";
+        c.src="custom-adaptive.js?v=7";
         c.onload=c.onerror=()=>{
           // V16: Custom Adaptive Question Paper module (needs custom-adaptive.js; optional)
           const p=document.createElement("script");
-          p.src="custom-adaptive-paper.js?v=6";
+          p.src="custom-adaptive-paper.js?v=7";
           p.onload=p.onerror=()=>{
            // V23: Custom Test (teacher-chosen questions, a variation per student; optional)
            const t=document.createElement("script");
-           t.src="custom-test.js?v=5";
+           t.src="custom-test.js?v=6";
            t.onload=t.onerror=()=>{
             // V17: personal OMR sheets / scanning (optional)
             const e=document.createElement("script");
@@ -2243,7 +2245,7 @@ async function schoolStudentHome(){
     if(ids.length){
       const [{data:a,error:ae},{data:at,error:ate}]=await Promise.all([
         sb.from("assignments")
-          .select("id,title,subject,deadline,assignment_type,video_url,main_group,sub_group,time_limit,created_at")
+          .select("*")
           .in("id",ids).order("created_at",{ascending:false}),
         sb.from("attempts")
           .select("assignment_id,score,total_questions,submitted_at")
@@ -2252,7 +2254,7 @@ async function schoolStudentHome(){
       ]);
       if(ae)throw ae;
       if(ate)throw ate;
-      assignments=(a||[]).filter(x=>x.assignment_type!=="MOCK"&&x.assignment_type!=="mock");
+      assignments=(a||[]).filter(x=>x.aissee_class||(x.assignment_type!=="MOCK"&&x.assignment_type!=="mock"));
       attempts=at||[];
     }
 
@@ -2599,7 +2601,7 @@ async function studentHome(){
     ]);
     if(ae)throw ae;
     if(ate)throw ate;
-    assignments=(a||[]).filter(x=>x.assignment_type!=="MOCK"&&x.assignment_type!=="mock");
+    assignments=(a||[]).filter(x=>x.aissee_class||(x.assignment_type!=="MOCK"&&x.assignment_type!=="mock"));
     attempts=at||[];
   }
 
@@ -2664,7 +2666,7 @@ async function studentHome(){
 
   render(`<div class="wrap">${header("My Assignments")}
     
-    ${String(profile?.course||"").trim().toUpperCase()==="SCHOOL"?"":`
+    ${/^(SCHOOL|AISSEE)/.test(String(profile?.course||"").trim().toUpperCase())?"":`
     <div class="card" style="border:2px solid #7c3aed;background:#faf5ff">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
         <div><h2 style="margin:0;color:#6d28d9">🎯 Mock Tests</h2>
