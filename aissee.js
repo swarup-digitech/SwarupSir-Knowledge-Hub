@@ -261,7 +261,7 @@ async function deleteQuestion(id){
 /* ---------- Excel bulk upload ---------- */
 function columns(){
   const lang=suffix=>['Question',...LETTERS.map(L=>'Option '+L)].map(x=>`${x} (${suffix})`);
-  return ['Subject','Lesson','Sub-lesson',...lang('English'),...(cfg().assamese?lang('Assamese'):[]),'Correct Option','Explanation','Difficulty'];
+  return ['Subject','Lesson','Sub-lesson','Image File',...lang('English'),...(cfg().assamese?lang('Assamese'):[]),'Correct Option','Explanation','Difficulty'];
 }
 function template(){
   if(!window.XLSX)return notify('Excel support is still loading. Please try again.');
@@ -271,19 +271,37 @@ function template(){
     ['Subject must be exactly one of:'],...S.subjects.map(s=>[s.name]),[''],
     ['Lesson and Sub-lesson are optional; new names are created automatically.'],
     [cfg().assamese?'Fill English, Assamese, or both. A blank Assamese option (for example a number) uses the English one.':'English only.'],
-    ['Correct Option: A, B, C or D. Maths between $ signs. Add pictures afterwards with Edit in the Question Bank.']]),'Instructions');
+    ['Correct Option: A, B, C or D. Maths between $ signs.'],[''],
+    ['PICTURE QUESTIONS: type the picture file name in "Image File" (for example q1.png). Choose the pictures on the upload screen together with this Excel file.'],
+    ['Do not paste pictures into the Excel sheet. They are not read.'],
+    ['If the picture holds the question and all four options, fill only Subject, Image File and Correct Option.']]),'Instructions');
   XLSX.writeFile(wb,`${cfg().label.replace(' ','_')}_Question_Upload_Template.xlsx`);
 }
 function bulk(){
-  S.upload=[];
+  S.upload=[];S.rawRows=null;S.pictures=[];
   page(`${cfg().label} Bulk Upload`,`<div class="card"><div class="actions"><button class="secondary" onclick="aisseeTemplate()">⬇ Download Excel Template</button>${back()}</div>
-    <label>Filled Excel file</label><input type="file" accept=".xlsx,.xls" onchange="aisseeReadExcel(this)"><div id="aiUpload"></div></div>`);
+    <label>1. Filled Excel file</label><input id="aiExcel" type="file" accept=".xlsx,.xls" onchange="aisseeReadExcel(this)">
+    <label>2. Pictures (only for picture questions — select all of them together)</label><input id="aiPictures" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple onchange="aisseePictures(this)">
+    <p class="small muted">Each picture's file name must match the "Image File" column in the Excel sheet.</p><div id="aiUpload"></div></div>`);
 }
 const norm=v=>t(v).toLowerCase().replace(/\s+/g,' ');
 const dupKey=q=>[q.subject_id,q.question_en,q.question_as,...['en','as'].flatMap(c=>LETTERS.map(L=>q[`option_${L.toLowerCase()}_${c}`]))].map(norm).join('|');
+// Bulk pictures are stored under a fingerprint of their content, so a repeat upload is recognised.
+const printOf=url=>String(url||'').match(/\/aissee\/([0-9a-f]{64})\./)?.[1]||'';
+async function fingerprint(file){
+  const hash=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  return [...new Uint8Array(hash)].map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+function findPicture(name){
+  const exact=S.pictures.filter(p=>norm(p.file.name)===norm(name));
+  const list=exact.length?exact:S.pictures.filter(p=>norm(p.file.name.replace(/\.[^.]+$/,''))===norm(name));
+  if(list.length===1)return {picture:list[0]};
+  return {problem:list.length?`More than one picture matches "${name}". Write the full name with its ending.`:`Picture "${name}" is not selected.`};
+}
 function parseRows(raw){
-  const seen=new Set(S.questions.filter(q=>!q.image_url).map(dupKey));
-  const ok=[],errors=[];let duplicates=0;
+  const key=(q,print)=>dupKey(q)+'|'+print;
+  const seen=new Set(S.questions.filter(q=>!q.image_url||printOf(q.image_url)).map(q=>key(q,printOf(q.image_url))));
+  const ok=[],errors=[],used=new Set();let duplicates=0;
   raw.forEach((r,i)=>{
     const cell={};Object.entries(r).forEach(([k,v])=>cell[norm(k)]=t(v));
     if(!Object.values(cell).some(Boolean))return;
@@ -293,13 +311,31 @@ function parseRows(raw){
     const q={subject_id:s.id,correct_option:t(get('Correct Option')).toUpperCase(),explanation:get('Explanation'),difficulty:get('Difficulty'),image_url:null};
     [['en','English'],['as','Assamese']].forEach(([c,n])=>{q['question_'+c]=get(`Question (${n})`);LETTERS.forEach(L=>q[`option_${L.toLowerCase()}_${c}`]=get(`Option ${L} (${n})`));});
     const lessonName=get('Lesson'),sub=get('Sub-lesson');
-    const problem=validate(q)||(sub&&!lessonName?'Sub-lesson needs a Lesson.':'');
+    const imageName=get('Image File');
+    let picture=null;
+    if(imageName){
+      const found=findPicture(imageName);
+      if(found.problem)return errors.push(`Row ${row}: ${found.problem}`);
+      picture=found.picture;used.add(picture);
+    }
+    const problem=validate({...q,image_url:picture?'pending':null})||(sub&&!lessonName?'Sub-lesson needs a Lesson.':'');
     if(problem)return errors.push(`Row ${row}: ${problem}`);
-    if(seen.has(dupKey(q))){duplicates++;return;}
-    seen.add(dupKey(q));
-    ok.push({q,lessonName,sub});
+    const k=key(q,picture?.print||'');
+    if(seen.has(k)){duplicates++;return;}
+    seen.add(k);
+    ok.push({q,lessonName,sub,picture});
   });
-  return {ok,errors,duplicates};
+  return {ok,errors,duplicates,unused:S.pictures.filter(p=>!used.has(p)).map(p=>p.file.name)};
+}
+function preview(){
+  if(!S.rawRows)return;
+  const {ok,errors,duplicates,unused}=parseRows(S.rawRows);
+  S.upload=errors.length?[]:ok;
+  const pictures=ok.filter(x=>x.picture).length;
+  $('aiUpload').innerHTML=`${errors.length?message(`Nothing will be uploaded until these are corrected:\n${errors.slice(0,30).join('\n')}`):''}
+    <p>${ok.length} new question(s) ready (${pictures} with pictures) · ${duplicates} duplicate(s) skipped · ${errors.length} error(s)</p>
+    ${unused.length?`<p class="small muted">Selected but not named in the Excel: ${E(unused.slice(0,10).join(', '))}${unused.length>10?' …':''}</p>`:''}
+    ${S.upload.length?`<button id="aiImport" onclick="aisseeImport()">Upload ${S.upload.length} Question(s)</button>`:''}`;
 }
 function readExcel(input){
   const file=input.files?.[0];if(!file)return;
@@ -308,28 +344,51 @@ function readExcel(input){
   reader.onload=e=>{try{
     const wb=XLSX.read(e.target.result,{type:'array'});
     const ws=wb.Sheets[wb.SheetNames.includes('Questions')?'Questions':wb.SheetNames[0]];
-    const {ok,errors,duplicates}=parseRows(XLSX.utils.sheet_to_json(ws,{defval:'',raw:false}));
-    S.upload=errors.length?[]:ok;
-    $('aiUpload').innerHTML=`${errors.length?message(`Nothing will be uploaded until these are corrected:\n${errors.slice(0,30).join('\n')}`):''}
-      <p>${ok.length} new question(s) ready · ${duplicates} duplicate(s) skipped · ${errors.length} error(s)</p>
-      ${S.upload.length?`<button id="aiImport" onclick="aisseeImport()">Upload ${S.upload.length} Question(s)</button>`:''}`;
+    S.rawRows=XLSX.utils.sheet_to_json(ws,{defval:'',raw:false});
+    preview();
   }catch(err){notify('Could not read Excel: '+err.message)}};
   reader.readAsArrayBuffer(file);
 }
+async function readPictures(input){
+  S.upload=[];
+  const pictures=[];
+  for(const file of input.files)pictures.push({file,print:await fingerprint(file)});
+  S.pictures=pictures;
+  preview();
+}
+async function uploadPicture({file,print}){
+  const ext=(file.name.split('.').pop()||'png').replace(/[^a-z0-9]/gi,'').toLowerCase();
+  const path=`${current.id}/aissee/${print}.${ext}`;
+  const bucket=sb.storage.from('assignment-question-images');
+  const {error}=await bucket.upload(path,file,{contentType:file.type,upsert:false});
+  if(error&&!/exists|duplicate/i.test(error.message))throw new Error(`Picture "${file.name}" could not be uploaded: ${error.message}`);
+  return bucket.getPublicUrl(path).data.publicUrl;
+}
 async function importRows(){
   if(!S.upload.length)return;
-  $('aiImport').disabled=true;
+  const button=$('aiImport');button.disabled=true;
+  try{await saveRows(button);}
+  finally{button.disabled=false;}
+}
+async function saveRows(button){
   const find=async(subject_id,name,parent_id)=>{
     let l=S.lessons.find(x=>x.subject_id===subject_id&&(x.parent_id||null)===parent_id&&norm(x.name)===norm(name));
     if(!l){l=await must(sb.from('aissee_lessons').insert({teacher_id:current.id,subject_id,parent_id,name}).select('*').single());S.lessons.push(l);}
     return l.id;
   };
+  // Pictures first: if one fails, no question is saved.
+  const urls=new Map(),withPicture=S.upload.filter(x=>x.picture);
+  for(const [i,{picture}] of withPicture.entries()){
+    button.textContent=`Uploading picture ${i+1} of ${withPicture.length}…`;
+    if(!urls.has(picture))urls.set(picture,await uploadPicture(picture));
+  }
+  button.textContent='Saving questions…';
   const rows=[];
-  for(const {q,lessonName,sub} of S.upload){
+  for(const {q,lessonName,sub,picture} of S.upload){
     let lesson_id=null;
     if(lessonName)lesson_id=await find(q.subject_id,lessonName,null);
     if(sub)lesson_id=await find(q.subject_id,sub,lesson_id);
-    rows.push({...q,lesson_id,teacher_id:current.id});
+    rows.push({...q,image_url:picture?urls.get(picture):null,lesson_id,teacher_id:current.id});
   }
   await must(sb.from('aissee_questions').insert(rows));   // one request: all rows or none
   S.upload=[];S.filter={subject:'',lesson:'',search:''};
@@ -485,7 +544,7 @@ Object.assign(window,{
   aisseeQuestionForm:questionForm,aisseeFormSubject:()=>{$('aiQLesson').innerHTML=lessonOptions($('aiQSubject').value,'','— None —')},
   aisseeRemoveImage:btn=>{S.editImage=null;btn.parentElement.remove()},aisseeSaveQuestion:guard(saveQuestion),
   aisseeBank:bank,aisseeFilter:setFilter,aisseeDeleteQuestion:guard(deleteQuestion),
-  aisseeBulk:bulk,aisseeTemplate:template,aisseeReadExcel:readExcel,aisseeImport:guard(importRows),
+  aisseeBulk:bulk,aisseeTemplate:template,aisseeReadExcel:readExcel,aisseePictures:guard(readPictures),aisseeImport:guard(importRows),
   aisseeTestForm:guard(testForm),aisseePick:pick,aisseePrint:printPaper,aisseeAssign:guard(assign),
   aisseeTests:guard(tests),aisseeResults:guard(results),aisseeExport:exportResults,aisseeDeleteTest:guard(deleteTest)
 });
