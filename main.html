@@ -342,7 +342,9 @@ function loadTeacherApp(){
       s.src="teacher-app.js?v=84";
       s.onload=()=>{
         // AISSEE: own subjects, question bank, tests and results (optional)
-        const ai=document.createElement("script");ai.src="aissee.js?v=3";document.head.appendChild(ai);
+        const ai=document.createElement("script");ai.src="aissee.js?v=7";
+        ai.onload=()=>{const ao=document.createElement("script");ao.src="aissee-omr.js?v=4";document.head.appendChild(ao);};
+        document.head.appendChild(ai);
         // V15: Custom Adaptive Assignment module (optional — teacher tools still work without it)
         const c=document.createElement("script");
         c.src="custom-adaptive.js?v=7";
@@ -368,7 +370,7 @@ function loadTeacherApp(){
                 x.onload=x.onerror=()=>{
                   // V21: class discussion PDF after an OMR import (optional)
                   const y=document.createElement("script");
-                  y.src="omr-discussion.js?v=8";
+                  y.src="omr-discussion.js?v=9";
                   y.onload=y.onerror=()=>{
                    // V27: student progress from the Mistake Bank (optional)
                    const g=document.createElement("script");

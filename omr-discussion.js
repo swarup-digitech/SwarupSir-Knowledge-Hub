@@ -593,5 +593,5 @@ root.omrDiscussionPdf=omrDiscussionPdf;
 root.assignmentDiscussionPdf=assignmentDiscussionPdf;
 root.omrDiscPick=omrDiscPick;
 root.bankDiscussionPdf=bankDiscussionPdf;
-root.__omrDiscussion={collect,docHtml,collectBank,collectAssign};
+root.__omrDiscussion={collect,docHtml,collectBank,collectAssign,ensureLogo};
 })(typeof window!=='undefined'?window:globalThis);

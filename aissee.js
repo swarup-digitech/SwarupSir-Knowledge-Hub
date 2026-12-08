@@ -114,6 +114,8 @@ async function home(level){
     <button onclick="aisseeTestForm('MOCK')" style="background:#b45309">📝 Create Mock Test</button>
     <button onclick="aisseeTestForm('PRACTICE')">+ Practice Assignment</button>
     <button onclick="aisseeTests()">📊 Tests & Results</button>
+    <button onclick="aisseeOmr()" style="background:#0f766e">🧾 OMR Exams</button>
+    <button onclick="aisseeErrorBank()" style="background:#b91c1c">⚠ Error Bank</button>
   </div><p class="small muted">Language: ${as?'English + Assamese':'English only'} · Full mock test: ${cfg().minutes} minutes</p></div>
   <div class="card"><h2>Subjects</h2><div style="overflow:auto"><table><thead><tr><th>Subject</th><th>In exam</th><th>Marks each</th><th>Total marks</th><th>In bank</th><th>Lessons</th><th></th></tr></thead><tbody>
   ${S.subjects.map(s=>`<tr><td><b>${E(s.name)}</b></td><td>${s.question_count}</td><td>${Number(s.marks_each)}</td><td>${s.question_count*s.marks_each}</td>
@@ -430,7 +432,7 @@ async function testForm(kind){
     tab:'',qfind:'',rows:Object.fromEntries(S.subjects.map(s=>[s.id,{on:mock&&s.question_count>0,count:mock?s.question_count:10,lesson:'',chosen:[]}]))};
   const years=[...new Set(S.lessons.filter(l=>norm(lesson(l.parent_id)?.name)==='previous year papers').map(l=>l.name))].sort().reverse();
   page(`${cfg().label} — Question Paper`,`<div class="card"><h2>1. Paper and language</h2>
-    <label>Title</label><input id="aiTTitle" value="${E(`${cfg().label} ${mock?'Mock Test':'Practice'} ${new Date().toLocaleDateString('en-IN')}`)}">
+    <label>Question paper title (printed on the paper)</label><input id="aiTTitle" placeholder="For example: MOCK TEST FOR ARITHMETIC">
     <div class="grid"><div><label>Type</label><select id="aiTKind" onchange="aisseeKind(this.value)"><option value="MOCK" ${mock?'selected':''}>Mock Test</option><option value="PRACTICE" ${mock?'':'selected'}>Practice Assignment</option></select></div>
     <div><label>Language</label><select id="aiTLang" onchange="aisseeLang(this.value)">${(cfg().assamese?['BOTH','EN','AS']:['EN']).map(v=>`<option value="${v}">${LANG_NAMES[v]}</option>`).join('')}</select></div>
     <div id="aiTTimeBox" ${mock?'':'class="hidden" style="display:none"'}><label>Time (minutes)</label><input id="aiTTime" type="number" min="1" value="${cfg().minutes}"></div></div></div>
@@ -446,7 +448,7 @@ async function testForm(kind){
     <label style="display:block;margin-top:8px"><input type="checkbox" id="aiHide" style="width:auto;margin-right:8px" onchange="aisseeHide(this.checked)">Hide questions already given to the selected students</label></div>
   <div class="card"><h2>4. Questions</h2><p class="small muted">Tick the questions you want. Any places left are filled automatically when you press Preview.</p>
     <div id="aiTabs" class="actions"></div><input id="aiQFind" placeholder="Search questions, then press Enter" onchange="aisseeQFind(this.value)"><div id="aiPickList" style="max-height:420px;overflow:auto"></div></div>
-  <div class="card"><div class="actions"><button onclick="aisseePick()">Preview Paper</button>${back()}</div></div><div id="aiDraft"></div>`);
+  <div class="card"><div class="actions"><button onclick="aisseePick()">Preview Paper</button>${back()}</div></div><div id="aiDraft"></div><div id="aiOmr"></div>`);
   drawStudents();drawSubjects();drawPicker();
 }
 
@@ -487,7 +489,7 @@ function drawSubjects(){
       <div><label>Lesson / year</label><select class="aiTLesson" data-subject="${s.id}" onchange="aisseeRow('${s.id}','lesson',this.value)">${lessonOptions(s.id,r.lesson,'All lessons')}</select></div>
       ${isLanguage(s)?`<div><label>Language of this section</label><select id="aiTLangPart" onchange="aisseeLangPart(this.value)">${['EN','AS'].map(v=>`<option value="${v}" ${v===S.P.langPart?'selected':''}>${LANG_NAMES[v]}</option>`).join('')}</select></div>`:''}</div>`:''}</div>`;}).join('');
 }
-function clearPreview(){S.draft=null;if($('aiDraft'))$('aiDraft').innerHTML='';}
+function clearPreview(){S.draft=null;if($('aiDraft'))$('aiDraft').innerHTML='';if($('aiOmr'))$('aiOmr').innerHTML='';}
 // Automatic picks are thrown away on any change; hand picks stay while their language still fits.
 function dropAuto(){
   S.subjects.forEach(s=>{const r=S.P.rows[s.id];r.chosen=r.chosen.filter(x=>!x.auto&&question(x.id)&&hasLang(question(x.id),secLang(s)));});
@@ -561,6 +563,7 @@ function fill(){
 
 /* preview, print and assign */
 function pick(){
+  if(!t($('aiTTitle').value)){$('aiTTitle').focus();return notify('Enter the question paper title in step 1.');}
   fill();drawPreview();drawPicker();
 }
 function pickAgain(){dropAuto();pick();}
@@ -577,7 +580,7 @@ function drawPreview(){
     ${short.length?`<div class="notice"><b>Not enough questions:</b> ${E(short.join('; '))}</div>`:''}
     <div class="actions"><button id="aiAssign" onclick="aisseeAssign()">✅ Assign to Students</button><button class="secondary" onclick="aisseePickAgain()">↻ Pick Again</button>
     <button class="secondary" onclick="aisseePrint(false)">🖨 Question Paper</button><button class="secondary" onclick="aisseePrint(true)">🖨 Answer Key</button>
-    ${other?`<button class="secondary" onclick="aisseeCopy('${other}')">Make ${LANG_NAMES[other]} copy</button>`:''}</div>
+    ${other?`<button class="secondary" onclick="aisseeCopy('${other}')">Make ${LANG_NAMES[other]} copy</button>`:''}<button onclick="aisseeOmrPanel()" style="background:#b45309">📄 OMR Exam Sets</button></div>
     <p class="small muted">Pick Again keeps the questions you ticked yourself.</p>
     ${sections.map(sec=>`<h3>${E(sec.subject.name)} (${sec.items.length})${sec.lang!==S.P.lang?' — '+LANG_NAMES[sec.lang]:''}</h3>${sec.items.map(q=>{const x=textFor(q,sec.lang);return `<div class="student-card aiPQ" style="border-bottom:1px solid #e2e8f0;padding:10px 0"><b>${++n}.</b> <span style="white-space:pre-wrap">${x.question==='[IMAGE QUESTION]'?'':math(x.question)}</span>
       ${q.image_url?`<br><img src="${E(q.image_url)}" alt="" style="max-width:100%;max-height:160px">`:''}
@@ -615,6 +618,15 @@ function otherCopy(lang){
   drawStudents();drawSubjects();pick();
   notify(`${LANG_NAMES[lang]} copy of the ${before} paper is ready. Now select its students.${replaced?` ${replaced} question(s) had no ${LANG_NAMES[lang]} version, so please check the preview.`:''}`,'success');
 }
+// Heading and first-page footer used on every printed AISSEE paper.
+const FOOTER="Swarup Sir's Knowledge Hub, Ph: 98643-90279";
+const HEAD_CSS=`.head{display:grid;grid-template-columns:26mm 1fr 26mm;align-items:center;text-align:center;font-family:'Times New Roman','Liberation Serif',serif}
+  .head .brand{font-size:27px;font-weight:700;line-height:1.2}.head .exam{font-size:14.5px;font-weight:700;margin-top:4px}
+  .head .date{align-self:start;text-align:left;font:12px Arial;line-height:1.5}.head .title{font-size:16px;font-weight:700;margin-top:7px;text-transform:uppercase}
+  .head .set{justify-self:end;width:20mm;border:2px solid #000;font:11px Arial;padding:3px 0}.head .set b{display:block;font-size:24px}`;
+// The date printed is the day the paper is printed.
+const printDate=()=>{const d=new Date();return [d.getDate(),d.getMonth()+1].map(n=>String(n).padStart(2,'0')).join('-')+'-'+d.getFullYear();};
+const paperHead=(set,title)=>`<div class="head"><div class="date">Exam Date:<br><b>${printDate()}</b></div><div><div class="brand">Swarup Sir's Knowledge Hub</div><div class="exam">ALL INDIA SAINIK SCHOOL ENTRANCE EXAM (AISSEE) for ${S.level===9?'IX':'VI'}</div><div class="title">${E(t(title).replace(/\s*\((English|Assamese)\)$/,''))}</div></div>${set?`<div class="set">SET<b>${set}</b></div>`:'<div></div>'}</div>`;
 function printPaper(keyOnly){
   const d=S.draft;if(!d)return notify('Preview the paper first.');
   const title=t($('aiTTitle').value),minutes=S.P.kind==='MOCK'?Math.max(1,Number($('aiTTime').value)||cfg().minutes):null;
@@ -625,8 +637,8 @@ function printPaper(keyOnly){
     if(keyOnly)return `<span class="k">${n}. <b>${q.correct_option}</b></span>`;
     return `<div class="q"><div><b>${n}.</b> <span class="p">${x.question==='[IMAGE QUESTION]'?'':math(x.question)}</span></div>${q.image_url?`<img src="${E(q.image_url)}">`:''}<div class="o">${LETTERS.map(L=>`<div>(${L}) ${math(x[L])}</div>`).join('')}</div></div>`;
   }).join('')).join('');
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>${E(title)}</title><style>body{font-family:'Noto Sans Bengali',Arial,sans-serif;margin:24px}h1,h2{text-align:center;margin:8px}h2{font-size:17px}.q{break-inside:avoid;margin:12px 0}.p{white-space:pre-wrap}img{max-width:70%;max-height:260px}.o{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:4px 0 0 24px}.k{display:inline-block;width:80px;margin:3px 0}</style>
-  <h1>${E(title)}${keyOnly?' — Answer Key':''}</h1><p style="text-align:center">Questions: ${d.total} · Marks: ${d.marks}${minutes?` · Time: ${minutes} minutes`:''}</p>${body}
+  w.document.write(`<!doctype html><meta charset="utf-8"><title>${E(title)}</title><style>body{font-family:'Noto Sans Bengali',Arial,sans-serif;margin:24px}h1,h2{text-align:center;margin:8px}h2{font-size:17px}.q{break-inside:avoid;margin:12px 0}.p{white-space:pre-wrap}img{max-width:70%;max-height:260px}.o{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:4px 0 0 24px}.k{display:inline-block;width:80px;margin:3px 0}@page{margin:12mm 11mm 14mm}@page :first{@bottom-center{content:"${FOOTER}";font:700 11px Arial}}${HEAD_CSS}</style>
+  ${paperHead('',title)}<p style="text-align:center;border-top:1.5px solid #000;padding-top:4px">${keyOnly?'<b>Answer Key</b> · ':''}Questions: ${d.total} · Marks: ${d.marks}${minutes?` · Time: ${minutes} minutes`:''} · Medium: ${LANG_NAMES[d.lang]}</p>${body}
   <script>window.MathJax={startup:{pageReady:()=>MathJax.startup.defaultPageReady().then(()=>print())}}<\/script><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"><\/script>`);
   w.document.close();
 }
@@ -712,6 +724,9 @@ async function deleteTest(id){
   await tests();
 }
 
+// Shared with aissee-omr.js
+window.__aissee={S,cfg,t,E,math,must,fetchAll,chunks,page,back,textFor,hasLang,shuffle,guard,LETTERS,LANG_NAMES,
+  load,loadClasses,loadStudents,paperHead,HEAD_CSS,FOOTER,isLanguage,secLang,inLesson,testForm,drawStudents,drawSubjects,drawPicker,pick};
 Object.assign(window,{
   aisseeHome:guard(home),aisseeNewSubject:newSubject,aisseeSubject:subjectPage,aisseeSaveSubject:guard(saveSubject),aisseeDeleteSubject:guard(deleteSubject),
   aisseeAddLesson:guard(addLesson),aisseeRenameLesson:guard(renameLesson),aisseeDeleteLesson:guard(deleteLesson),
