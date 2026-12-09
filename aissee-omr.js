@@ -346,6 +346,129 @@ async function discussion(){
   w.document.open();w.document.write(lib.docHtml(data,o).replace('</style>','.qt{white-space:pre-line}</style>'));w.document.close();
 }
 
+/* ---------- Discuss PDF: tick questions from the bank and show them in class ---------- */
+const D2={picked:[],subject:'',lesson:'',find:'',title:'Class discussion',lang:'EN',level:0};
+async function discussPick(){
+  page(`${cfg().label} Discuss PDF`,'<div class="card"><p class="muted">Loading…</p></div>');
+  await A.load();
+  if(D2.level!==S.level)Object.assign(D2,{level:S.level,picked:[],subject:'',lesson:'',find:'',title:'Class discussion',lang:cfg().assamese?'BOTH':'EN'});
+  D2.picked=D2.picked.filter(id=>S.questions.some(q=>q.id===id));
+  if(!S.subjects.some(s=>s.id===D2.subject))D2.subject=S.subjects[0]?.id||'';
+  const tick=(id,text,on)=>`<label style="display:flex;gap:8px;align-items:center"><input id="${id}" type="checkbox" style="width:auto" ${on?'checked':''}>${text}</label>`;
+  page(`${cfg().label} Discuss PDF`,`<div class="card"><div class="actions">${back()}<button class="secondary" onclick="aisseeDiscuss()">📊 Discuss test results (OMR / online)</button></div></div>
+    <div class="card"><h2>1. Tick the questions</h2>
+      <div class="grid"><div><label>Subject</label><select id="adSubject" onchange="aisseeDiscussFilter('subject',this.value)">${S.subjects.map(s=>`<option value="${s.id}" ${s.id===D2.subject?'selected':''}>${E(s.name)}</option>`).join('')}</select></div>
+        <div><label>Lesson / year</label><select id="adLesson" onchange="aisseeDiscussFilter('lesson',this.value)"></select></div></div>
+      <input id="adFind" placeholder="Search questions, then press Enter" value="${E(D2.find)}" onchange="aisseeDiscussFilter('find',this.value)">
+      <div class="actions"><button class="secondary" onclick="aisseeDiscussAll(true)">Tick all shown</button><button class="secondary" onclick="aisseeDiscussAll(false)">Clear all</button><b id="adCount"></b></div>
+      <div id="adList" style="max-height:420px;overflow:auto"></div></div>
+    <div class="card"><h2>2. How to show them</h2>
+      <label>Title</label><input id="adTitle" maxlength="80" value="${E(D2.title)}" onchange="aisseeDiscussSet('title',this.value)">
+      <div class="grid">${cfg().assamese?`<div><label>Language</label><select id="adLang" onchange="aisseeDiscussSet('lang',this.value)">
+        ${[['EN','English only'],['AS','Assamese only'],['BOTH','Both: English (Assamese) on one page'],['NEXT','Both: English, then Assamese on the next page']].map(([v,n])=>`<option value="${v}" ${v===D2.lang?'selected':''}>${n}</option>`).join('')}</select></div>`:''}
+        <div><label>Page shape</label><select id="adShape"><option value="a4">A4 landscape</option><option value="wide">16:9 widescreen</option></select></div></div>
+      ${tick('adAns','Show the answer on the next page',0)}${tick('adKey','Answer key on the last page',0)}${tick('adSpace','Leave writing space',1)}
+      <div class="actions"><button onclick="aisseeDiscussMake()">📽 Create PDF</button></div></div>`);
+  drawDiscussList();
+}
+function discussShown(){
+  const needle=D2.find.toLowerCase();
+  return S.questions.filter(q=>q.subject_id===D2.subject&&A.inLesson(q,D2.lesson)&&(!needle||Object.values(q).join(' ').toLowerCase().includes(needle)));
+}
+// The English text, then the Assamese in ( ). Whatever exists is shown if one language is missing.
+function discussText(q,lang){
+  const field=(en,as)=>{en=t(en);as=t(as);
+    if(lang==='AS')return as||en;
+    if(lang==='BOTH')return en&&as&&en!==as?[en,as]:[en||as];
+    return en||as;};
+  const question=field(q.question_en,q.question_as),out={};
+  out.question=(Array.isArray(question)?(question[1]?`${question[0]}\n(${question[1]})`:question[0]):question)||'[IMAGE QUESTION]';
+  LETTERS.forEach(L=>{const v=field(q[`option_${L.toLowerCase()}_en`],q[`option_${L.toLowerCase()}_as`]);
+    out[L]=(Array.isArray(v)?(v[1]?`${v[0]} (${v[1]})`:v[0]):v)||'Option '+L;});
+  return out;
+}
+const hasAssamese=q=>!!t(q.question_as)||LETTERS.some(L=>t(q[`option_${L.toLowerCase()}_as`]));
+const hasEnglish=q=>!!t(q.question_en)||LETTERS.some(L=>t(q[`option_${L.toLowerCase()}_en`]));
+function drawDiscussList(){
+  $('adLesson').innerHTML=A.lessonOptions(D2.subject,D2.lesson,'All lessons');
+  const rows=discussShown(),picked=new Set(D2.picked);
+  $('adList').innerHTML=rows.slice(0,200).map(q=>{const x=discussText(q,cfg().assamese&&D2.lang!=='EN'?(D2.lang==='AS'?'AS':'BOTH'):'EN');
+    return `<label style="display:block;border-bottom:1px solid #e2e8f0;padding:8px 0"><input type="checkbox" class="adQ" value="${q.id}" ${picked.has(q.id)?'checked':''} style="width:auto;margin-right:8px" onchange="aisseeDiscussTick(this.value,this.checked)">
+      <span style="white-space:pre-line">${x.question==='[IMAGE QUESTION]'?'Picture question':math(x.question)}</span>
+      ${q.image_url?`<br><img src="${E(q.image_url)}" alt="" style="max-width:100%;max-height:120px">`:''}
+      <span class="small muted">${q.lesson_id?E(A.lessonPath(q.lesson_id)):''}</span></label>`;}).join('')
+    +(rows.length>200?`<p class="small muted">Showing 200 of ${rows.length}. Choose a lesson or search.</p>`:rows.length?'':'<p class="muted">No questions found.</p>');
+  $('adCount').textContent=`${D2.picked.length} ticked`;
+  A.typeset();
+}
+function discussFilter(key,value){D2[key]=value;if(key==='subject')D2.lesson='';drawDiscussList();}
+function discussSet(key,value){D2[key]=value;if(key==='lang')drawDiscussList();}
+function discussTick(id,on){
+  D2.picked=D2.picked.filter(x=>x!==id);if(on)D2.picked.push(id);
+  $('adCount').textContent=`${D2.picked.length} ticked`;
+}
+function discussAll(on){
+  if(!on)D2.picked=[];else discussShown().forEach(q=>{if(!D2.picked.includes(q.id))D2.picked.push(q.id);});
+  drawDiscussList();
+}
+async function discussMake(){
+  const lib=window.__omrDiscussion;
+  if(!lib||!lib.ensureLogo)return notify('Discussion PDF is not available. Please reload the page.');
+  const chosen=D2.picked.map(id=>S.questions.find(q=>q.id===id)).filter(Boolean);
+  if(!chosen.length)return notify('Tick the questions you want to discuss.');
+  const lang=cfg().assamese?D2.lang:'EN';
+  const title=t($('adTitle').value)||'Class discussion';
+  const o={shape:$('adShape').value,space:$('adSpace').checked,key:$('adKey').checked,ansPage:$('adAns').checked,ans:false,count:false,expl:false,names:false,right:false};
+  const row=(q,mode)=>{const x=discussText(q,mode);return {id:q.id,aissee_question_id:q.id,question_text:x.question,option_a:x.A,option_b:x.B,option_c:x.C,option_d:x.D,image_url:q.image_url,explanation:q.explanation};};
+  const items=chosen.map(q=>({key:q.id,correct:q.correct_option,where:new Map(),wrong:[],skip:[],right:[],pick:{A:0,B:0,C:0,D:0},
+    chips:`<span class="sn">${E(subjectName(q.subject_id))}</span>`,
+    row:row(q,lang==='NEXT'?'EN':lang),
+    // second page in Assamese only when the question really has both languages
+    next:lang==='NEXT'&&hasEnglish(q)&&hasAssamese(q)?row(q,'AS'):null}));
+  const w=window.open('','_blank');if(!w)return notify('Allow pop-ups to make the PDF.');
+  await lib.ensureLogo();
+  w.document.open();w.document.write(lib.docHtml({bankMode:true,noIndex:true,items,title,subject:cfg().label,bank:new Map(),language:''},o));w.document.close();
+}
+const subjectName=id=>S.subjects.find(s=>s.id===id)?.name||'';
+
+/* ---------- Discuss test results: every AISSEE test that has answers ---------- */
+async function discussTab(){
+  const exams=await must(sb.from('aissee_omr_exams').select('*').eq('teacher_id',current.id).eq('class_level',S.level).order('created_at',{ascending:false}));
+  const tests=await must(sb.from('assignments').select('id,title,assignment_type,created_at').eq('created_by',current.id).eq('aissee_class',S.level).order('created_at',{ascending:false}));
+  const written=async(table,column,ids)=>{
+    const seen=new Map(ids.map(id=>[id,new Set()]));
+    for(const part of chunks(ids))(await fetchAll(()=>sb.from(table).select(`${column},student_id`).in(column,part).order(column).order('student_id')))
+      .forEach(r=>seen.get(r[column])?.add(r.student_id));
+    return seen;
+  };
+  let omr=new Map(),omrError='';
+  O.exams=exams||[];
+  try{omr=await written('aissee_omr_results','exam_id',O.exams.map(x=>x.id));}catch(e){omrError=e.message;}
+  const online=await written('attempts','assignment_id',(tests||[]).map(a=>a.id));
+  O.tests=tests||[];
+  const row=(title,info,n,call)=>`<div style="border-bottom:1px solid #e2e8f0;padding:10px 0"><b>${E(title)}</b>
+    <div class="small muted">${info} · ${n?n+' student(s) wrote':'No answers yet'}</div>
+    <div class="actions"><button ${n?'':'disabled style="opacity:.45"'} onclick="${call}">📽 Prepare PDF</button></div>`;
+  page(`${cfg().label} Discuss test results`,`<div class="card"><div class="actions"><button class="secondary" onclick="aisseeDiscussPick()">← Discuss PDF</button>${back()}</div>
+      <p class="small muted">One page for each question, to discuss in class: option counts and who got it wrong.</p></div>
+    <div class="card"><h2>OMR exams</h2>${omrError?message(omrError):''}${O.exams.map(x=>row(x.title,`${E(x.code)} · ${date(x.created_at)}`,omr.get(x.id)?.size||0,`aisseeDiscussOmr('${x.id}')`)+`<div id="aiDisc-${x.id}"></div></div>`).join('')||'<p class="muted">No OMR exams yet.</p>'}</div>
+    <div class="card"><h2>Online tests</h2>${O.tests.map(a=>row(a.title,`${a.assignment_type==='MOCK'?'Mock Test':'Practice'} · ${date(a.created_at)}`,online.get(a.id)?.size||0,`aisseeDiscussOnline('${a.id}')`)+'</div>').join('')||'<p class="muted">No online tests yet.</p>'}</div>`);
+}
+async function discussOmr(id){
+  O.exam=O.exams.find(x=>x.id===id);
+  O.results=await fetchAll(()=>sb.from('aissee_omr_results').select('*').eq('exam_id',id).order('student_id'))||[];
+  await A.loadClasses();await A.loadStudents();
+  document.querySelectorAll('#aiODisc').forEach(el=>{el.removeAttribute('id');el.innerHTML='';});
+  const box=$('aiDisc-'+id);box.innerHTML='<div id="aiODisc"></div>';
+  discussionOptions();
+}
+function discussOnline(id){
+  // The pop-up uses the same field names as the OMR options, so close those first.
+  document.querySelectorAll('#aiODisc').forEach(el=>el.remove());
+  if(typeof assignmentDiscussionPdf!=='function')return notify('Discussion PDF is not available. Please reload the page.');
+  assignmentDiscussionPdf([id],O.tests.find(a=>a.id===id)?.title);
+}
+
 /* ---------- error bank ---------- */
 // A question stays in a student's error bank while the latest try was wrong or skipped.
 async function errorBank(){
@@ -421,6 +544,8 @@ Object.assign(window,{
   aisseeOmrPanel:panel,aisseeOmrCreate:safe(create),aisseeOmr:safe(list),aisseeOmrOpen:safe(open),aisseeOmrDelete:safe(removeExam),
   aisseeOmrPrint:printSet,aisseeOmrKey:answerKey,aisseeOmrSetKey:safe(setKey),aisseeOmrFile:readFile,aisseeOmrFix:fix,aisseeOmrSave:safe(saveResults),
   aisseeOmrMarks:exportMarks,aisseeOmrRemove:safe(removeResult),aisseeOmrDiscussion:discussionOptions,aisseeOmrDiscussionGo:safe(discussion),
+  aisseeDiscussPick:safe(discussPick),aisseeDiscussFilter:discussFilter,aisseeDiscussSet:discussSet,aisseeDiscussTick:discussTick,
+  aisseeDiscussAll:discussAll,aisseeDiscussMake:safe(discussMake),aisseeDiscuss:safe(discussTab),aisseeDiscussOmr:safe(discussOmr),aisseeDiscussOnline:discussOnline,
   aisseeErrorBank:safe(errorBank),aisseeErrorBack:drawBank,aisseeErrorStudent:studentErrors,aisseeErrorPaper:safe(errorPaper)
 });
 })();

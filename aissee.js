@@ -115,6 +115,7 @@ async function home(level){
     <button onclick="aisseeTestForm('PRACTICE')">+ Practice Assignment</button>
     <button onclick="aisseeTests()">📊 Tests & Results</button>
     <button onclick="aisseeOmr()" style="background:#0f766e">🧾 OMR Exams</button>
+    <button onclick="aisseeDiscussPick()" style="background:#6d28d9">📽 Discuss PDF</button>
     <button onclick="aisseeErrorBank()" style="background:#b91c1c">⚠ Error Bank</button>
   </div><p class="small muted">Language: ${as?'English + Assamese':'English only'} · Full mock test: ${cfg().minutes} minutes</p></div>
   <div class="card"><h2>Subjects</h2><div style="overflow:auto"><table><thead><tr><th>Subject</th><th>In exam</th><th>Marks each</th><th>Total marks</th><th>In bank</th><th>Lessons</th><th></th></tr></thead><tbody>
@@ -726,7 +727,7 @@ async function deleteTest(id){
 
 // Shared with aissee-omr.js
 window.__aissee={S,cfg,t,E,math,must,fetchAll,chunks,page,back,textFor,hasLang,shuffle,guard,LETTERS,LANG_NAMES,
-  load,loadClasses,loadStudents,paperHead,HEAD_CSS,FOOTER,isLanguage,secLang,inLesson,testForm,drawStudents,drawSubjects,drawPicker,pick};
+  load,loadClasses,loadStudents,lessonOptions,lessonPath,typeset,paperHead,HEAD_CSS,FOOTER,isLanguage,secLang,inLesson,testForm,drawStudents,drawSubjects,drawPicker,pick};
 Object.assign(window,{
   aisseeHome:guard(home),aisseeNewSubject:newSubject,aisseeSubject:subjectPage,aisseeSaveSubject:guard(saveSubject),aisseeDeleteSubject:guard(deleteSubject),
   aisseeAddLesson:guard(addLesson),aisseeRenameLesson:guard(renameLesson),aisseeDeleteLesson:guard(deleteLesson),

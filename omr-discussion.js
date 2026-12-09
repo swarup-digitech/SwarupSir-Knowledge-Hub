@@ -268,14 +268,19 @@ function answerPage(it,idx,total,D,o){
     .replace('<div class="wh">','<div class="wh"><span class="sn" style="background:#bbf7d0;color:#14532d">✓ Answer</span>');
 }
 function docHtml(D,o){
+  const html=docPages(D,o);
+  return D.items.some(i=>i.row&&i.row.aissee_question_id)?html.replace('</style>','.qt{white-space:pre-line}.qi{height:80mm;width:auto}</style>'):html;
+}
+function docPages(D,o){
   let list=D.bankMode?D.items:D.items.filter(it=>o.which==='all'||it.wrong.length+it.skip.length>0);
   if(!D.bankMode){list.sort((a,b)=>a.first-b.first);
     if(o.order==='most')list.sort((a,b)=>(b.wrong.length+b.skip.length)-(a.wrong.length+a.skip.length)||a.first-b.first);}
   const wide=o.shape==='wide';const W=297,H=wide?167:210;
-  const pages=[brandCover(D,o,list),D.bankMode?bankCoverPage(list,D):coverPage(list,D,o)];const shown=new Set();
+  const pages=[brandCover(D,o,list),...(D.noIndex?[]:[D.bankMode?bankCoverPage(list,D):coverPage(list,D,o)])];const shown=new Set();
   list.forEach((it,i)=>{const p=passageOf(it.row||{});const pk=p.id||p.title;
     if(p.text&&pk&&!shown.has(pk)){shown.add(pk);pages.push(passagePage(p,D));}
     pages.push(questionPage(it,i+1,list.length,D,o));
+    if(it.next)pages.push(questionPage({...it,row:it.next},i+1,list.length,D,o));   // second language on its own page
     if(D.bankMode&&o.ansPage)pages.push(answerPage(it,i+1,list.length,D,o));});
   if(D.bankMode&&o.key)pages.push(...answerKeyPages(list,D));
   const css=`@page{size:${W}mm ${H}mm;margin:0}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
