@@ -41,7 +41,7 @@ async function call(dry){
   const o=opts();
   if(!ST.pick.size)throw new Error('Select at least one student.');
   if(!o.clear.tests&&!o.clear.omr&&!o.clear.errorbank&&!o.remove&&!o.delLogin)throw new Error('Tick at least one thing to clear.');
-  const r=await sb.rpc('session_reset',{p_student_ids:[...ST.pick],p_clear:o.clear,p_remove:o.remove,p_delete_login:o.delLogin,p_skip_balance:o.skip,p_dry_run:dry,p_label:o.label||null});
+  const r=await sb.rpc('session_reset',{p_student_ids:[...ST.pick],p_clear:o.clear,p_remove:o.remove,p_delete_login:o.delLogin,p_skip_balance:o.skip,p_dry_run:dry,p_label:o.label||null,p_captcha:CID});
   if(r.error)throw r.error;return r.data;
 }
 function show(d){
@@ -124,27 +124,33 @@ async function begin(){
   paint();
   ['esTests','esOmr','esEb','esRemove','esLogin','esSkip'].forEach(i=>q$(i).addEventListener('change',()=>{ST.ok=false;q$('esGo').disabled=true;q$('esOut').innerHTML=''}));
 }
-/* ---- email OTP gate ---- */
-let MAIL='';
-async function otpStep(){
-  const b=q$('esBody');
-  try{const u=await sb.auth.getUser();MAIL=u?.data?.user?.email||''}catch(_){}
-  if(!MAIL){b.innerHTML='<div class="notice">Your login has no email address, so the code cannot be sent.</div>';return}
-  b.innerHTML=`<div class="notice">For safety, a 6-digit code will be sent to <b>${e(MAIL.replace(/^(.).*(@.*)$/,'$1***$2'))}</b>. Enter it to continue.</div>
-   <div class="actions" style="margin-top:10px"><button id="esSend" onclick="endSessionSend()">Send code to my email</button></div>
-   <div id="esOtpBox" style="display:none;margin-top:10px"><label>Code from email</label><div class="actions"><input id="esCode" inputmode="numeric" maxlength="8" placeholder="123456" style="max-width:160px"><button onclick="endSessionVerify()">Verify</button></div></div><div id="esOtpMsg" class="small" style="margin-top:8px"></div>`;
+/* ---- captcha gate ---- */
+let CID=null;
+function drawCaptcha(text){
+  const cv=q$('esCv');if(!cv)return;const x=cv.getContext('2d');x.clearRect(0,0,cv.width,cv.height);
+  x.fillStyle='#f1f5f9';x.fillRect(0,0,cv.width,cv.height);
+  for(let i=0;i<7;i++){x.strokeStyle='hsl('+Math.random()*360+',50%,55%)';x.lineWidth=1+Math.random()*1.5;x.beginPath();x.moveTo(Math.random()*cv.width,Math.random()*cv.height);x.lineTo(Math.random()*cv.width,Math.random()*cv.height);x.stroke();}
+  for(let i=0;i<text.length;i++){x.save();x.translate(18+i*27,30+Math.random()*8);x.rotate((Math.random()-.5)*.6);x.font='bold '+(26+Math.random()*6)+'px Arial';x.fillStyle='hsl('+Math.random()*360+',60%,30%)';x.fillText(text[i],0,0);x.restore();}
+  for(let i=0;i<60;i++){x.fillStyle='rgba(0,0,0,.25)';x.fillRect(Math.random()*cv.width,Math.random()*cv.height,2,2);}
 }
-root.endSessionSend=async()=>{
-  const m=q$('esOtpMsg'),b=q$('esSend');b.disabled=true;m.textContent='Sending…';
-  const r=await sb.auth.signInWithOtp({email:MAIL,options:{shouldCreateUser:false}});
-  if(r.error){m.innerHTML='<span style="color:#b91c1c">'+e(r.error.message)+'</span>';b.disabled=false;return}
-  q$('esOtpBox').style.display='block';m.textContent='Code sent. It is valid for 10 minutes. Check Inbox and Spam.';
-  setTimeout(()=>{b.disabled=false;b.textContent='Send again'},30000);
-};
+async function newCaptcha(){
+  const m=q$('esOtpMsg');if(m)m.textContent='';const c=q$('esCode');if(c)c.value='';
+  const r=await sb.rpc('session_captcha_new');
+  if(r.error){if(m)m.innerHTML='<span style="color:#b91c1c">'+e(/does not exist|schema cache|Could not find/i.test(r.error.message||'')?'Run sql/core/END_SESSION_RESET.sql once in Supabase SQL Editor first.':r.error.message)+'</span>';return}
+  CID=r.data.id;drawCaptcha(r.data.text);
+}
+function otpStep(){
+  CID=null;
+  q$('esBody').innerHTML=`<div class="notice">For safety, solve this captcha to continue. Type the letters and numbers you see.</div>
+   <div class="actions" style="margin-top:10px;align-items:center"><canvas id="esCv" width="160" height="48" style="border:1px solid #cbd5e1;border-radius:8px"></canvas><button class="secondary" onclick="endSessionNewCaptcha()">↻ New</button></div>
+   <div class="actions" style="margin-top:8px"><input id="esCode" maxlength="8" placeholder="Type here" autocomplete="off" style="max-width:170px;text-transform:uppercase"><button onclick="endSessionVerify()">Verify</button></div><div id="esOtpMsg" class="small" style="margin-top:8px"></div>`;
+  newCaptcha();
+}
+root.endSessionNewCaptcha=newCaptcha;
 root.endSessionVerify=async()=>{
-  const m=q$('esOtpMsg'),t=(q$('esCode').value||'').trim();if(!t)return;m.textContent='Checking…';
-  const r=await sb.auth.verifyOtp({email:MAIL,token:t,type:'email'});
-  if(r.error){m.innerHTML='<span style="color:#b91c1c">Wrong or expired code. '+e(r.error.message)+'</span>';return}
+  const m=q$('esOtpMsg'),t=(q$('esCode').value||'').trim();if(!t||!CID)return;m.textContent='Checking…';
+  const r=await sb.rpc('session_captcha_check',{p_id:CID,p_answer:t});
+  if(r.error||!r.data){m.innerHTML='<span style="color:#b91c1c">Wrong captcha. Try again.</span>';newCaptcha();return}
   q$('esBody').innerHTML='Loading…';begin();
 };
 root.endSessionOpen=open;
@@ -157,7 +163,7 @@ function zone(){
   let z=q$('esZone');
   if(!z){z=document.createElement('div');z.id='esZone';
     z.style.cssText='position:fixed;left:8px;bottom:14px;z-index:9000;width:136px;border:2px solid #dc2626;background:#fef2f2;border-radius:12px;padding:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);font-size:12px';
-    z.innerHTML='<div style="color:#991b1b;font-weight:800;margin-bottom:6px">⚠ Danger zone</div><button onclick="endSessionOpen()" style="background:#b91c1c;color:#fff;border:0;width:100%;font-weight:700;padding:8px 4px;border-radius:8px;cursor:pointer">🔄 End Session / New Session</button><div style="color:#7f1d1d;margin-top:4px">Email code needed</div>';
+    z.innerHTML='<div style="color:#991b1b;font-weight:800;margin-bottom:6px">⚠ Danger zone</div><button onclick="endSessionOpen()" style="background:#b91c1c;color:#fff;border:0;width:100%;font-weight:700;padding:8px 4px;border-radius:8px;cursor:pointer">🔄 End Session / New Session</button><div style="color:#7f1d1d;margin-top:4px">Captcha needed</div>';
     document.body.appendChild(z);}
   return z;
 }
