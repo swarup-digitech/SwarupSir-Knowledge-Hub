@@ -397,7 +397,7 @@ function loadTeacherApp(){
                             of.onload=of.onerror=()=>{
                               // V35: most-missed questions + Discussion PDF (optional)
                               const mm=document.createElement("script");
-                              mm.src="most-missed.js?v=2";
+                              mm.src="most-missed.js?v=2";{const es=document.createElement("script");es.src="end-session.js?v=1";document.head.appendChild(es)}
                               mm.onload=mm.onerror=()=>{try{window.jnvstWord12Install&&jnvstWord12Install()}catch(_){}window.__teacherAppLoaded=true;resolve()};
                               document.head.appendChild(mm);
                             };

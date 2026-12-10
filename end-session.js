@@ -1,0 +1,129 @@
+/* End Session / Start New Session  (JNVST + School)
+   Needs sql/core/END_SESSION_RESET.sql (run once).  Open with  endSessionOpen()
+   Fee records are never touched. */
+(function(root){
+'use strict';
+const q$=id=>document.getElementById(id);
+const e=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const say=m=>{try{(root.notify||alert)(m)}catch(_){alert(m)}};
+const ST={classes:[],students:[],pick:new Set(),cls:'',ok:false,backedUp:false};
+const DATA_TABLES={
+  tests:['attempts','assignment_students','mock_test_attempts','mock_test_students','school_assessment_students','school_answer_submissions'],
+  omr:['omr_responses','aissee_omr_results','school_paper_results','school_paper_answers','school_descriptive_grades'],
+  errorbank:['student_question_performance','school_student_question_performance']};
+const LABEL={attempts:'Online tests (attempts)',assignment_students:'Assigned tests',mock_test_attempts:'Mock test attempts',mock_test_students:'Mock tests assigned',school_assessment_students:'School tests assigned',school_answer_submissions:'School answer sheets',omr_responses:'OMR answers',aissee_omr_results:'AISSEE OMR results',school_paper_results:'School paper results',school_paper_answers:'School paper answers',school_descriptive_grades:'Descriptive grades',student_question_performance:'Error bank (JNVST)',school_student_question_performance:'Error bank (School)',class_membership:'Removed from classes',kept_because_of_fee_record:'Names kept (fee record exists)',logins_deleted:'Logins deleted'};
+
+async function uid(){const r=await sb.auth.getUser();return r?.data?.user?.id}
+async function load(){
+  const me=await uid();
+  const cr=await sb.from('classes').select('id,name,course').eq('teacher_id',me).order('name');if(cr.error)throw cr.error;
+  ST.classes=cr.data||[];
+  const ids=ST.classes.map(c=>c.id);let cs=[];
+  for(let i=0;i<ids.length;i+=50){const r=await sb.from('class_students').select('class_id,student_id').in('class_id',ids.slice(i,i+50));if(r.error)throw r.error;cs=cs.concat(r.data||[]);}
+  const sids=[...new Set(cs.map(x=>x.student_id))];let pr=[];
+  for(let i=0;i<sids.length;i+=100){const r=await sb.from('profiles').select('id,full_name,roll_no').in('id',sids.slice(i,i+100));if(r.error)throw r.error;pr=pr.concat(r.data||[]);}
+  const pm=new Map(pr.map(p=>[p.id,p])),cm=new Map(ST.classes.map(c=>[c.id,c]));
+  const by=new Map();
+  cs.forEach(x=>{const p=pm.get(x.student_id);if(!p)return;let o=by.get(p.id);if(!o)by.set(p.id,o={id:p.id,name:p.full_name||'',roll:p.roll_no||'',classes:[],classIds:[]});o.classes.push(cm.get(x.class_id)?.name||'');o.classIds.push(x.class_id)});
+  ST.students=[...by.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
+function shown(){return ST.students.filter(s=>!ST.cls||s.classIds.includes(ST.cls))}
+function paint(){
+  const box=q$('esRows');if(!box)return;const rows=shown();
+  box.innerHTML=rows.map(s=>`<label style="display:flex;gap:10px;align-items:center;padding:6px 8px;border-bottom:1px solid #e2e8f0;cursor:pointer"><input type="checkbox" style="width:20px;height:20px" ${ST.pick.has(s.id)?'checked':''} onchange="endSessionTick('${s.id}',this.checked)"><b>${e(s.name)}</b><span class="small muted">${e(s.roll?'Roll '+s.roll+' · ':'')}${e(s.classes.join(', '))}</span></label>`).join('')||'<div class="muted">No students.</div>';
+  const c=q$('esCount');if(c)c.textContent=ST.pick.size+' selected';
+}
+function opts(){
+  return {clear:{tests:!!q$('esTests')?.checked,omr:!!q$('esOmr')?.checked,errorbank:!!q$('esEb')?.checked},
+    remove:!!q$('esRemove')?.checked,delLogin:!!q$('esLogin')?.checked,skip:!!q$('esSkip')?.checked,label:(q$('esLabel')?.value||'').trim()};
+}
+async function call(dry){
+  const o=opts();
+  if(!ST.pick.size)throw new Error('Select at least one student.');
+  if(!o.clear.tests&&!o.clear.omr&&!o.clear.errorbank&&!o.remove)throw new Error('Tick at least one thing to clear.');
+  const r=await sb.rpc('session_reset',{p_student_ids:[...ST.pick],p_clear:o.clear,p_remove:o.remove,p_delete_login:o.remove&&o.delLogin,p_skip_balance:o.skip,p_dry_run:dry,p_label:o.label||null});
+  if(r.error)throw r.error;return r.data;
+}
+function show(d){
+  const rows=Object.entries(d.counts||{}).map(([k,v])=>`<tr><td>${e(LABEL[k]||k)}</td><td style="text-align:right"><b>${v}</b></td></tr>`).join('');
+  const sk=(d.skipped_with_balance||[]);
+  return `<div class="${d.dry_run?'notice':'success'}"><b>${d.students} student(s)</b> ${d.dry_run?'will be reset.':'were reset.'}</div>
+   <table style="margin-top:8px"><tbody>${rows||'<tr><td class="muted">Nothing to clear.</td></tr>'}</tbody></table>
+   ${sk.length?`<div class="notice small" style="margin-top:8px"><b>Skipped (balance fee is due, data kept):</b> ${e(sk.join(', '))}</div>`:''}
+   <div class="small muted" style="margin-top:6px">Fee accounts and payments are never changed.</div>`;
+}
+async function preview(){
+  const b=q$('esOut');b.innerHTML='Counting…';
+  try{const d=await call(true);b.innerHTML=show(d);ST.ok=true;q$('esGo').disabled=false;}
+  catch(x){ST.ok=false;b.innerHTML=`<div class="notice">${e(/does not exist|schema cache|Could not find/i.test(x.message||'')?'Run sql/core/END_SESSION_RESET.sql once in Supabase SQL Editor first.':(x.message||x))}</div>`}
+}
+async function allRows(t,ids){
+  let out=[];
+  for(let i=0;i<ids.length;i+=80){
+    for(let from=0;;from+=1000){
+      const r=await sb.from(t).select('*').in('student_id',ids.slice(i,i+80)).range(from,from+999);
+      if(r.error)return out.length?out:null;           // table missing -> skip
+      out=out.concat(r.data||[]);if((r.data||[]).length<1000)break;
+    }
+  }return out;
+}
+async function backup(){
+  if(typeof skhLib==='function')await skhLib('xlsx');
+  if(!root.XLSX)throw new Error('Excel library did not load. Check internet and try again.');
+  const o=opts(),ids=[...ST.pick],wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(ST.students.filter(s=>ST.pick.has(s.id)).map(s=>({Name:s.name,Roll:s.roll,Class:s.classes.join(', '),ID:s.id}))),'Students');
+  const fa=await allRows('student_fee_accounts',ids),fp=await allRows('student_fee_payments',ids);
+  if(fa)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(fa.length?fa:[{note:'none'}]),'Fee accounts');
+  if(fp)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(fp.length?fp:[{note:'none'}]),'Fee payments');
+  for(const k of ['tests','omr','errorbank'])if(o.clear[k])for(const t of DATA_TABLES[k]){
+    const rows=await allRows(t,ids);if(!rows||!rows.length)continue;
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.map(r=>{const c={};Object.keys(r).forEach(h=>{c[h]=typeof r[h]==='object'&&r[h]!==null?JSON.stringify(r[h]):r[h]});return c})),t.slice(0,31));
+  }
+  XLSX.writeFile(wb,'Session_Backup_'+(o.label||new Date().toISOString().slice(0,10)).replace(/[^\w.-]+/g,'_')+'.xlsx');
+}
+async function go(){
+  const w=(q$('esWord')?.value||'').trim();
+  if(w!=='RESET')return say('Type RESET (capital letters) to confirm.');
+  const b=q$('esOut'),btn=q$('esGo');btn.disabled=true;
+  try{
+    b.innerHTML='Downloading the Excel backup…';await backup();
+    b.innerHTML='Resetting…';const d=await call(false);
+    b.innerHTML=show(d)+'<div class="success" style="margin-top:8px">Done. The backup Excel file was saved to your Downloads.</div>';
+    ST.pick.clear();ST.ok=false;await load();paint();
+  }catch(x){console.error(x);b.innerHTML=`<div class="notice">Stopped: ${e(x.message||x)}. Nothing more was deleted.</div>`;btn.disabled=false}
+}
+async function open(){
+  const old=q$('esDlg');if(old)old.remove();
+  const d=document.createElement('div');d.id='esDlg';
+  d.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:99990;display:flex;align-items:center;justify-content:center;padding:14px';
+  d.innerHTML=`<div class="card" style="max-width:1000px;width:100%;margin:0;max-height:94vh;overflow:auto">
+   <div style="display:flex;justify-content:space-between;gap:10px"><div><h2 style="margin:0">🔄 End Session / Start New Session</h2><div class="small muted">Clear old data of chosen students. Fee records, total collection and balance are never touched.</div></div><button class="secondary" onclick="document.getElementById('esDlg').remove()">Close</button></div>
+   <div id="esBody" class="muted" style="margin-top:10px">Loading…</div></div>`;
+  document.body.appendChild(d);
+  try{await load()}catch(x){q$('esBody').innerHTML=`<div class="notice">${e(x.message||x)}</div>`;return}
+  q$('esBody').innerHTML=`<div class="grid">
+    <div><label>Show class / group</label><select id="esCls" onchange="endSessionClass(this.value)"><option value="">All students</option>${ST.classes.map(c=>`<option value="${c.id}">${e(c.name)}</option>`).join('')}</select></div>
+    <div><label>Old session name (for your record)</label><input id="esLabel" placeholder="e.g. 2026-27"></div></div>
+   <div class="actions" style="margin:8px 0;align-items:center"><button class="secondary" onclick="endSessionAll(true)">Tick all shown</button><button class="secondary" onclick="endSessionAll(false)">Clear ticks</button><span id="esCount" class="small muted"></span></div>
+   <div id="esRows" style="max-height:230px;overflow:auto;border:1px solid #e2e8f0;border-radius:10px"></div>
+   <h3 style="margin:14px 0 4px">What to clear</h3>
+   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="esTests" checked> Online tests, answers and assignments</label>
+   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="esOmr" checked> OMR results, school paper results and grades</label>
+   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="esEb" checked> Error bank (mistake lists)</label>
+   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="esRemove"> Also remove students from their classes / groups (they will not appear in the new session)</label>
+   <label style="display:flex;gap:8px;align-items:center;margin-left:26px"><input type="checkbox" id="esLogin"> …and delete login too (only students with no fee record)</label>
+   <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="esSkip" checked> Skip students who still have balance fee (keep their data)</label>
+   <div class="actions" style="margin-top:12px"><button onclick="endSessionPreview()">1. Show what will be cleared</button></div>
+   <div id="esOut" style="margin-top:8px"></div>
+   <div class="card" style="border:2px solid #dc2626;background:#fef2f2;margin-top:10px">
+     <b>2. Confirm</b><div class="small muted">An Excel backup downloads first, then data is deleted. This cannot be undone.</div>
+     <div class="actions" style="margin-top:6px;align-items:center"><input id="esWord" placeholder="Type RESET" style="max-width:160px"><button id="esGo" class="danger" disabled onclick="endSessionGo()">Backup &amp; Reset</button></div></div>`;
+  paint();
+  ['esTests','esOmr','esEb','esRemove','esLogin','esSkip'].forEach(i=>q$(i).addEventListener('change',()=>{ST.ok=false;q$('esGo').disabled=true;q$('esOut').innerHTML=''}));
+}
+root.endSessionOpen=open;
+root.endSessionTick=(id,on)=>{on?ST.pick.add(id):ST.pick.delete(id);ST.ok=false;const g=q$('esGo');if(g)g.disabled=true;q$('esOut').innerHTML='';const c=q$('esCount');if(c)c.textContent=ST.pick.size+' selected'};
+root.endSessionAll=on=>{shown().forEach(s=>on?ST.pick.add(s.id):ST.pick.delete(s.id));ST.ok=false;q$('esGo').disabled=true;q$('esOut').innerHTML='';paint()};
+root.endSessionClass=v=>{ST.cls=v;paint()};
+root.endSessionPreview=preview;root.endSessionGo=go;
+})(window);
