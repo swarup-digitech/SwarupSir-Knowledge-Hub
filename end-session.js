@@ -54,7 +54,7 @@ function show(d){
 }
 async function preview(){
   const b=q$('esOut');b.innerHTML='Counting…';
-  try{const d=await call(true);b.innerHTML=show(d);ST.ok=true;q$('esGo').disabled=false;}
+  try{const d=await call(true);b.innerHTML=show(d);ST.ok=true;}
   catch(x){ST.ok=false;b.innerHTML=`<div class="notice">${e(/does not exist|schema cache|Could not find/i.test(x.message||'')?'Run sql/core/END_SESSION_RESET.sql once in Supabase SQL Editor first.':(x.message||x))}</div>`}
 }
 async function allRows(t,ids){
@@ -67,30 +67,47 @@ async function allRows(t,ids){
     }
   }return out;
 }
-async function backup(){
+async function backup(step){step=step||(()=>{});
   if(typeof skhLib==='function')await skhLib('xlsx');
   if(!root.XLSX)throw new Error('Excel library did not load. Check internet and try again.');
   const o=opts(),ids=[...ST.pick],wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(ST.students.filter(s=>ST.pick.has(s.id)).map(s=>({Name:s.name,Roll:s.roll,Class:s.classes.join(', '),ID:s.id}))),'Students');
-  const fa=await allRows('student_fee_accounts',ids),fp=await allRows('student_fee_payments',ids);
+  const jobs=['student_fee_accounts','student_fee_payments'];['tests','omr','errorbank'].forEach(k=>{if(o.clear[k])DATA_TABLES[k].forEach(t=>jobs.push(t))});let done=0;
+  step('Backup: reading fee records (0/'+jobs.length+')');
+  const fa=await allRows('student_fee_accounts',ids);step('Backup: reading data (1/'+jobs.length+')');const fp=await allRows('student_fee_payments',ids);done=2;
   if(fa)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(fa.length?fa:[{note:'none'}]),'Fee accounts');
   if(fp)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(fp.length?fp:[{note:'none'}]),'Fee payments');
   for(const k of ['tests','omr','errorbank'])if(o.clear[k])for(const t of DATA_TABLES[k]){
-    const rows=await allRows(t,ids);if(!rows||!rows.length)continue;
+    step('Backup: reading '+(LABEL[t]||t)+' ('+(++done-1)+'/'+jobs.length+')');const rows=await allRows(t,ids);if(!rows||!rows.length)continue;
     XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.map(r=>{const c={};Object.keys(r).forEach(h=>{c[h]=typeof r[h]==='object'&&r[h]!==null?JSON.stringify(r[h]):r[h]});return c})),t.slice(0,31));
   }
   XLSX.writeFile(wb,'Session_Backup_'+(o.label||new Date().toISOString().slice(0,10)).replace(/[^\w.-]+/g,'_')+'.xlsx');
 }
+function prog(n,msg,bad){
+  const b=q$('esProg');if(!b)return;
+  const names=['1. Excel backup','2. Clearing data','3. Done'];
+  b.innerHTML=`<div style="display:flex;gap:6px;flex-wrap:wrap;margin:8px 0">${names.map((t,i)=>`<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:700;background:${i+1<n||n>=3&&!bad?'#bbf7d0':i+1===n?(bad?'#fecaca':'#fde68a'):'#e2e8f0'}">${i+1<n||n>=3&&!bad?'✔ ':''}${t}</span>`).join('')}</div>
+  <div style="height:8px;background:#e2e8f0;border-radius:6px;overflow:hidden"><div style="height:100%;width:${bad?100:Math.min(100,(n-1)*50+25)}%;background:${bad?'#dc2626':'#16a34a'};${bad||n>=3?'':'animation:esPulse 1s infinite alternate'}"></div></div>
+  <div style="margin-top:8px;font-weight:700;color:${bad?'#b91c1c':'#0f172a'}">${bad?'':n<3?'⏳ ':''}${e(msg)}</div>${n<3&&!bad?'<div class="small muted">This can take a minute for many students. Please wait. Do not close or refresh this page.</div>':''}`;
+  b.scrollIntoView({block:'nearest'});
+}
 async function go(){
-  const w=(q$('esWord')?.value||'').trim();
-  if(w!=='RESET')return say('Type RESET (capital letters) to confirm.');
-  const b=q$('esOut'),btn=q$('esGo');btn.disabled=true;
+  const w=(q$('esWord')?.value||'').trim(),btn=q$('esGo'),b=q$('esOut');
+  if(!ST.ok){prog(1,'First click the button "1. Show what will be cleared" above, check the numbers, then come back here.',true);return}
+  if(w!=='RESET'){prog(1,'Type the word RESET (capital letters) in the box, then click again.',true);return}
+  if(!document.getElementById('esStyle')){const st=document.createElement('style');st.id='esStyle';st.textContent='@keyframes esPulse{from{opacity:.45}to{opacity:1}}';document.head.appendChild(st)}
+  btn.disabled=true;const t0=Date.now();
+  const tick=setInterval(()=>{const m=q$('esTime');if(m)m.textContent=Math.round((Date.now()-t0)/1000)+' sec'},500);
+  prog(1,'Starting… preparing the Excel backup');
   try{
-    b.innerHTML='Downloading the Excel backup…';await backup();
-    b.innerHTML='Resetting…';const d=await call(false);
-    b.innerHTML=show(d)+'<div class="success" style="margin-top:8px">Done. The backup Excel file was saved to your Downloads.</div>';
+    await backup(m=>prog(1,m));
+    prog(2,'Backup downloaded. Now clearing the data…');
+    const d=await call(false);
+    prog(3,'Finished. '+d.students+' student(s) reset. The backup Excel file is in your Downloads.');
+    b.innerHTML=show(d);
     ST.pick.clear();ST.ok=false;await load();paint();
-  }catch(x){console.error(x);b.innerHTML=`<div class="notice">Stopped: ${e(x.message||x)}. Nothing more was deleted.</div>`;btn.disabled=false}
+  }catch(x){console.error(x);prog(1,'Stopped: '+(x.message||x)+'. Nothing was deleted after this point. You can try again.',true);btn.disabled=false}
+  finally{clearInterval(tick)}
 }
 async function open(){
   const old=q$('esDlg');if(old)old.remove();
@@ -120,9 +137,9 @@ async function begin(){
    <div id="esOut" style="margin-top:8px"></div>
    <div class="card" style="border:2px solid #dc2626;background:#fef2f2;margin-top:10px">
      <b>2. Confirm</b><div class="small muted">An Excel backup downloads first, then data is deleted. This cannot be undone.</div>
-     <div class="actions" style="margin-top:6px;align-items:center"><input id="esWord" placeholder="Type RESET" style="max-width:160px"><button id="esGo" class="danger" disabled onclick="endSessionGo()">Backup &amp; Reset</button></div></div>`;
+     <div class="actions" style="margin-top:6px;align-items:center"><input id="esWord" placeholder="Type RESET" style="max-width:160px"><button id="esGo" class="danger" onclick="endSessionGo()">Backup &amp; Reset</button></div><div id="esProg"></div></div>`;
   paint();
-  ['esTests','esOmr','esEb','esRemove','esLogin','esSkip'].forEach(i=>q$(i).addEventListener('change',()=>{ST.ok=false;q$('esGo').disabled=true;q$('esOut').innerHTML=''}));
+  ['esTests','esOmr','esEb','esRemove','esLogin','esSkip'].forEach(i=>q$(i).addEventListener('change',()=>{ST.ok=false;0;q$('esOut').innerHTML=''}));
 }
 /* ---- captcha gate ---- */
 let CID=null;
@@ -154,8 +171,8 @@ root.endSessionVerify=async()=>{
   q$('esBody').innerHTML='Loading…';begin();
 };
 root.endSessionOpen=open;
-root.endSessionTick=(id,on)=>{on?ST.pick.add(id):ST.pick.delete(id);ST.ok=false;const g=q$('esGo');if(g)g.disabled=true;q$('esOut').innerHTML='';const c=q$('esCount');if(c)c.textContent=ST.pick.size+' selected'};
-root.endSessionAll=on=>{shown().forEach(s=>on?ST.pick.add(s.id):ST.pick.delete(s.id));ST.ok=false;q$('esGo').disabled=true;q$('esOut').innerHTML='';paint()};
+root.endSessionTick=(id,on)=>{on?ST.pick.add(id):ST.pick.delete(id);ST.ok=false;const g=q$('esGo');q$('esOut').innerHTML='';const c=q$('esCount');if(c)c.textContent=ST.pick.size+' selected'};
+root.endSessionAll=on=>{shown().forEach(s=>on?ST.pick.add(s.id):ST.pick.delete(s.id));ST.ok=false;0;q$('esOut').innerHTML='';paint()};
 root.endSessionClass=v=>{ST.cls=v;paint()};
 root.endSessionPreview=preview;root.endSessionGo=go;
 /* ---- isolated "Danger zone" box on the left edge (teachers only) ---- */
