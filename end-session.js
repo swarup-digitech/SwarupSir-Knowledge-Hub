@@ -11,7 +11,7 @@ const DATA_TABLES={
   tests:['attempts','assignment_students','mock_test_attempts','mock_test_students','school_assessment_students','school_answer_submissions'],
   omr:['omr_responses','aissee_omr_results','school_paper_results','school_paper_answers','school_descriptive_grades'],
   errorbank:['student_question_performance','school_student_question_performance']};
-const LABEL={attempts:'Online tests (attempts)',assignment_students:'Assigned tests',mock_test_attempts:'Mock test attempts',mock_test_students:'Mock tests assigned',school_assessment_students:'School tests assigned',school_answer_submissions:'School answer sheets',omr_responses:'OMR answers',aissee_omr_results:'AISSEE OMR results',school_paper_results:'School paper results',school_paper_answers:'School paper answers',school_descriptive_grades:'Descriptive grades',student_question_performance:'Error bank (JNVST)',school_student_question_performance:'Error bank (School)',class_membership:'Removed from classes',kept_because_of_fee_record:'Names kept (fee record exists)',logins_deleted:'Logins deleted'};
+const LABEL={attempts:'Online tests (attempts)',assignment_students:'Assigned tests',mock_test_attempts:'Mock test attempts',mock_test_students:'Mock tests assigned',school_assessment_students:'School tests assigned',school_answer_submissions:'School answer sheets',omr_responses:'OMR answers',aissee_omr_results:'AISSEE OMR results',school_paper_results:'School paper results',school_paper_answers:'School paper answers',school_descriptive_grades:'Descriptive grades',student_question_performance:'Error bank (JNVST)',school_student_question_performance:'Error bank (School)',class_membership:'Removed from classes',kept_because_of_fee_record:'Names kept (fee record exists)',logins_deleted:'Logins deleted completely',logins_blocked_fee_kept:'Logins blocked (fee record kept)'};
 
 async function uid(){const r=await sb.auth.getUser();return r?.data?.user?.id}
 async function load(){
@@ -40,8 +40,8 @@ function opts(){
 async function call(dry){
   const o=opts();
   if(!ST.pick.size)throw new Error('Select at least one student.');
-  if(!o.clear.tests&&!o.clear.omr&&!o.clear.errorbank&&!o.remove)throw new Error('Tick at least one thing to clear.');
-  const r=await sb.rpc('session_reset',{p_student_ids:[...ST.pick],p_clear:o.clear,p_remove:o.remove,p_delete_login:o.remove&&o.delLogin,p_skip_balance:o.skip,p_dry_run:dry,p_label:o.label||null});
+  if(!o.clear.tests&&!o.clear.omr&&!o.clear.errorbank&&!o.remove&&!o.delLogin)throw new Error('Tick at least one thing to clear.');
+  const r=await sb.rpc('session_reset',{p_student_ids:[...ST.pick],p_clear:o.clear,p_remove:o.remove,p_delete_login:o.delLogin,p_skip_balance:o.skip,p_dry_run:dry,p_label:o.label||null});
   if(r.error)throw r.error;return r.data;
 }
 function show(d){
@@ -100,6 +100,9 @@ async function open(){
    <div style="display:flex;justify-content:space-between;gap:10px"><div><h2 style="margin:0">🔄 End Session / Start New Session</h2><div class="small muted">Clear old data of chosen students. Fee records, total collection and balance are never touched.</div></div><button class="secondary" onclick="document.getElementById('esDlg').remove()">Close</button></div>
    <div id="esBody" class="muted" style="margin-top:10px">Loading…</div></div>`;
   document.body.appendChild(d);
+  otpStep();
+}
+async function begin(){
   try{await load()}catch(x){q$('esBody').innerHTML=`<div class="notice">${e(x.message||x)}</div>`;return}
   q$('esBody').innerHTML=`<div class="grid">
     <div><label>Show class / group</label><select id="esCls" onchange="endSessionClass(this.value)"><option value="">All students</option>${ST.classes.map(c=>`<option value="${c.id}">${e(c.name)}</option>`).join('')}</select></div>
@@ -111,7 +114,7 @@ async function open(){
    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="esOmr" checked> OMR results, school paper results and grades</label>
    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="esEb" checked> Error bank (mistake lists)</label>
    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="esRemove"> Also remove students from their classes / groups (they will not appear in the new session)</label>
-   <label style="display:flex;gap:8px;align-items:center;margin-left:26px"><input type="checkbox" id="esLogin"> …and delete login too (only students with no fee record)</label>
+   <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="esLogin"> Delete student credentials (user id + password) — login stops working. Fee records stay safe.</label>
    <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" id="esSkip" checked> Skip students who still have balance fee (keep their data)</label>
    <div class="actions" style="margin-top:12px"><button onclick="endSessionPreview()">1. Show what will be cleared</button></div>
    <div id="esOut" style="margin-top:8px"></div>
@@ -121,9 +124,51 @@ async function open(){
   paint();
   ['esTests','esOmr','esEb','esRemove','esLogin','esSkip'].forEach(i=>q$(i).addEventListener('change',()=>{ST.ok=false;q$('esGo').disabled=true;q$('esOut').innerHTML=''}));
 }
+/* ---- email OTP gate ---- */
+let MAIL='';
+async function otpStep(){
+  const b=q$('esBody');
+  try{const u=await sb.auth.getUser();MAIL=u?.data?.user?.email||''}catch(_){}
+  if(!MAIL){b.innerHTML='<div class="notice">Your login has no email address, so the code cannot be sent.</div>';return}
+  b.innerHTML=`<div class="notice">For safety, a 6-digit code will be sent to <b>${e(MAIL.replace(/^(.).*(@.*)$/,'$1***$2'))}</b>. Enter it to continue.</div>
+   <div class="actions" style="margin-top:10px"><button id="esSend" onclick="endSessionSend()">Send code to my email</button></div>
+   <div id="esOtpBox" style="display:none;margin-top:10px"><label>Code from email</label><div class="actions"><input id="esCode" inputmode="numeric" maxlength="8" placeholder="123456" style="max-width:160px"><button onclick="endSessionVerify()">Verify</button></div></div><div id="esOtpMsg" class="small" style="margin-top:8px"></div>`;
+}
+root.endSessionSend=async()=>{
+  const m=q$('esOtpMsg'),b=q$('esSend');b.disabled=true;m.textContent='Sending…';
+  const r=await sb.auth.signInWithOtp({email:MAIL,options:{shouldCreateUser:false}});
+  if(r.error){m.innerHTML='<span style="color:#b91c1c">'+e(r.error.message)+'</span>';b.disabled=false;return}
+  q$('esOtpBox').style.display='block';m.textContent='Code sent. It is valid for 10 minutes. Check Inbox and Spam.';
+  setTimeout(()=>{b.disabled=false;b.textContent='Send again'},30000);
+};
+root.endSessionVerify=async()=>{
+  const m=q$('esOtpMsg'),t=(q$('esCode').value||'').trim();if(!t)return;m.textContent='Checking…';
+  const r=await sb.auth.verifyOtp({email:MAIL,token:t,type:'email'});
+  if(r.error){m.innerHTML='<span style="color:#b91c1c">Wrong or expired code. '+e(r.error.message)+'</span>';return}
+  q$('esBody').innerHTML='Loading…';begin();
+};
 root.endSessionOpen=open;
 root.endSessionTick=(id,on)=>{on?ST.pick.add(id):ST.pick.delete(id);ST.ok=false;const g=q$('esGo');if(g)g.disabled=true;q$('esOut').innerHTML='';const c=q$('esCount');if(c)c.textContent=ST.pick.size+' selected'};
 root.endSessionAll=on=>{shown().forEach(s=>on?ST.pick.add(s.id):ST.pick.delete(s.id));ST.ok=false;q$('esGo').disabled=true;q$('esOut').innerHTML='';paint()};
 root.endSessionClass=v=>{ST.cls=v;paint()};
 root.endSessionPreview=preview;root.endSessionGo=go;
+/* ---- isolated "Danger zone" box on the left edge (teachers only) ---- */
+function zone(){
+  let z=q$('esZone');
+  if(!z){z=document.createElement('div');z.id='esZone';
+    z.style.cssText='position:fixed;left:8px;bottom:14px;z-index:9000;width:136px;border:2px solid #dc2626;background:#fef2f2;border-radius:12px;padding:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);font-size:12px';
+    z.innerHTML='<div style="color:#991b1b;font-weight:800;margin-bottom:6px">⚠ Danger zone</div><button onclick="endSessionOpen()" style="background:#b91c1c;color:#fff;border:0;width:100%;font-weight:700;padding:8px 4px;border-radius:8px;cursor:pointer">🔄 End Session / New Session</button><div style="color:#7f1d1d;margin-top:4px">Email code needed</div>';
+    document.body.appendChild(z);}
+  return z;
+}
+let _role=null;
+async function check(){
+  try{
+    const u=(await sb.auth.getUser())?.data?.user;
+    if(!u){_role=null}else if(!_role||_role.id!==u.id){const r=await sb.from('profiles').select('role').eq('id',u.id).maybeSingle();_role={id:u.id,role:r?.data?.role}}
+    const on=_role&&_role.role==='teacher'&&!q$('esDlg'),z=q$('esZone');
+    if(on)zone().style.display='block';else if(z)z.style.display='none';
+  }catch(_){}
+}
+setInterval(check,2500);check();
 })(window);
