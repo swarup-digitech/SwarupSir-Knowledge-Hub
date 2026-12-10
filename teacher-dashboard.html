@@ -2617,7 +2617,7 @@ async function previewModelAnswerKey(){
 /* ===== Review & Edit Paper (before the PDF is finalised) =====
    Teacher can edit a question (saved straight into the Question Bank), replace it with another
    bank question, remove it, or add one. Every change is also saved to the paper in Previous Papers. */
-function gpRvLang(){return window._generatedBankPaper?.lang||'EN'}
+function gpRvLang(){return window._gpRvView||'BOTH'}
 function gpRvTextHtml(q,bs){
   const lang=gpRvLang();
   let en=String(q.question_text_en||'').trim(),as=String(q.question_text_as||'').trim();
@@ -2688,7 +2688,7 @@ function gpRvRender(){
   m.innerHTML=`<div style="max-width:1000px;margin:0 auto;background:#f8fafc;border-radius:14px;padding:14px 16px;box-shadow:0 10px 40px rgba(0,0,0,.3)">
     <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:center;position:sticky;top:-14px;background:#f8fafc;padding:8px 0;z-index:2;border-bottom:1px solid #e2e8f0">
       <div><b style="font-size:18px">✏ Review & Edit Paper</b><div class="small muted">${qbEsc(p.title||'')} · ${p.selected.length} questions · <b style="color:${ok?'#15803d':'#b45309'}">${sum} / ${tgt} marks</b>${ok?'':' — total differs from the target'}</div><div class="small" id="gpRvStatus" style="margin-top:2px">Edits are saved to the Question Bank automatically.</div></div>
-      <div class="actions" style="margin:0"><button type="button" class="secondary" onclick="gpRvPicker('add')">+ Add question</button><button type="button" onclick="gpRvDone()">✔ Done — continue to PDF</button><button type="button" class="secondary" onclick="gpRvClose()">Close</button></div>
+      <div class="actions" style="margin:0;align-items:center"><label class="small" style="margin:0">Show <select style="width:auto" onchange="window._gpRvView=this.value;gpRvRender()"><option value="BOTH" ${gpRvLang()==='BOTH'?'selected':''}>English + Assamese</option><option value="EN" ${gpRvLang()==='EN'?'selected':''}>English</option><option value="AS" ${gpRvLang()==='AS'?'selected':''}>Assamese</option></select></label><button type="button" class="secondary" onclick="gpRvPicker('add')">+ Add question</button><button type="button" onclick="gpRvDone()">✔ Done — continue to PDF</button><button type="button" class="secondary" onclick="gpRvClose()">Close</button></div>
     </div>
     ${cards||'<div class="notice" style="margin-top:12px">No questions in this paper. Use “Add question”.</div>'}
   </div>`;
@@ -3068,4 +3068,4 @@ async function ddCreate0(){
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
-</script><script src="end-session.js?v=1"></script><script src="school-performance.js?v=2"></script><script src="school-blueprint.js?v=2"></script></body></html>
+</script><script src="end-session.js?v=1"></script><script src="school-performance.js?v=3"></script><script src="school-blueprint.js?v=2"></script></body></html>

@@ -49,7 +49,7 @@ window.spSetBarHtml=function(){
   const p=window._generatedBankPaper,lk=!!(p&&p.setsLocked);
   return `<div id="spSetBar" style="margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1"><b>4 Sets (A–D)</b> <span class="small muted">— MCQs are in a different order in each set; descriptive questions are the same.</span>
   <div class="small" style="margin:6px 0;padding:6px 8px;border-radius:8px;background:${lk?'#dcfce7':'#fef3c7'}">${lk?'🔒 <b>Sets are locked</b> — the printed order and OMR keys can no longer change. (Locked automatically when a set was printed / downloaded, or results were imported.)':'🔓 <b>Sets are not locked yet.</b> You can still re-shuffle. They lock automatically after the first print / key download.'}</div>
-  <div class="actions"><button onclick="spPrintAllSets('paper')">🖨 All 4 Question Papers (one PDF)</button><button class="secondary" onclick="spPrintAllSets('key')">🔑 All 4 Answer Keys (PDF)</button><button class="secondary" onclick="spKeyExcelAll()">📊 OMR Keys A–D (Excel)</button>
+  <div style="margin:6px 0"><label class="small" style="margin:0">Language of the printed sets <select id="spSetLang" style="width:auto"><option value="EN" ${p&&p.lang==='EN'?'selected':''}>English</option><option value="AS" ${p&&p.lang==='AS'?'selected':''}>Assamese</option><option value="BOTH" ${p&&p.lang==='BOTH'?'selected':''}>English + Assamese</option></select></label> <span class="small muted">Same questions and same set order in every language.</span></div><div class="actions"><button onclick="spPrintAllSets('paper')">🖨 All 4 Question Papers (one PDF)</button><button class="secondary" onclick="spPrintAllSets('key')">🔑 All 4 Answer Keys (PDF)</button><button class="secondary" onclick="spKeyExcelAll()">📊 OMR Keys A–D (Excel)</button>
   ${SETS.map(c=>`<button class="secondary" onclick="spPrintSet('${c}')">Set ${c}</button>`).join('')}
   ${lk?'<button class="secondary" onclick="spUnlockSets()">🔓 Unlock…</button>':'<button class="secondary" onclick="spReshuffle()">🔀 Re-shuffle</button><button class="secondary" onclick="spLockSets()">🔒 Lock now</button>'}</div></div>`;
 };
@@ -67,10 +67,16 @@ window.spUnlockSets=async function(){
 };
 window.spReshuffle=async function(){const p=window._generatedBankPaper;if(!p)return;if(p.setsLocked)return say('Sets are locked (a set was already printed or used). Unlock first, or create a new paper.');if(!confirm('Re-shuffle the sets? The OMR answer keys will change.'))return;p.sets=makeSets(p.selected);await gpPersistPaper();say('Sets re-shuffled and saved.')};
 window.spPrintSet=async function(code){
+  const _p=window._generatedBankPaper,_l=document.getElementById('spSetLang')?.value;if(_p&&_l&&_l!==_p.lang){const o=_p.lang;_p.lang=_l;try{return await _spPrintSet0(code)}finally{_p.lang=o}}
+  return _spPrintSet0(code)};
+async function _spPrintSet0(code){
   const p=window._generatedBankPaper;if(!p)return;spEnsureSets(p,true);ACTIVE=code;const t=p.title;p.title=(t||'Question Paper')+' — SET '+code;
   try{await previewQuestionPaper();await autoLock(p)}finally{p.title=t;ACTIVE='A'}
 };
 window.spPrintAllSets=async function(kind){
+  const _p=window._generatedBankPaper,_l=document.getElementById('spSetLang')?.value;if(_p&&_l&&_l!==_p.lang){const o=_p.lang;_p.lang=_l;try{return await _spPrintAll0(kind)}finally{_p.lang=o}}
+  return _spPrintAll0(kind)};
+async function _spPrintAll0(kind){
   const p=window._generatedBankPaper;if(!p)return;spEnsureSets(p,true);const out=[];window._spCollect=out;const t=p.title;
   try{for(const c of SETS){ACTIVE=c;p.title=(t||'Question Paper')+' — SET '+c;await(kind==='key'?previewModelAnswerKey():previewQuestionPaper())}}
   finally{window._spCollect=null;ACTIVE='A';p.title=t}
