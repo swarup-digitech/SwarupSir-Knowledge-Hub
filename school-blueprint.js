@@ -105,7 +105,7 @@ window.bpGenerate=async function(sid,bid){
 };
 function bpCur(){const id=$('bgBp')?.value;return CUR.list.find(b=>b.id===id)}
 function descendants(id){try{return qbDescendantIds(id)}catch(_){return new Set([id])}}
-function candidatesFor(sid,lang){return qbQuestions.filter(q=>String(q.subject_id||'')===String(sid)&&qbLanguageAvailable(q,lang))}
+function candidatesFor(sid,lang){return qbQuestions.filter(q=>String(q.subject_id||'')===String(sid)&&(lang==='BOTH'?qbLanguageAvailable(q,'BOTH'):(qbLanguageAvailable(q,'EN')&&qbLanguageAvailable(q,'AS'))))}  /* same questions in English and Assamese */
 window.bpCheck=async function(){
   const b=bpCur();if(!b)return say('Select a blueprint.');await (typeof qbEnsureDetails==='function'?qbEnsureDetails():0);
   VSA=!!$('bgVsa')?.checked;const lang=$('bgLang').value,pool=candidatesFor(CUR.subject,lang);

@@ -1897,7 +1897,7 @@ async function generateBankPaper(){
    <div><label>Class</label><input id="gpClass" placeholder="e.g. VI"></div>
    <div><label>Subject</label><select id="gpSubject" onchange="gpSelectedChapterIds=new Set();gpRenderChapterFilter();gpRenderChapterRules();gpRefreshFixedList()">${schoolSubjectOptions(schoolSubjects.find(x=>x.name==='Mathematics')?.id||'')}</select></div>
    <div><label>Total Marks</label><input id="gpTotal" type="number" min="1" value="100" oninput="gpRecalc();gpRenderChapterRules()"></div>
-   <div><label>Medium</label><select id="gpLang" onchange="gpRefreshFixedList()"><option value="EN">English Medium</option><option value="AS">Assamese Medium</option><option value="BOTH">Both Medium (same serial number)</option></select><div class="small muted">Both Medium prints English and Assamese versions together as one question number.</div></div>
+   <div><label>Medium</label><select id="gpLang" onchange="gpRefreshFixedList()"><option value="EN">English Medium</option><option value="AS">Assamese Medium</option><option value="BOTH">Both Medium (same serial number)</option></select><label style="display:flex;gap:6px;align-items:center;margin:6px 0 0"><input type="checkbox" id="gpBothAuto" checked> Also prepare the other language (same questions)</label><div class="small muted">Only questions that have both English and Assamese versions are used, so the English and Assamese papers are exactly the same. Both Medium prints English and Assamese versions together as one question number.</div></div>
    <div><label>Duration</label><input id="gpDuration" placeholder="2 Hours"></div>
   </div></div>
   <div class="card"><h3>Cognitive Distribution</h3><p class="small muted">Default schema: <b>Knowledge 30% · Understanding 30% · Application 20% · HOTS 20%</b>. The generator treats these as mark targets and reports any unavoidable rounding caused by the available question marks.</p><div class="grid">${QB_LEVELS.map((x,i)=>`<div><label>${x} %</label><input id="gpPct${i}" type="number" min="0" max="100" value="${[30,30,20,20][i]}" oninput="gpRecalc()"><div class="small muted" id="gpMark${i}">30 marks</div></div>`).join('')}</div><div id="gpDistMsg" class="small muted"></div></div>
@@ -2034,9 +2034,9 @@ async function gpGenerate(){
   for(const r of rules)if(r.min>r.max)return notify(`Chapter ${r.code}: minimum marks cannot exceed maximum marks.`);
   const mins=rules.reduce((a,r)=>a+r.min,0),maxs=rules.reduce((a,r)=>a+r.max,0);
   if(mins>total||maxs<total)return notify(`Chapter marks ranges cannot produce a ${total}-mark paper. Minimum total=${mins}, maximum total=${maxs}.`);
-  const subjectId=document.getElementById('gpSubject')?.value||''; if(!subjectId)return notify('Select Subject.'); let candidates=qbQuestions.filter(q=>String(q.subject_id||'')===String(subjectId)&&qbLanguageAvailable(q,lang)&&(!allowedCh||allowedCh.has(q.chapter_id)));
+  const subjectId=document.getElementById('gpSubject')?.value||''; if(!subjectId)return notify('Select Subject.'); const _need=(document.getElementById('gpBothAuto')?.checked&&lang!=='BOTH')?['EN','AS']:[lang];const _okLang=q=>_need.every(l=>qbLanguageAvailable(q,l)); let candidates=qbQuestions.filter(q=>String(q.subject_id||'')===String(subjectId)&&_okLang(q)&&(!allowedCh||allowedCh.has(q.chapter_id)));
   const fixed=qbQuestions.filter(q=>gpFixedIds.has(q.id));
-  const invalidFixed=fixed.filter(q=>!qbLanguageAvailable(q,lang));
+  const invalidFixed=fixed.filter(q=>!_okLang(q));
   if(invalidFixed.length)return notify(`${invalidFixed.length} fixed question(s) do not have the selected ${qbPaperMedium(lang)} version. Remove them or choose another medium.`);
   if(fixed.some(q=>allowedCh&&!allowedCh.has(q.chapter_id)))return notify('A fixed question is outside the selected chapter filter. Remove it or change the chapter filter.');
   const fixedGroups=fixed.flatMap(gpDupKeys);if(new Set(fixedGroups).size!==fixedGroups.length)return notify('Two or more fixed questions are duplicates (same Variation Group, or the same question wording and options). Keep only one of them.');
@@ -2061,7 +2061,7 @@ async function gpGenerate(){
   const selected=best.selected,blocks=(await sb.from('school_question_bank_blocks').select('*').in('question_id',selected.map(q=>q.id)).order('block_order')).data||[],opts=(await sb.from('school_question_bank_options').select('*').in('question_id',selected.map(q=>q.id)).order('display_order')).data||[];
   const report=QB_LEVELS.map(level=>({level,target:targets[level],actual:best.levelMarks[level],diff:best.levelMarks[level]-targets[level]}));
   const typeReport=typeTargets?QB_TYPES.map(t=>`${t}: ${best.typeMarks[t]||0}/${(typeTargets[t]||0).toFixed(2)}`).join(' | '):'';
-  window._generatedBankPaper={selected,blocks,opts,lang,total,report,chapterRules:rules,chapterMarks:best.chapterMarks,fixedIds:[...gpFixedIds],title:document.getElementById('gpTitle')?.value.trim()||'School Question Paper',className:document.getElementById('gpClass').value||'',subject:schoolSubjectName(document.getElementById('gpSubject').value)||'Mathematics',duration:document.getElementById('gpDuration').value||''};
+  window._generatedBankPaper={selected,blocks,opts,lang,autoBoth:_need.length>1,total,report,chapterRules:rules,chapterMarks:best.chapterMarks,fixedIds:[...gpFixedIds],title:document.getElementById('gpTitle')?.value.trim()||'School Question Paper',className:document.getElementById('gpClass').value||'',subject:schoolSubjectName(document.getElementById('gpSubject').value)||'Mathematics',duration:document.getElementById('gpDuration').value||''};
   const savedPaper=await saveSchoolGeneratedPaper(window._generatedBankPaper);if(savedPaper)window._generatedBankPaper.historyId=savedPaper.id;
   const exactCog=best.cogErr<0.001;document.getElementById('gpResult').innerHTML=`<div class="success"><b>Paper generated successfully.</b> Selected ${selected.length} questions = ${best.sum} marks.${savedPaper?` <b>Saved to Previous Papers.</b>`:' <span class="small">The paper could not be saved to history.</span>'} ${report.map(r=>`${r.level}: ${r.actual}/${r.target.toFixed(2)}`).join(' | ')}${typeReport?`<br><span class="small">Question types (marks): ${typeReport}</span>`:''}${exactCog?'':'<br><span class="small">Cognitive targets were rounded to the nearest feasible mark combination.</span>'}</div><button onclick="gpReviewPaper()">✏ Review &amp; Edit Paper</button> <button class="secondary" onclick="previewBankPaper()">👁 PDF Options</button>`;
   loadPreviousSchoolGeneratedPapers();
@@ -2784,13 +2784,16 @@ function gpRvPicker(mode,id){
   window._gpRv={mode,id,chapter:tq?.chapter_id||'',marks:tq?String(tq.marks):'',type:'',subject:tq?.subject_id||p.selected[0]?.subject_id||'',search:''};
   let m=document.getElementById('gpRvSub');if(m)m.remove();
   m=document.createElement('div');m.id='gpRvSub';m.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.6);z-index:9100;overflow:auto;padding:14px';document.body.appendChild(m);
-  const chs=qbChapters.filter(c=>!window._gpRv.subject||String(c.subject_id||'')===String(window._gpRv.subject)||true);
+  const _sub=String(window._gpRv.subject||'');
+  const _root=c=>{let x=c,g=0;while(x.parent_chapter_id&&g++<10){const pp=qbChapters.find(y=>y.id===x.parent_chapter_id);if(!pp)break;x=pp}return x};
+  const chs=qbChapters.filter(c=>{if(!_sub)return true;const r=_root(c);return String(c.subject_id||'')===_sub||String(r.subject_id||'')===_sub||(!c.subject_id&&!r.subject_id)});
+  const subjQs=qbQuestions.filter(q=>!_sub||String(q.subject_id||'')===_sub);
   m.innerHTML=`<div style="max-width:900px;margin:0 auto;background:#fff;border-radius:14px;padding:16px;box-shadow:0 10px 40px rgba(0,0,0,.35)">
     <div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:17px">${mode==='replace'?'🔁 Replace question':'+ Add question'}</b><button type="button" class="secondary" onclick="document.getElementById('gpRvSub').remove()">Cancel</button></div>
     <div class="searchgrid" style="margin-top:8px">
       <input id="gpRvQ" placeholder="Search text / chapter…" oninput="gpRvPickList()">
-      <select id="gpRvCh" onchange="gpRvPickList()"><option value="">All chapters</option>${qbChapters.map(c=>`<option value="${qbEsc(c.id)}" ${c.id===window._gpRv.chapter?'selected':''}>${qbEsc(qbChapterCode(c))} ${qbEsc(c.chapter_name||'')}</option>`).join('')}</select>
-      <select id="gpRvMk" onchange="gpRvPickList()"><option value="">Any marks</option>${[...new Set(qbQuestions.map(q=>Number(q.marks)))].sort((a,b)=>a-b).map(x=>`<option value="${x}" ${String(x)===window._gpRv.marks?'selected':''}>${x} mark(s)</option>`).join('')}</select>
+      <select id="gpRvCh" onchange="gpRvPickList()"><option value="">All chapters of this subject</option>${chs.map(c=>`<option value="${qbEsc(c.id)}" ${c.id===window._gpRv.chapter?'selected':''}>${qbEsc(qbChapterCode(c))} ${qbEsc(c.chapter_name||'')}</option>`).join('')}</select>
+      <select id="gpRvMk" onchange="gpRvPickList()"><option value="">Any marks</option>${[...new Set(subjQs.map(q=>Number(q.marks)))].sort((a,b)=>a-b).map(x=>`<option value="${x}" ${String(x)===window._gpRv.marks?'selected':''}>${x} mark(s)</option>`).join('')}</select>
       <select id="gpRvTy" onchange="gpRvPickList()"><option value="">All types</option>${QB_TYPES.map(t=>`<option value="${qbEsc(t)}" ${tq&&tq.question_type===t?'selected':''}>${qbEsc(t)}</option>`).join('')}</select>
     </div>
     <div id="gpRvList" style="margin-top:8px"></div></div>`;
@@ -2803,7 +2806,7 @@ function gpRvPickList(){
   const others=p.selected.filter(q=>q.id!==st.id);
   const taken=new Set(others.flatMap(gpDupKeys));
   const subj=st.subject;
-  let list=qbQuestions.filter(q=>(!subj||String(q.subject_id||'')===String(subj))&&qbLanguageAvailable(q,p.lang)&&!inPaper.has(q.id)&&(!ch||q.chapter_id===ch)&&(!mk||String(q.marks)===mk)&&(!ty||q.question_type===ty)&&(!qv||gpQuestionSearchText(q).includes(qv)));
+  let list=qbQuestions.filter(q=>(!subj||String(q.subject_id||'')===String(subj))&&(p.autoBoth===false?qbLanguageAvailable(q,p.lang):(p.lang==='BOTH'?qbLanguageAvailable(q,'BOTH'):(qbLanguageAvailable(q,'EN')&&qbLanguageAvailable(q,'AS'))))&&!inPaper.has(q.id)&&(!ch||q.chapter_id===ch)&&(!mk||String(q.marks)===mk)&&(!ty||q.question_type===ty)&&(!qv||gpQuestionSearchText(q).includes(qv)));
   const total=list.length;list=list.slice(0,60);
   box.innerHTML=(total?`<div class="small muted">${total} matching question(s)${total>60?' — showing 60, refine the filters':''}</div>`:'<div class="notice">No matching questions. Change the filters.</div>')+list.map(q=>{
     const dup=gpDupKeys(q).some(k=>taken.has(k));
@@ -2830,11 +2833,20 @@ async function reviewPreviousSchoolPaper(id){
   catch(e){notify('Could not load the question paper: '+e.message);}
 }
 
+async function gpPdfIn(fn,lang){
+  const p=window._generatedBankPaper;if(!p)return;
+  const need=lang==='BOTH'?['EN','AS']:[lang];
+  const miss=p.selected.filter(q=>!need.every(l=>qbLanguageAvailable(q,l)));
+  if(miss.length&&!confirm(miss.length+' question(s) do not have the '+qbPaperMedium(lang)+' version. They will print in the other language. Continue?'))return;
+  const old=p.lang;p.lang=lang;
+  try{await fn()}finally{p.lang=old}
+}
+function gpMcqKeyExcelNow(){gpMcqKeyExcel(window._generatedBankPaper)}
 function previewBankPaper(){
   const p=window._generatedBankPaper;if(!p)return;
   if(document.getElementById('gpPdfOutputCard'))return;
   const selected=qbPaperSortQuestions(p.selected);
-  document.getElementById('gpResult').insertAdjacentHTML('beforeend',`<div class="card" id="gpPdfOutputCard" style="margin-top:12px"><b>PDF Output</b><div class="actions" style="margin-top:8px"><button onclick="previewQuestionPaper()">📝 Question Paper PDF</button><button class="secondary" onclick="previewModelAnswerKey()">🔑 Answer Key PDF (MCQ + Explanations)</button><button class="secondary" onclick="gpMcqKeyExcel(window._generatedBankPaper)">📊 MCQ Answer Key (Excel)</button></div><div class="small muted" style="margin-top:7px">The two documents are generated separately. Use Print / Save as PDF in each preview.</div></div>`);
+  document.getElementById('gpResult').insertAdjacentHTML('beforeend',`<div class="card" id="gpPdfOutputCard" style="margin-top:12px"><b>PDF Output</b><div class="actions" style="margin-top:8px"><button onclick="gpPdfIn(previewQuestionPaper,'EN')">📝 Question Paper — English</button><button onclick="gpPdfIn(previewQuestionPaper,'AS')" style="background:#7c3aed">📝 Question Paper — Assamese</button><button class="secondary" onclick="gpPdfIn(previewQuestionPaper,'BOTH')">📝 Both languages together</button></div><div class="actions" style="margin-top:6px"><button class="secondary" onclick="gpPdfIn(previewModelAnswerKey,'EN')">🔑 Answer Key — English</button><button class="secondary" onclick="gpPdfIn(previewModelAnswerKey,'AS')">🔑 Answer Key — Assamese</button><button class="secondary" onclick="gpPdfIn(gpMcqKeyExcelNow,'EN')">📊 MCQ Key (Excel)</button></div><div class="small muted" style="margin-top:7px">The two documents are generated separately. Use Print / Save as PDF in each preview.</div></div>`);
 }
 
 
@@ -3053,4 +3065,4 @@ async function ddCreate0(){
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
-</script><script src="end-session.js?v=1"></script><script src="school-performance.js?v=2"></script><script src="school-blueprint.js?v=1"></script></body></html>
+</script><script src="end-session.js?v=1"></script><script src="school-performance.js?v=2"></script><script src="school-blueprint.js?v=2"></script></body></html>
