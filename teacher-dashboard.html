@@ -2124,12 +2124,15 @@ async function loadPreviousSchoolGeneratedPapers(){
         <div class="small muted" style="margin-top:3px">Generated: ${qbEsc(d)}</div>
       </div>
       <div class="actions school-paper-history-actions">
-        <button onclick="viewPreviousSchoolPaper('${p.id}')">👁 View</button>
+        <button onclick="viewPreviousSchoolPaper('${p.id}','EN')">👁 English paper</button>
+        <button onclick="viewPreviousSchoolPaper('${p.id}','AS')" style="background:#7c3aed">👁 Assamese paper</button>
+        <button class="secondary" onclick="viewPreviousSchoolPaper('${p.id}','BOTH')">👁 Both together</button>
         <button class="secondary" onclick="spOpenSets('${p.id}')">🔀 4 Sets (A–D)</button>
         <button class="secondary" onclick="spReport('${p.id}')">📈 Results & Report</button>
         <button class="secondary" onclick="reviewPreviousSchoolPaper('${p.id}')">✏ Review/Edit</button>
         <button class="secondary" onclick="schoolPaperMcqKeyExcel('${p.id}')">📊 MCQ Answer Key (Excel)</button>
-        <button class="secondary" onclick="schoolPaperAnswerKeyPdf('${p.id}')">🔑 Answer Key PDF (MCQ + Explanations)</button>
+        <button class="secondary" onclick="schoolPaperAnswerKeyPdf('${p.id}','EN')">🔑 Key — English</button>
+        <button class="secondary" onclick="schoolPaperAnswerKeyPdf('${p.id}','AS')">🔑 Key — Assamese</button>
         <button class="secondary" onclick="duplicatePreviousSchoolPaper('${p.id}')">📋 Duplicate</button>
         <button class="danger" onclick="deletePreviousSchoolPaper('${p.id}')">🗑 Delete</button>
       </div>
@@ -2162,8 +2165,8 @@ function restoreSchoolPaperSnapshot(p){
     historyId:p.id||null
   };
 }
-async function viewPreviousSchoolPaper(id){
-  try{const p=await getPreviousSchoolPaper(id);restoreSchoolPaperSnapshot(p);previewQuestionPaper();}
+async function viewPreviousSchoolPaper(id,lang){
+  try{const p=await getPreviousSchoolPaper(id);restoreSchoolPaperSnapshot(p);if(lang)window._generatedBankPaper.lang=lang;previewQuestionPaper();}
   catch(e){notify('Could not load the question paper: '+e.message);}
 }
 async function duplicatePreviousSchoolPaper(id){
@@ -2595,8 +2598,8 @@ async function schoolPaperMcqKeyExcel(id){
   try{if(!qbChapters.length)await loadQuestionBank(true);const p=await getPreviousSchoolPaper(id);restoreSchoolPaperSnapshot(p);gpMcqKeyExcel(window._generatedBankPaper)}
   catch(e){notify('Could not create the answer key: '+e.message)}
 }
-async function schoolPaperAnswerKeyPdf(id){
-  try{const p=await getPreviousSchoolPaper(id);restoreSchoolPaperSnapshot(p);await previewModelAnswerKey()}
+async function schoolPaperAnswerKeyPdf(id,lang){
+  try{const p=await getPreviousSchoolPaper(id);restoreSchoolPaperSnapshot(p);if(lang)window._generatedBankPaper.lang=lang;await previewModelAnswerKey()}
   catch(e){notify('Could not create the answer key: '+e.message)}
 }
 async function previewModelAnswerKey(){
