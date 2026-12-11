@@ -16,7 +16,7 @@ const NEAR={Knowledge:['Understanding','Application','HOTS'],Understanding:['Kno
 const isMcq=q=>String(q.question_type||'').toUpperCase()==='MCQ';
 const rootsOf=sid=>qbChapters.filter(c=>!c.parent_chapter_id&&(!c.subject_id||String(c.subject_id)===String(sid))).sort((a,b)=>String(qbChapterCode(a)).localeCompare(String(qbChapterCode(b)),undefined,{numeric:true}));
 const subjName=id=>(schoolSubjects||[]).find(x=>String(x.id)===String(id))?.name||'';
-function typeOk(q,m){const t=String(q.question_type||'').toUpperCase();if(Number(q.marks)!==m)return false;if(m===1)return t==='MCQ'||(VSA&&t==='SHORT');if(m===2)return t==='SHORT';if(m===3)return t==='SHORT'||t==='LONG';return t==='LONG'||t==='SHORT'}
+function typeOk(q,m){const t=String(q.question_type||'').toUpperCase();if(Number(q.marks)!==m)return false;if(m===1)return t==='MCQ'||t==='FIB'||t==='TF'||t==='ONEWORD'||(VSA&&t==='SHORT');if(m===2)return t==='SHORT';if(m===3)return t==='SHORT'||t==='LONG';return t==='LONG'||t==='SHORT'}
 function diffClass(q){const d=String(q.difficulty||'').toLowerCase();return /easy/.test(d)?'E':/hard|diff/.test(d)?'H':'A'}
 let CUR={subject:'',list:[]};
 async function load(sid){
