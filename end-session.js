@@ -175,23 +175,28 @@ root.endSessionTick=(id,on)=>{on?ST.pick.add(id):ST.pick.delete(id);ST.ok=false;
 root.endSessionAll=on=>{shown().forEach(s=>on?ST.pick.add(s.id):ST.pick.delete(s.id));ST.ok=false;0;q$('esOut').innerHTML='';paint()};
 root.endSessionClass=v=>{ST.cls=v;paint()};
 root.endSessionPreview=preview;root.endSessionGo=go;
-/* ---- isolated "Danger zone" box on the left edge (teachers only) ---- */
-function zone(){
-  let z=q$('esZone');
-  if(!z){z=document.createElement('div');z.id='esZone';
-    z.style.cssText='position:fixed;left:8px;bottom:14px;z-index:9000;width:136px;border:2px solid #dc2626;background:#fef2f2;border-radius:12px;padding:8px;box-shadow:0 2px 8px rgba(0,0,0,.15);font-size:12px';
-    z.innerHTML='<div style="color:#991b1b;font-weight:800;margin-bottom:6px">⚠ Danger zone</div><button onclick="endSessionOpen()" style="background:#b91c1c;color:#fff;border:0;width:100%;font-weight:700;padding:8px 4px;border-radius:8px;cursor:pointer">🔄 End Session / New Session</button><div style="color:#7f1d1d;margin-top:4px">Captcha needed</div>';
-    document.body.appendChild(z);}
-  return z;
+/* ---- "Danger zone" group: shown only on the teacher HOME page, to the right of Teacher Tools ---- */
+(function css(){if(q$('esZoneCss'))return;const st=document.createElement('style');st.id='esZoneCss';
+  st.textContent='.esRow{display:flex;gap:14px;align-items:stretch;flex-wrap:wrap;margin:0 0 16px}.esRow>.esMain{flex:1 1 520px;min-width:0;margin:0!important}'
+  +'.esRow>.esSide{flex:0 0 210px;display:none}.esRow>.esSide.on{display:block}'
+  +'.esBox{height:100%;box-sizing:border-box;border:2px solid #dc2626;background:#fef2f2;border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px}'
+  +'.esBox h3{margin:0;color:#991b1b;font-size:17px}.esBox button{background:#b91c1c!important;color:#fff!important;border:0;width:100%;font-weight:700;padding:10px 6px;border-radius:10px;cursor:pointer}'
+  +'.esBox small{color:#7f1d1d}@media(max-width:760px){.esRow>.esSide{flex:1 1 100%}}';
+  document.head.appendChild(st)})();
+function fill(slot){
+  if(!slot.firstChild)slot.innerHTML='<div class="esBox"><h3>⚠ Danger zone</h3><button onclick="endSessionOpen()">🔄 End Session / New Session</button><small>Captcha needed</small></div>';
+  slot.classList.add('on');
 }
 let _role=null;
 async function check(){
   try{
+    const old=q$('esZone');if(old)old.remove();
+    const slot=q$('esZoneSlot');if(!slot)return;
     const u=(await sb.auth.getUser())?.data?.user;
     if(!u){_role=null}else if(!_role||_role.id!==u.id){const r=await sb.from('profiles').select('role').eq('id',u.id).maybeSingle();_role={id:u.id,role:r?.data?.role}}
-    const on=_role&&_role.role==='teacher'&&!q$('esDlg'),z=q$('esZone');
-    if(on)zone().style.display='block';else if(z)z.style.display='none';
+    if(_role&&_role.role==='teacher')fill(slot);else{slot.classList.remove('on');slot.innerHTML=''}
   }catch(_){}
 }
+try{new MutationObserver(()=>{const sl=q$('esZoneSlot');if(sl&&!sl.classList.contains('on'))check()}).observe(document.body,{childList:true,subtree:true})}catch(_){}
 setInterval(check,2500);check();
 })(window);
