@@ -44,7 +44,15 @@ function makeSets(selected){
   for(const c of ['B','C','D']){let o,t=0;do{o=shuffle(base.slice());t++}while(base.length>1&&seen.includes(o.join())&&t<30);sets[c]=o;seen.push(o.join())}
   return sets;
 }
-window.spEnsureSets=function(p,persist){if(!p)return;if(!p.sets||!p.sets.A||SETS.some(c=>!p.sets[c])){p.sets=makeSets(p.selected||[]);if(persist&&typeof gpPersistPaper==='function')gpPersistPaper()}return p.sets};
+/* V64: keep the saved set orders in step with the paper. A = current paper order; B–D keep their order,
+   a replaced question takes the old one's place, removed ones are dropped, new ones go to the end. */
+window.spSwapInSets=function(oldId,newId){const p=window._generatedBankPaper;if(!p||!p.sets)return;
+  for(const c of ['B','C','D']){const a=p.sets[c];if(!Array.isArray(a))continue;const i=a.indexOf(oldId);if(i>=0)a[i]=newId}};
+function syncSets(p){if(!p||!p.sets||!p.sets.A)return false;const base=_sort(p.selected||[]).filter(isMcq).map(q=>q.id),have=new Set(base);let ch=false;
+  if(p.sets.A.join()!==base.join()){p.sets.A=base.slice();ch=true}
+  for(const c of ['B','C','D']){const a=p.sets[c];if(!Array.isArray(a))continue;const k=a.filter(id=>have.has(id));base.forEach(id=>{if(!k.includes(id))k.push(id)});if(k.join()!==a.join()){p.sets[c]=k;ch=true}}
+  return ch}
+window.spEnsureSets=function(p,persist){if(p&&syncSets(p)&&persist&&typeof gpPersistPaper==='function')gpPersistPaper();if(!p)return;if(!p.sets||!p.sets.A||SETS.some(c=>!p.sets[c])){p.sets=makeSets(p.selected||[]);if(persist&&typeof gpPersistPaper==='function')gpPersistPaper()}return p.sets};
 window.spSetBarHtml=function(){
   const p=window._generatedBankPaper,lk=!!(p&&p.setsLocked);
   return `<div id="spSetBar" style="margin-top:10px;padding-top:10px;border-top:1px dashed #cbd5e1"><b>4 Sets (A–D)</b> <span class="small muted">— MCQs are in a different order in each set; descriptive questions are the same.</span>
@@ -87,8 +95,12 @@ async function _spPrintAll0(kind){
 function keyOf(q,opts){const o=(opts||[]).find(x=>x.question_id===q.id&&x.is_correct);return String(o?.option_label||q.correct_answer||'').trim().toUpperCase()}
 function orderFor(P,code){
   const saved=window.qbPaperSortQuestions;const old=ACTIVE;
-  const base=_sort(P.selected).filter(isMcq);const ids=P.sets&&P.sets[code];
-  if(!ids)return code==='A'?base:null;
+  const base=_sort(P.selected).filter(isMcq);
+  /* V64: Set A is always printed in the normal paper order, so its key must use that same order
+     (the saved P.sets.A can be stale after Review & Edit replaces/adds/edits questions). */
+  if(code==='A')return base;
+  const ids=P.sets&&P.sets[code];
+  if(!ids)return null;
   const pos=new Map(ids.map((id,i)=>[id,i]));return base.slice().sort((a,b)=>(pos.has(a.id)?pos.get(a.id):1e9)-(pos.has(b.id)?pos.get(b.id):1e9));
 }
 window.spKeyExcelAll=function(){

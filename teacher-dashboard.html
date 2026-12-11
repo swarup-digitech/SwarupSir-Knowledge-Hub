@@ -2852,7 +2852,7 @@ async function gpRvUse(newId){
   try{
     const [b,o]=await Promise.all([sb.from('school_question_bank_blocks').select('*').eq('question_id',newId).order('block_order'),sb.from('school_question_bank_options').select('*').eq('question_id',newId).order('display_order')]);
     if(b.error)throw b.error;if(o.error)throw o.error;
-    if(st.mode==='replace'&&st.id)gpRvDrop(st.id);
+    if(st.mode==='replace'&&st.id){gpRvDrop(st.id);if(window.spSwapInSets)window.spSwapInSets(st.id,newId)}
     p.selected.push(nq);p.blocks=p.blocks.concat(b.data||[]);p.opts=p.opts.concat(o.data||[]);
     document.getElementById('gpRvSub')?.remove();gpRvRecalc();gpRvRender();gpRvAutoSave();
   }catch(e){notify('Could not load the question: '+(e.message||e))}
@@ -3094,4 +3094,4 @@ async function ddCreate0(){
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
-</script><script src="end-session.js?v=2"></script><script src="school-performance.js?v=3"></script><script src="school-blueprint.js?v=3"></script></body></html>
+</script><script src="end-session.js?v=2"></script><script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script></body></html>
