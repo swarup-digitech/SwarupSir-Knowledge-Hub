@@ -112,3 +112,9 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - New box '1b. How many questions of each type': MCQ, True/False, One word, Fill in the blanks, with available counts; modes: spread evenly, random, numbers per chapter (advanced).
 - teacher-dashboard.html is based on the uploaded teacher-dashboard (8) (Question Source in Generate Paper) plus the V69f chapters fix.
 - Files: teacher-app.js (v=93), main.html, teacher-dashboard.html.
+
+## V72 - Student exam screen: sections by question type, timer in the top bar
+- Run V72_QUESTION_KIND.sql once (adds questions.q_kind). Without it, assignments still save (the kind is skipped) and the screen detects the type itself.
+- Top bar: back arrow, 'Q n / N' (opens the question list on phones), timer pill (blue / amber under 5 min / red under 1 min). Replaces the floating bottom timer and the separate mock timer bar. No timer: shows answered count.
+- Sections: A MCQ, B True/False, C One word, D Fill in the blanks, with a banner and a type chip on every question; the question list is grouped the same way. Older assignments are sorted by type when they open.
+- Files: main.html, teacher-app.js (v=94), V72_QUESTION_KIND.sql.

@@ -309,6 +309,22 @@ html.qp-print-root,html.qp-print-root body{margin:0!important;padding:0!importan
 .jnvst-paper .jnvst-passage,.jnvst-paper .qp-evs-passage-text{font-size:12pt}
 .jnvst-paper .qp-passage-number,.jnvst-paper .qp-passage-title,.jnvst-paper .jnvst-passage-title{font-size:12pt}
 </style>
+<style>
+/* V72: student exam screen - top bar with timer, section banners, grouped question list */
+.exam-top.v72-top{position:sticky;top:0;z-index:50;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border-radius:14px;margin-bottom:0}
+.exam-top.v72-top button{margin:0}
+.v72-qbtn{background:#fff;color:#0f172a;border:1px solid #cbd5e1;border-radius:10px;font-weight:700;font-size:16px;padding:8px 12px;flex:1;max-width:220px}
+.v72-pill{min-width:84px;text-align:center;font-variant-numeric:tabular-nums;font-weight:700;font-size:16px;padding:7px 12px;border-radius:999px;background:#e6f1fb;color:#0c447c;white-space:nowrap}
+.v72-pill.warn{background:#faeeda;color:#633806}.v72-pill.danger{background:#fcebeb;color:#a32d2d;animation:v72Pulse 1s infinite}.v72-pill.v72-cnt{background:#f1f5f9;color:#334155}
+@keyframes v72Pulse{50%{opacity:.6}}
+.v72-prog{height:4px;background:#e2e8f0;border-radius:3px;margin:0 2px 12px;overflow:hidden}.v72-prog i{display:block;height:4px;background:#378add}
+.v72-sec{padding:8px 12px;border-radius:10px;margin:0 0 12px;font-size:14px}
+.v72-k-MCQ{background:#eeedfe;color:#3c3489}.v72-k-TF{background:#faece7;color:#712b13}.v72-k-ONEWORD{background:#e1f5ee;color:#085041}.v72-k-FIB{background:#faeeda;color:#633806}.v72-k-TYPED{background:#e1f5ee;color:#085041}
+.v72-chip{display:inline-block;border-radius:6px;padding:2px 9px;font-size:12px;font-weight:700;margin-right:8px}
+.v72-sechead{font-size:12px;color:#64748b;margin:10px 0 4px;font-weight:700}
+.v72-phone-only{display:none}
+@media(max-width:800px){.exam-grid aside.palette{display:none}.exam-grid aside.palette.v72-open{display:block;position:fixed;inset:0;z-index:10000;overflow:auto;border-radius:0;background:#fff;padding:14px}.v72-phone-only{display:block}.v72-pill{font-size:15px;min-width:76px}}
+</style>
 </head>
 <body><div id="app"></div>
 <script>
@@ -339,7 +355,7 @@ function loadTeacherApp(){
   if(!__teacherAppPromise){
     __teacherAppPromise=new Promise((resolve,reject)=>{
       const s=document.createElement("script");
-      s.src="teacher-app.js?v=93";
+      s.src="teacher-app.js?v=94";
       s.onload=()=>{
         // AISSEE: own subjects, question bank, tests and results (optional)
         const ai=document.createElement("script");ai.src="aissee.js?v=10";
@@ -2543,7 +2559,7 @@ function v30Info(a,link){
   return {scheduled:!!(a&&a.end_at),start,end,extended,notOpen:!!(start&&now<start),closed:!!(end&&now>end),published:!!(a&&a.results_published_at)};
 }
 function v30Msg(e){return String((e&&e.message)||e||"").replace(/^(NOT_OPEN_YET|CLOSED|RESULTS_NOT_PUBLISHED):\s*/,"");}
-function v30StopTimer(){if(window._v30Timer){clearInterval(window._v30Timer);window._v30Timer=null;}const b=document.getElementById("v30TimeBar");if(b)b.remove();}
+function v30StopTimer(){window.v72Timer=null;if(window._v30Timer){clearInterval(window._v30Timer);window._v30Timer=null;}const b=document.getElementById("v30TimeBar");if(b)b.remove();}
 function v30StartTimer(end){
   v30StopTimer();if(!end)return;
   const bar=document.createElement("div");bar.id="v30TimeBar";
@@ -2562,6 +2578,8 @@ function v30StartTimer(end){
     const t=Math.floor(ms/1000),h=Math.floor(t/3600),m=Math.floor(t%3600/60),x=t%60;
     bar.textContent="⏳ Time left: "+(h?h+"h ":"")+String(m).padStart(2,"0")+"m "+String(x).padStart(2,"0")+"s · ends "+v30Fmt(end);
     bar.style.background=ms<5*60000?"#b91c1c":"#1e293b";
+    v72SetTimer(h?h+"h "+String(m).padStart(2,"0")+"m":String(m).padStart(2,"0")+":"+String(x).padStart(2,"0"),v72Cls(ms));
+    bar.style.display=document.getElementById("v72Timer")?"none":"";
   };
   tick();window._v30Timer=setInterval(tick,1000);
 }
@@ -2901,7 +2919,7 @@ async function startLesson(id){
   if(isMock||!a.video_url){
     const {data:qs,error:qe}=await sb.rpc("student_assignment_questions",{p_assignment_id:a.id});
     if(qe){v30StopTimer();return notify(v30Msg(qe));}
-    active.questions=qs||[];
+    active.questions=qs||[];v72Group();
     if(isMock){prepareMockQuestions();window.mockDeadline=Date.now()+Math.max(1,Number(a.time_limit||120))*60000;if(window.mockTimerId)clearInterval(window.mockTimerId);window.mockTimerId=setInterval(updateMockTimer,1000);}
     return quiz();
   }
@@ -2923,12 +2941,12 @@ async function watchCompletedVideo(id){
   }catch(e){notify("Could not open video: "+(e.message||e));}
 }
 function lesson(){render(`<div class="wrap">${header(esc(active.title))}<div class="card"><p class="muted">${esc(active.subject||"")}</p>${active.video_url?`<iframe class="video" src="${esc(embed(active.video_url))}" allowfullscreen></iframe>`:""}<div class="notice">Watch the lesson, then continue to the questions.</div><button onclick="videoWatched()">Video watched — Continue to Questions</button></div></div>`)}
-async function videoWatched(){videoDone=true;const {data:qs,error}=await sb.rpc("student_assignment_questions",{p_assignment_id:active.id});if(error){v30StopTimer();return notify(v30Msg(error));}active.questions=qs||[];quiz()}
+async function videoWatched(){videoDone=true;const {data:qs,error}=await sb.rpc("student_assignment_questions",{p_assignment_id:active.id});if(error){v30StopTimer();return notify(v30Msg(error));}active.questions=qs||[];v72Group();quiz()}
 function shuffleArray(arr){const a=[...arr];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function prepareMockQuestions(){if(!active.questions)return;let qs=active.questions.map(q=>({...q}));if(active.shuffle_questions)qs=shuffleArray(qs);if(active.shuffle_options)qs=qs.map(q=>{if(q.question_type==='TYPED')return q;const pairs=[["A",q.option_a],["B",q.option_b],["C",q.option_c],["D",q.option_d]];const filled=pairs.filter(x=>String(x[1]??"").trim()),empty=pairs.filter(x=>!String(x[1]??"").trim());const shuffled=(filled.length>=2&&empty.length)?(filled.length===2?filled:shuffleArray(filled)).concat(empty):shuffleArray(pairs);const nq={...q,_optOrig:{}};["A","B","C","D"].forEach((k,i)=>{nq["option_"+k.toLowerCase()]=shuffled[i][1];nq._optOrig[k]=shuffled[i][0]});return nq});active.questions=qs;answers=[];window.quizIndex=0}
 function originalOptionLetter(q,shown){if(!shown)return "";return (q&&q._optOrig&&q._optOrig[shown])||shown}
 function mockTimeText(){if(!window.mockDeadline)return "";const sec=Math.max(0,Math.ceil((window.mockDeadline-Date.now())/1000));return `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`}
-function updateMockTimer(){const el=document.getElementById("mock-timer");if(!el||!window.mockDeadline)return;const left=mockTimeText();el.textContent=`⏱ Time Remaining: ${left}`;if(left==="00:00"){clearInterval(window.mockTimerId);window.mockTimerId=null;submitQuiz(true)}}
+function updateMockTimer(){if(!window.mockDeadline)return;const left=mockTimeText();v72SetTimer(left,v72Cls(window.mockDeadline-Date.now()));if(left==="00:00"){clearInterval(window.mockTimerId);window.mockTimerId=null;submitQuiz(true)}}
 
 async function typesetStudentQuizMath(root){
   // MathJax is loaded with defer, so it may not be ready when the quiz
@@ -2943,12 +2961,27 @@ async function typesetStudentQuizMath(root){
     console.warn('Student quiz MathJax typesetting failed:',e);
   }
 }
+// V72: question kinds, sections, timer pill
+const V72_ORDER=['MCQ','TF','ONEWORD','FIB','TYPED'];
+const V72_INFO={MCQ:['MCQ','Choose one answer'],TF:['True / False','Choose True or False'],ONEWORD:['One word','Type your answer'],FIB:['Fill in the blanks','Type your answer'],TYPED:['Typed answer','Type your answer']};
+function v72Kind(q){if(q.q_kind)return String(q.q_kind).toUpperCase();if(q.question_type==='TYPED')return 'TYPED';if(!String(q.option_c||'').trim()&&!String(q.option_d||'').trim()&&/^(true|\u09b8\u09a4\u09cd\u09af)/i.test(String(q.option_a||'').trim()))return 'TF';return 'MCQ'}
+function v72Group(){if(!active||!Array.isArray(active.questions)||active.assignment_type==='MOCK'||active.assignment_type==='mock')return;const kinds=new Set(active.questions.map(v72Kind));if(kinds.size<2)return;active.questions=active.questions.map((q,i)=>({q,i})).sort((a,b)=>(V72_ORDER.indexOf(v72Kind(a.q))-V72_ORDER.indexOf(v72Kind(b.q)))||(a.i-b.i)).map(x=>x.q)}
+function v72Sections(){const out=[];(active.questions||[]).forEach((q,i)=>{const k=v72Kind(q),last=out[out.length-1];if(last&&last.kind===k)last.end=i;else out.push({kind:k,start:i,end:i,letter:String.fromCharCode(65+out.length)})});return out}
+function v72Multi(){return v72Sections().length>1}
+function v72Banner(i){const q=active.questions[i],k=v72Kind(q),info=V72_INFO[k]||V72_INFO.MCQ;let b='';if(v72Multi()){const s=v72Sections().find(x=>i>=x.start&&i<=x.end);b=`<div class="v72-sec v72-k-${k}"><b>Section ${s.letter} · ${info[0]}</b> · Questions ${s.start+1} to ${s.end+1}</div>`}return b+`<div style="margin:0 0 8px"><span class="v72-chip v72-k-${k}">${info[0]}</span><span class="small muted">${info[1]}</span></div>`}
+function v72PaletteHtml(cur){const secs=v72Sections(),btn=i=>`<button class="palette-btn ${i===cur?"current":""} ${answers[i]?"answered":""}" onclick="goQuestion(${i})">${i+1}</button>`;if(secs.length<2)return `<div class="palette-grid">${active.questions.map((_,i)=>btn(i)).join("")}</div>`;return secs.map(s=>{const cells=[];for(let i=s.start;i<=s.end;i++)cells.push(btn(i));return `<div class="v72-sechead">${s.letter} · ${(V72_INFO[s.kind]||V72_INFO.MCQ)[0]} (${s.start+1} to ${s.end+1})</div><div class="palette-grid">${cells.join("")}</div>`}).join("")+''}
+function v72OpenList(){const el=document.getElementById('v72List');if(el)el.classList.add('v72-open')}
+function v72CloseList(){const el=document.getElementById('v72List');if(el)el.classList.remove('v72-open')}
+function v72Cls(ms){return ms<60000?'danger':ms<300000?'warn':''}
+function v72SetTimer(text,cls){window.v72Timer={text,cls};const el=document.getElementById('v72Timer');if(el){el.textContent='⏱ '+text;el.className='v72-pill '+(cls||'')}}
+function v72TimerNow(){const mock=(active&&(active.assignment_type==='MOCK'||active.assignment_type==='mock'));if(mock&&window.mockDeadline){const ms=window.mockDeadline-Date.now();return {text:mockTimeText(),cls:v72Cls(ms)}}return window.v72Timer||null}
 function quiz(){
  if(!active.questions?.length)return notify("No questions are available for this assignment.");
  const total=active.questions.length,currentIndex=window.quizIndex||0,q=active.questions[currentIndex],image=q.image_url;
    const typedBox=`<div class="answer-heading">Type Your Answer</div><input id="typed-ans" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="200" value="${esc(answers[currentIndex]||'')}" oninput="typedAnswer(${currentIndex},this.value)" placeholder="Type your answer here" style="width:100%;font-size:18px;padding:12px;box-sizing:border-box"><div class="small muted" style="margin-top:6px">Capital or small letters are both accepted.</div>`;
    const _filledOpts=["A","B","C","D"].filter(o=>String(q["option_"+o.toLowerCase()]??"").trim()).length;const optionRows=["A","B","C","D"].filter(o=>_filledOpts<2||String(q["option_"+o.toLowerCase()]??"").trim()).map(o=>{const raw=String(q["option_"+o.toLowerCase()]||"Option "+o);return `<button type="button" class="choice-item ${answers[currentIndex]===o?"selected":""}" aria-label="Select option ${o}" aria-pressed="${answers[currentIndex]===o}" onclick="choose(${currentIndex},'${o}')"><span class="option-letter">${o}.</span><span class="choice-text">${jnvstMathPreview(raw)}</span></button>`}).join("");
-  render(`<div class="exam-shell">${(active.assignment_type==="MOCK"||active.assignment_type==="mock")?`<div id="mock-timer" class="mock-timer">⏱ Time Remaining: ${mockTimeText()}</div>`:""}<div class="exam-top"><button class="secondary" onclick="studentHome()">← Back</button><h2>Question ${currentIndex+1} of ${total}</h2><span class="tag">${answers.filter(Boolean).length}/${total} Answered</span></div><div class="exam-grid"><main class="exam-main"><div class="card question-card"><div class="question-number">Question ${currentIndex+1}</div>${image&&realQuestionText(q.question_text)?`<div class="question-text" style="margin-bottom:10px">${jnvstMathPreview(q.question_text)}</div>`:''}${image?`<div class="question-image-wrap"><img class="question-image" src="${esc(image)}" alt="Question ${currentIndex+1}"></div>`:`<div class="question-text">${jnvstMathPreview(q.question_text||'')}</div>`}${q.hint?.trim()?`<div style="margin:0 0 10px"><button type="button" class="hint-btn" onclick="toggleHint(${currentIndex})">💡 Hints</button></div><div id="hint-${currentIndex}" class="hint-box" style="display:none"><b>Hint:</b> ${jnvstMathPreview(q.hint)}</div>`:""}${q.question_type==='TYPED'?typedBox:`<div class="answer-heading">Choose Your Answer</div><div class="choice-list" role="radiogroup" aria-label="Choose your answer">${optionRows}</div>`}</div><div class="exam-nav"><button class="secondary" ${currentIndex===0?"disabled":""} onclick="goQuestion(${currentIndex-1})">← Previous</button>${currentIndex<total-1?`<button onclick="goQuestion(${currentIndex+1})">Next →</button>`:`<button id="submit-test-btn" onclick="submitQuiz()">✓ Submit Test</button>`}</div></main><aside class="palette card"><h3>Question Palette</h3><div class="palette-grid">${active.questions.map((_,i)=>`<button class="palette-btn ${i===currentIndex?"current":""} ${answers[i]?"answered":""}" onclick="goQuestion(${i})">${i+1}</button>`).join("")}</div><div class="small muted" style="margin-top:16px"><div>🟩 Answered</div><div>🔵 Current</div><div>⬜ Not Answered</div></div></aside></div></div>`);
+  const _tm=v72TimerNow(),_ans=answers.filter(Boolean).length;
+  render(`<div class="exam-shell"><div class="exam-top v72-top"><button class="secondary" aria-label="Back" onclick="studentHome()">←</button><button type="button" class="v72-qbtn" onclick="v72OpenList()">Q ${currentIndex+1} / ${total} ▾</button>${_tm&&_tm.text?`<span id="v72Timer" class="v72-pill ${_tm.cls||''}">⏱ ${_tm.text}</span>`:`<span class="v72-pill v72-cnt">${_ans}/${total}</span>`}</div><div class="v72-prog"><i style="width:${Math.round(_ans*100/total)}%"></i></div><div class="exam-grid"><main class="exam-main"><div class="card question-card">${v72Banner(currentIndex)}<div class="question-number">Question ${currentIndex+1}</div>${image&&realQuestionText(q.question_text)?`<div class="question-text" style="margin-bottom:10px">${jnvstMathPreview(q.question_text)}</div>`:''}${image?`<div class="question-image-wrap"><img class="question-image" src="${esc(image)}" alt="Question ${currentIndex+1}"></div>`:`<div class="question-text">${jnvstMathPreview(q.question_text||'')}</div>`}${q.hint?.trim()?`<div style="margin:0 0 10px"><button type="button" class="hint-btn" onclick="toggleHint(${currentIndex})">💡 Hints</button></div><div id="hint-${currentIndex}" class="hint-box" style="display:none"><b>Hint:</b> ${jnvstMathPreview(q.hint)}</div>`:""}${q.question_type==='TYPED'?typedBox:`<div class="answer-heading">Choose Your Answer</div><div class="choice-list" role="radiogroup" aria-label="Choose your answer">${optionRows}</div>`}</div><div class="exam-nav"><button class="secondary" ${currentIndex===0?"disabled":""} onclick="goQuestion(${currentIndex-1})">← Previous</button>${currentIndex<total-1?`<button onclick="goQuestion(${currentIndex+1})">Next →</button>`:`<button id="submit-test-btn" onclick="submitQuiz()">✓ Submit Test</button>`}</div></main><aside id="v72List" class="palette card"><h3>Question Palette</h3><div class="v72-phone-only small muted" style="margin:-6px 0 6px">${_ans} of ${total} answered</div>${v72PaletteHtml(currentIndex)}<div class="small muted" style="margin-top:16px"><div>🟩 Answered</div><div>🔵 Current</div><div>⬜ Not Answered</div></div><div class="v72-phone-only" style="margin-top:14px"><button type="button" style="width:100%" onclick="v72CloseList()">Back to question</button><button type="button" style="width:100%;margin-top:8px;background:#166534" onclick="submitQuiz()">✓ Submit Test</button></div></aside></div></div>`);
   const exam=document.querySelector('.exam-shell');
   if(exam) typesetStudentQuizMath(exam);
 }
@@ -2957,7 +2990,7 @@ function realQuestionText(t){const s=String(t==null?'':t).trim();return s&&!/^\[
 function toggleHint(i){const box=document.getElementById(`hint-${i}`);if(!box)return;box.style.display=box.style.display==="none"?"block":"none";}
 function goQuestion(i){window.quizIndex=Math.max(0,Math.min(i,active.questions.length-1));quiz()}
 function choose(i,v){answers[i]=v;quiz()}
-function typedAnswer(i,v){answers[i]=String(v).trim()?v:'';const b=document.querySelectorAll('.palette-btn')[i];if(b)b.classList.toggle('answered',!!answers[i]);const t=document.querySelector('.exam-top .tag');if(t)t.textContent=`${answers.filter(Boolean).length}/${active.questions.length} Answered`}
+function typedAnswer(i,v){answers[i]=String(v).trim()?v:'';const b=document.querySelectorAll('.palette-btn')[i];if(b)b.classList.toggle('answered',!!answers[i]);const n=answers.filter(Boolean).length,pg=document.querySelector('.v72-prog i');if(pg)pg.style.width=Math.round(n*100/active.questions.length)+'%';const c=document.querySelector('.v72-pill.v72-cnt');if(c)c.textContent=`${n}/${active.questions.length}`}
 async function submitQuiz(autoSubmit=false){
   if(window.quizSubmitting)return;
   if(window.mockTimerId){clearInterval(window.mockTimerId);window.mockTimerId=null;}
