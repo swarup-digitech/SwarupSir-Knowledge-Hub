@@ -104,3 +104,11 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 ## V69e - Teacher results: typed answers show accepted answers (results query now loads question_type, accepted_answers)
 
 ## V69f - Chapters & Subchapters screen loads only chapters (not the whole question bank); shows an error with Try again if loading fails.
+
+## V70 - Assignment builder (School Course): loads the WHOLE question bank and all chapters (was cut at 1000 rows), chapter list shows every chapter/subchapter with question counts, selecting a chapter ticks its subchapters, options/blocks fetched in chunks.
+
+## V71 - Assignment builder (School Course): by question type, by chapter, by source
+- New 'Question source' (All / PYQ only / Similar PYQ only / PYQ + Similar PYQ), same rule as Generate Paper: PYQ = has PYQ year; Similar PYQ = no PYQ year and Textbook Reference starts with 'Similar PYQ'.
+- New box '1b. How many questions of each type': MCQ, True/False, One word, Fill in the blanks, with available counts; modes: spread evenly, random, numbers per chapter (advanced).
+- teacher-dashboard.html is based on the uploaded teacher-dashboard (8) (Question Source in Generate Paper) plus the V69f chapters fix.
+- Files: teacher-app.js (v=93), main.html, teacher-dashboard.html.

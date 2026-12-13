@@ -1,5 +1,8 @@
 /* Supabase/PostgREST returns at most 1000 rows per request. Load every page so large question banks are not silently truncated (newest uploads were missing from the generator). */
 async function sbFetchAll(build,pageSize=1000){const all=[];let from=0;for(let guard=0;guard<200;guard++){const {data,error}=await build().order('id',{ascending:true}).range(from,from+pageSize-1);if(error)return {data:null,error};const n=(data||[]).length;if(!n)break;all.push(...data);from+=n;}return {data:all,error:null};}
+
+/* V70: fetch rows for many question ids in chunks (the server returns at most 1000 rows per request). */
+async function sbFetchByIds(table,select,col,ids,orderCol){const all=[];const list=[...new Set((ids||[]).filter(Boolean))];for(let i=0;i<list.length;i+=60){const chunk=list.slice(i,i+60);let from=0;for(let g=0;g<50;g++){let q=sb.from(table).select(select).in(col,chunk);if(orderCol)q=q.order(orderCol);q=q.order('id',{ascending:true}).range(from,from+999);const {data,error}=await q;if(error)return {data:null,error};all.push(...(data||[]));if(!data||data.length<1000)break;from+=1000;}}return {data:all,error:null};}
 /* Swarup Sir's Knowledge Hub — Teacher tools (V13)
  * Loaded by main.html only after a TEACHER logs in, so students no longer
  * download ~542 KB of teacher-only code.
@@ -4360,7 +4363,95 @@ function assignmentSchoolQbSubjectMatches(q){
 }
 function assignmentSchoolQbMediumMatches(q){const m=String(assignmentSchoolQbMode==='JNVST'?q.language:q.medium||'').trim().toUpperCase(),wanted=String(assignmentSchoolQbMedium||'').trim().toUpperCase();if(!wanted)return false;if(assignmentSchoolQbMode==='JNVST')return wanted==='BOTH'?(m==='ENGLISH'||m==='ASSAMESE'):m===wanted; if(wanted==='BOTH')return m==='BOTH'||m==='ENGLISH_ASSAMESE'||m==='BILINGUAL'||m==='ENGLISH + ASSAMESE'||m==='ENGLISH+ASSAMESE';return m===wanted}
 window.assignmentSchoolQbTypeMode=window.assignmentSchoolQbTypeMode||'AUTO';window.assignmentFibMode=window.assignmentFibMode||'TYPED';
-function assignmentSchoolQbTypeOk(q){if(assignmentSchoolQbMode!=='SCHOOL')return true;const m=window.assignmentSchoolQbTypeMode,k=String(q.question_type||'MCQ').trim().toUpperCase();if(m==='ALL')return true;if(m==='MCQ')return k==='MCQ'||k==='';return ['MCQ','FIB','TF','ONEWORD',''].includes(k)}
+/* ===== V71: generate by question type (MCQ / True-False / One word / Fill in the blanks), by chapter, and by source (PYQ / Similar PYQ) ===== */
+window.assignmentSchoolQbSource=window.assignmentSchoolQbSource||'';
+window.asqbCounts=window.asqbCounts||{MCQ:0,TF:0,ONEWORD:0,FIB:0};
+window.asqbPick=window.asqbPick||'EVEN';
+window.asqbPerCh=window.asqbPerCh||{};
+const ASQB_TYPES=[['MCQ','MCQ'],['TF','True / False'],['ONEWORD','One word (typed)'],['FIB','Fill in the blanks (typed)']];
+function asqbTypeKey(q){const k=String(q.question_type||'MCQ').trim().toUpperCase().replace(/[\s_-]/g,'');return k==='ONEWORD'||k==='ONEWORDANSWER'?'ONEWORD':(k===''?'MCQ':k)}
+function asqbIsPyq(q){return !!String(q?.pyq_year||'').trim()}
+function asqbIsSimilar(q){return !asqbIsPyq(q)&&/^\s*similar[\s_-]*pyq/i.test(String(q?.textbook_reference||''))}
+function asqbSourceOk(q){const m=window.assignmentSchoolQbSource;return !m||(m==='PYQ'&&asqbIsPyq(q))||(m==='SIMILAR'&&asqbIsSimilar(q))||(m==='PYQ_SIMILAR'&&(asqbIsPyq(q)||asqbIsSimilar(q)))}
+function asqbChapterById(id){return (assignmentSchoolQbChapters||[]).find(c=>c.id===id)||null}
+function asqbRoots(){
+ const chs=assignmentSchoolQbChapters||[],sel=assignmentSchoolQbLessons;
+ if(sel.size)return chs.filter(c=>sel.has(c.id)&&!(c.parent_chapter_id&&sel.has(c.parent_chapter_id)));
+ const ids=new Set(chs.map(c=>c.id));return chs.filter(c=>!c.parent_chapter_id||!ids.has(c.parent_chapter_id));
+}
+function asqbRootOf(q,rootIds){let id=q.chapter_id,g=0;while(id&&g++<20){if(rootIds.has(id))return id;const c=asqbChapterById(id);id=c?c.parent_chapter_id:null}return '__none__'}
+function asqbRootLabel(id){const c=asqbChapterById(id);return c?`${c.chapter_code||c.chapter_number||''}. ${c.chapter_name}`:'Other'}
+function asqbCounting(allowed){
+ const roots=asqbRoots().filter(r=>true),rootIds=new Set(roots.map(r=>r.id)),avail={},perRoot={};
+ ASQB_TYPES.forEach(([k])=>avail[k]=0);
+ allowed.forEach(q=>{const k=asqbTypeKey(q);if(avail[k]===undefined)return;avail[k]++;const r=asqbRootOf(q,rootIds);(perRoot[r]=perRoot[r]||{})[k]=((perRoot[r]||{})[k]||0)+1});
+ return {roots:roots.filter(r=>perRoot[r.id]),avail,perRoot,rootIds};
+}
+function asqbTypeCardHtml(allowed){
+ const info=asqbCounting(allowed),pick=window.asqbPick,E=assignmentSchoolQbEsc;
+ const head=`<div class="card" style="margin-top:10px"><h4 style="margin:0 0 7px">1b. How many questions of each type</h4><div class="small muted" style="margin-bottom:8px">Leave all at 0 to use the single "Total Questions" box (any type). The numbers show what the ticked chapters and the Question source contain.</div>`;
+ const pickSel=`<div style="margin-top:10px"><label>Pick questions</label><select onchange="window.asqbPick=this.value;assignmentSchoolQbRenderBuilder()"><option value="EVEN" ${pick==='EVEN'?'selected':''}>Spread evenly across the ticked chapters</option><option value="RANDOM" ${pick==='RANDOM'?'selected':''}>Random from all ticked chapters</option><option value="PERCH" ${pick==='PERCH'?'selected':''}>I will set numbers per chapter (advanced)</option></select></div>`;
+ let body;
+ if(pick==='PERCH'){
+  const cols=ASQB_TYPES;
+  body=`<div style="overflow:auto"><table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Chapter (with its subchapters)</th>${cols.map(c=>`<th>${c[1]}</th>`).join('')}<th>Row total</th></tr></thead><tbody>${info.roots.map(r=>{const pr=info.perRoot[r.id]||{},mine=window.asqbPerCh[r.id]||{};return `<tr><td style="padding:5px 0">${E(r.chapter_code||r.chapter_number||'')}. ${E(r.chapter_name)}</td>${cols.map(([k])=>`<td style="text-align:center"><input type="number" min="0" max="${pr[k]||0}" value="${mine[k]||0}" ${(pr[k]||0)?'':'disabled'} style="width:64px" oninput="asqbSetPerCh('${r.id}','${k}',this.value)"><div class="small muted">of ${pr[k]||0}</div></td>`).join('')}<td style="text-align:center" id="asqbRow_${r.id}">0</td></tr>`}).join('')}</tbody></table></div><div id="asqbTypeTotal" style="margin-top:8px"><b>Total: 0</b></div>`;
+ }else{
+  body=`<table style="width:100%;border-collapse:collapse"><thead><tr><th style="text-align:left">Type</th><th>How many</th><th>Available</th></tr></thead><tbody>${ASQB_TYPES.map(([k,t])=>`<tr><td style="padding:5px 0">${t}</td><td style="text-align:center"><input type="number" min="0" value="${window.asqbCounts[k]||0}" ${info.avail[k]?'':'disabled'} style="width:80px" oninput="asqbSetCount('${k}',this.value)"></td><td style="text-align:center" id="asqbAv_${k}">${info.avail[k]}</td></tr>`).join('')}</tbody></table><div id="asqbTypeTotal" style="margin-top:8px"><b>Total: 0</b></div>`;
+ }
+ setTimeout(asqbRefreshTypeTotal,0);
+ return head+body+pickSel+`</div>`;
+}
+function asqbSetCount(k,v){window.asqbCounts[k]=Math.max(0,Math.floor(Number(v)||0));asqbRefreshTypeTotal()}
+function asqbSetPerCh(r,k,v){(window.asqbPerCh[r]=window.asqbPerCh[r]||{})[k]=Math.max(0,Math.floor(Number(v)||0));asqbRefreshTypeTotal()}
+function asqbWantTotal(){
+ if(window.asqbPick==='PERCH'){let n=0;Object.values(window.asqbPerCh).forEach(o=>Object.values(o).forEach(x=>n+=Number(x)||0));return n}
+ return ASQB_TYPES.reduce((n,[k])=>n+(Number(window.asqbCounts[k])||0),0);
+}
+function asqbRefreshTypeTotal(){
+ const t=document.getElementById('asqbTypeTotal');if(!t)return;
+ const allowed=assignmentSchoolQbAllowed(),info=asqbCounting(allowed);let warn=[];
+ if(window.asqbPick==='PERCH'){info.roots.forEach(r=>{const mine=window.asqbPerCh[r.id]||{};let s=0;ASQB_TYPES.forEach(([k])=>{const n=Number(mine[k])||0;s+=n;if(n>((info.perRoot[r.id]||{})[k]||0))warn.push(`${asqbRootLabel(r.id)}: ${k}`)});const c=document.getElementById('asqbRow_'+r.id);if(c)c.textContent=s})}
+ else ASQB_TYPES.forEach(([k,n])=>{if((Number(window.asqbCounts[k])||0)>info.avail[k])warn.push(n+' (only '+info.avail[k]+')')});
+ t.innerHTML=`<b>Total: ${asqbWantTotal()}</b>${warn.length?` <span style="color:#b91c1c">— more than available: ${assignmentSchoolQbEsc(warn.join(', '))}</span>`:''}`;
+}
+function asqbShuffle(a){a=[...a];for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function asqbGenerateByType(){
+ const allowed=assignmentSchoolQbAllowed();if(!allowed.length)return notify('Select at least one chapter with available questions.');
+ const info=asqbCounting(allowed),pick=window.asqbPick,selected=[],usedIds=new Set(),usedGroups=new Set();
+ const take=q=>{selected.push(q);usedIds.add(q.id);const g=assignmentSchoolQbGroup(q);if(g)usedGroups.add(g)};
+ const fixed=allowed.filter(q=>assignmentSchoolQbFixedQuestions.has(q.id));
+ for(const q of fixed){const g=assignmentSchoolQbGroup(q);if(g&&usedGroups.has(g))return notify(`Only one fixed question can belong to Variation Group ${q.variation_group}.`);take(q)}
+ for(const g of [...assignmentSchoolQbFixedGroups]){if(usedGroups.has(g))return notify(`Variation Group ${g} is already represented by a fixed question.`);const pool=allowed.filter(q=>assignmentSchoolQbGroup(q)===g&&!usedIds.has(q.id));if(!pool.length)return notify(`No usable question is available in fixed Variation Group ${g}.`);take(pool[Math.floor(Math.random()*pool.length)])}
+ const rootIds=info.rootIds,short=[];
+ const usable=q=>!usedIds.has(q.id)&&!(assignmentSchoolQbGroup(q)&&usedGroups.has(assignmentSchoolQbGroup(q)));
+ const have=k=>selected.filter(q=>asqbTypeKey(q)===k).length;
+ const pickFrom=(pool,n)=>{let got=0;for(const q of asqbShuffle(pool)){if(got>=n)break;if(!usable(q))continue;take(q);got++}return got};
+ if(pick==='PERCH'){
+  info.roots.forEach(r=>{const mine=window.asqbPerCh[r.id]||{};ASQB_TYPES.forEach(([k,name])=>{const n=Number(mine[k])||0;if(!n)return;const pool=allowed.filter(q=>asqbTypeKey(q)===k&&asqbRootOf(q,rootIds)===r.id);const got=pickFrom(pool,n);if(got<n)short.push(`${asqbRootLabel(r.id)} · ${name}: wanted ${n}, found ${got}`)})});
+ }else{
+  ASQB_TYPES.forEach(([k,name])=>{
+   const n=Math.max(0,(Number(window.asqbCounts[k])||0)-have(k));if(!n)return;
+   const pool=allowed.filter(q=>asqbTypeKey(q)===k&&!usedIds.has(q.id));let got=0;
+   if(pick==='EVEN'){
+    const by=new Map();asqbShuffle(pool).forEach(q=>{const r=asqbRootOf(q,rootIds);if(!by.has(r))by.set(r,[]);by.get(r).push(q)});
+    const lists=[...by.values()];let progress=true;
+    while(got<n&&progress){progress=false;for(const l of lists){if(got>=n)break;while(l.length){const q=l.shift();if(usable(q)){take(q);got++;progress=true;break}}}}
+   }else got=pickFrom(pool,n);
+   if(got<n)short.push(`${name}: wanted ${n}, found ${got}`);
+  });
+ }
+ if(short.length)return notify('Not enough questions: '+short.join(' | ')+'. Tick more chapters, change the Question source, or reduce the numbers.');
+ if(!selected.length)return notify('Enter how many questions you want of each type.');
+ const order=ASQB_TYPES.map(x=>x[0]);selected.sort((a,b)=>order.indexOf(asqbTypeKey(a))-order.indexOf(asqbTypeKey(b)));
+ assignmentSchoolQbSelected={ids:selected.map(q=>q.id),total:selected.length,lang:document.getElementById('asqbLang')?.value||'EN',subject:assignmentSchoolQbSubject,subject_name:assignmentSchoolQbSubjectName,medium:assignmentSchoolQbMedium,course_type:assignmentSchoolQbMode};
+ const byType={},byCh={};selected.forEach(q=>{const k=asqbTypeKey(q);byType[k]=(byType[k]||0)+1;const r=asqbRootLabel(asqbRootOf(q,rootIds));byCh[r]=(byCh[r]||0)+1});
+ const E=assignmentSchoolQbEsc,out=document.getElementById('asqbSelectedList');
+ if(out)out.innerHTML=`<div class="success"><b>${selected.length} questions selected.</b><div class="small">${ASQB_TYPES.filter(([k])=>byType[k]).map(([k,n])=>`${n}: ${byType[k]}`).join(' · ')}</div><div class="small">${Object.entries(byCh).map(([c,n])=>`${E(c)}: ${n}`).join(' · ')}</div></div><div style="max-height:650px;overflow:auto;margin-top:8px">${selected.map((q,i)=>`<div style="margin:6px 0;padding:9px;border:1px solid #dbe3ee;border-radius:9px;background:#fff"><b>Question ${i+1}</b><span class="small muted"> — ${E(asqbTypeKey(q))} · ${E(assignmentSchoolQbLessonLabel(assignmentSchoolQbQuestionLessonId(q)))}${q.pyq_year?' · PYQ '+E(q.pyq_year):asqbIsSimilar(q)?' · Similar PYQ':''}</span>${assignmentSchoolQbPreview(q,assignmentSchoolQbSelected.lang)}</div>`).join('')}</div>`;
+ const sm=document.getElementById('asqbSummary');if(sm)sm.textContent=`Selected: ${selected.length} (by type)`;
+ if(window.MathJax?.typesetPromise&&out)window.MathJax.typesetPromise([out]).catch(()=>{});
+}
+
+function assignmentSchoolQbTypeOk(q){if(assignmentSchoolQbMode!=='SCHOOL')return true;if(!asqbSourceOk(q))return false;const m=window.assignmentSchoolQbTypeMode,k=String(q.question_type||'MCQ').trim().toUpperCase();if(m==='ALL')return true;if(m==='MCQ')return k==='MCQ'||k==='';return ['MCQ','FIB','TF','ONEWORD',''].includes(k)}
 function assignmentSchoolQbBaseFiltered(){if(!assignmentSchoolQbSubject||!assignmentSchoolQbMedium)return [];return assignmentSchoolQbQuestions.filter(q=>assignmentSchoolQbSubjectMatches(q)&&assignmentSchoolQbMediumMatches(q)&&assignmentSchoolQbTypeOk(q))}
 function assignmentSchoolQbJnvstDescendantIds(rootId){const ids=new Set([rootId]);let changed=true;while(changed){changed=false;(jnvstSubjectLessons||[]).forEach(x=>{if(x.parent_lesson_id&&ids.has(x.parent_lesson_id)&&!ids.has(x.id)){ids.add(x.id);changed=true;}})}return ids}
 function assignmentSchoolQbAllowed(){const base=assignmentSchoolQbBaseFiltered();if(!assignmentSchoolQbLessons.size)return base;if(assignmentSchoolQbMode==='SCHOOL'){const ids=new Set();assignmentSchoolQbLessons.forEach(id=>{const d=new Set([id]);let changed=true;while(changed){changed=false;assignmentSchoolQbChapters.forEach(x=>{if(x.parent_chapter_id&&d.has(x.parent_chapter_id)&&!d.has(x.id)){d.add(x.id);changed=true;}})}d.forEach(x=>ids.add(x))});return base.filter(q=>q.chapter_id&&ids.has(q.chapter_id))}const ids=new Set();assignmentSchoolQbLessons.forEach(id=>assignmentSchoolQbJnvstDescendantIds(id).forEach(x=>ids.add(x)));return base.filter(q=>q.lesson_id&&ids.has(q.lesson_id))}
@@ -4379,23 +4470,35 @@ function assignmentSchoolQbRenderBuilder(){
    :(schoolSubjects||[]).filter(x=>String(x.name||'').trim() && x.active!==false).map(x=>({id:x.id,name:x.name,code:x.code}));
  const subjectOptions=subjects.length?subjects.map(x=>`<option value="${assignmentSchoolQbEsc(x.id)}" ${assignmentSchoolQbSubject===x.id||assignmentSchoolQbSubjectName===x.name?'selected':''}>${assignmentSchoolQbEsc(x.name)}</option>`).join(''):`<option value="" selected>No School subjects found — add one in Teacher Dashboard</option>`;
  const jnvstLessons=(jnvstSubjectLessons||[]).filter(l=>l.subject_id===assignmentSchoolQbSubject);
- const lessons=assignmentSchoolQbMode==='JNVST'?jnvstLessons:assignmentSchoolQbChapters.filter(c=>assignmentSchoolQbBaseFiltered().some(q=>q.chapter_id===c.id)).sort((a,b)=>String(a.chapter_code||a.chapter_number||'').localeCompare(String(b.chapter_code||b.chapter_number||''),undefined,{numeric:true}));
+ const lessons=assignmentSchoolQbMode==='JNVST'?jnvstLessons:assignmentSchoolQbChapterTree();
  const lessonLabel=l=>assignmentSchoolQbMode==='JNVST'?`${l.lesson_code||''} ${l.lesson_name}`:`${l.chapter_code||l.chapter_number||''}. ${l.chapter_name}`;
  const allowed=assignmentSchoolQbAllowed();
  const groups=[...new Set(allowed.map(q=>assignmentSchoolQbGroup(q)).filter(Boolean))].sort();
  const ready=!!assignmentSchoolQbSubject&&!!assignmentSchoolQbMedium;
  const mediumOptions=assignmentSchoolQbMode==='JNVST'?`<option value="">Select Medium</option><option value="COMMON" ${assignmentSchoolQbMedium==='COMMON'?'selected':''}>Common (MAT)</option><option value="ENGLISH" ${assignmentSchoolQbMedium==='ENGLISH'?'selected':''}>English</option><option value="ASSAMESE" ${assignmentSchoolQbMedium==='ASSAMESE'?'selected':''}>Assamese</option><option value="BOTH" ${assignmentSchoolQbMedium==='BOTH'?'selected':''}>English + Assamese</option>`:`<option value="">Select Medium</option><option value="ENGLISH" ${assignmentSchoolQbMedium==='ENGLISH'?'selected':''}>English</option><option value="ASSAMESE" ${assignmentSchoolQbMedium==='ASSAMESE'?'selected':''}>Assamese</option><option value="BOTH" ${assignmentSchoolQbMedium==='BOTH'?'selected':''}>English + Assamese</option>`;
  box.innerHTML=`<div class="card" style="border:2px solid #16a34a;background:#f7fff9"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center"><div><h3 style="margin:0">🧩 ${assignmentSchoolQbMode==='JNVST'?'JNVST Assignment from JNVST Question Bank':'School Course Assignment from School Question Bank'}</h3><div class="small muted">Select Subject + Medium first. Only matching questions from this course are then displayed.</div></div><button type="button" class="secondary" onclick="document.getElementById('assignmentSchoolQbBuilder').style.display='none'">Close</button></div>
- <div class="grid" style="margin-top:12px"><div><label>Subject</label><select id="asqbSubject" onchange="assignmentSchoolQbSubject=this.value;assignmentSchoolQbSubjectName=assignmentSchoolQbMode==='JNVST'?((jnvstSubjects.find(x=>x.id===this.value)||{}).name||''):(schoolSubjects.find(x=>x.id===this.value)||{}).name||'';const a=document.getElementById('asub');if(a&&assignmentSchoolQbSubjectName)a.value=assignmentSchoolQbSubjectName;assignmentSchoolQbLessons.clear();assignmentSchoolQbFixedQuestions.clear();assignmentSchoolQbFixedGroups.clear();assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()"><option value="">Select Subject</option>${subjectOptions}</select></div><div><label>Medium</label><select id="asqbMedium" onchange="assignmentSchoolQbMedium=this.value;assignmentSchoolQbLessons.clear();assignmentSchoolQbFixedQuestions.clear();assignmentSchoolQbFixedGroups.clear();assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()">${mediumOptions}</select></div><div><label>Total Questions</label><input id="asqbTotal" type="number" min="1" value="${assignmentSchoolQbSelected?.total||10}" onchange="assignmentSchoolQbRenderSummary()"></div>${assignmentSchoolQbMode==='SCHOOL'?`<div><label>Question Language</label><select id="asqbLang"><option value="EN">English</option><option value="AS">Assamese</option><option value="BOTH">English + Assamese</option></select></div>`:''}${assignmentSchoolQbMode==='SCHOOL'?`<div><label>Question type</label><select id="asqbType" onchange="window.assignmentSchoolQbTypeMode=this.value;assignmentSchoolQbLessons.clear();assignmentSchoolQbFixedQuestions.clear();assignmentSchoolQbFixedGroups.clear();assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()"><option value="AUTO" ${window.assignmentSchoolQbTypeMode==='AUTO'?'selected':''}>Auto-graded: MCQ, FIB, OneWord, True/False (recommended)</option><option value="MCQ" ${window.assignmentSchoolQbTypeMode==='MCQ'?'selected':''}>MCQ only</option><option value="ALL" ${window.assignmentSchoolQbTypeMode==='ALL'?'selected':''}>All types (Short and Long cannot be auto-graded)</option></select></div><div><label>FIB / OneWord answered by</label><select id="asqbFib" onchange="window.assignmentFibMode=this.value"><option value="TYPED" ${window.assignmentFibMode!=='CHOICE'?'selected':''}>Typing the answer (any case, several correct answers)</option><option value="CHOICE" ${window.assignmentFibMode==='CHOICE'?'selected':''}>Choosing from A–D options</option></select></div>`:''}</div>
+ <div class="grid" style="margin-top:12px"><div><label>Subject</label><select id="asqbSubject" onchange="assignmentSchoolQbSubject=this.value;assignmentSchoolQbSubjectName=assignmentSchoolQbMode==='JNVST'?((jnvstSubjects.find(x=>x.id===this.value)||{}).name||''):(schoolSubjects.find(x=>x.id===this.value)||{}).name||'';const a=document.getElementById('asub');if(a&&assignmentSchoolQbSubjectName)a.value=assignmentSchoolQbSubjectName;assignmentSchoolQbLessons.clear();assignmentSchoolQbFixedQuestions.clear();assignmentSchoolQbFixedGroups.clear();assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()"><option value="">Select Subject</option>${subjectOptions}</select></div><div><label>Medium</label><select id="asqbMedium" onchange="assignmentSchoolQbMedium=this.value;assignmentSchoolQbLessons.clear();assignmentSchoolQbFixedQuestions.clear();assignmentSchoolQbFixedGroups.clear();assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()">${mediumOptions}</select></div><div><label>Total Questions</label><input id="asqbTotal" type="number" min="1" value="${assignmentSchoolQbSelected?.total||10}" onchange="assignmentSchoolQbRenderSummary()"></div>${assignmentSchoolQbMode==='SCHOOL'?`<div><label>Question Language</label><select id="asqbLang"><option value="EN">English</option><option value="AS">Assamese</option><option value="BOTH">English + Assamese</option></select></div>`:''}${assignmentSchoolQbMode==='SCHOOL'?`<div><label>Question type</label><select id="asqbType" onchange="window.assignmentSchoolQbTypeMode=this.value;assignmentSchoolQbLessons.clear();assignmentSchoolQbFixedQuestions.clear();assignmentSchoolQbFixedGroups.clear();assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()"><option value="AUTO" ${window.assignmentSchoolQbTypeMode==='AUTO'?'selected':''}>Auto-graded: MCQ, FIB, OneWord, True/False (recommended)</option><option value="MCQ" ${window.assignmentSchoolQbTypeMode==='MCQ'?'selected':''}>MCQ only</option><option value="ALL" ${window.assignmentSchoolQbTypeMode==='ALL'?'selected':''}>All types (Short and Long cannot be auto-graded)</option></select></div><div><label>FIB / OneWord answered by</label><select id="asqbFib" onchange="window.assignmentFibMode=this.value"><option value="TYPED" ${window.assignmentFibMode!=='CHOICE'?'selected':''}>Typing the answer (any case, several correct answers)</option><option value="CHOICE" ${window.assignmentFibMode==='CHOICE'?'selected':''}>Choosing from A–D options</option></select></div><div><label>Question source</label><select id="asqbSource" onchange="window.assignmentSchoolQbSource=this.value;assignmentSchoolQbFixedQuestions.clear();assignmentSchoolQbFixedGroups.clear();assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()"><option value="" ${!window.assignmentSchoolQbSource?'selected':''}>All questions</option><option value="PYQ" ${window.assignmentSchoolQbSource==='PYQ'?'selected':''}>PYQ only</option><option value="SIMILAR" ${window.assignmentSchoolQbSource==='SIMILAR'?'selected':''}>Similar PYQ only</option><option value="PYQ_SIMILAR" ${window.assignmentSchoolQbSource==='PYQ_SIMILAR'?'selected':''}>PYQ + Similar PYQ</option></select></div>`:''}</div>
  ${!ready?'<div class="notice" style="margin-top:10px"><b>Select Subject and Medium.</b> Questions will not be displayed until both are selected.</div>':`<div class="success" style="margin-top:10px"><b>${allowed.length}</b> matching question(s) available for <b>${assignmentSchoolQbEsc(assignmentSchoolQbSubjectName||((jnvstSubjects||[]).find(x=>x.id===assignmentSchoolQbSubject)||{}).name||'')}</b> / <b>${assignmentSchoolQbMedium}</b>.</div>`}
- ${ready?`<div class="card" style="margin-top:10px"><h4 style="margin:0 0 7px">1. Select Lessons / Chapters</h4><div class="small muted" style="margin-bottom:7px">${assignmentSchoolQbMode==='JNVST'?'JNVST uses Lesson → Sub-lesson. Selecting a parent includes its sub-lessons.':'School Course uses Chapter → Subchapter. Selecting a parent includes its subchapters.'}</div><div style="max-height:220px;overflow:auto">${lessons.length?lessons.map(c=>`<label style="display:block;padding:5px;border-bottom:1px solid #e5e7eb"><input type="checkbox" style="width:auto" ${assignmentSchoolQbLessons.has(c.id)?'checked':''} onchange="assignmentSchoolQbLessonToggle('${c.id}',this.checked)"> <b>${assignmentSchoolQbEsc(c.lesson_code||c.chapter_code||c.chapter_number||'')}</b> ${assignmentSchoolQbEsc(c.lesson_name||c.chapter_name)} ${c.parent_lesson_id||c.parent_chapter_id?'<span class="small muted">(Sub-lesson/Subchapter)</span>':'<span class="small muted">(Lesson/Chapter)</span>'}</label>`).join(''):'<div class="muted">No lessons contain questions for this Subject + Medium. Assign existing questions to a JNVST lesson first.</div>'}</div></div>
+ ${ready?`<div class="card" style="margin-top:10px"><h4 style="margin:0 0 7px">1. Select Lessons / Chapters</h4><div class="small muted" style="margin-bottom:7px">${assignmentSchoolQbMode==='JNVST'?'JNVST uses Lesson → Sub-lesson. Selecting a parent includes its sub-lessons.':'School Course uses Chapter → Subchapter. Selecting a parent includes its subchapters.'}</div><div style="max-height:220px;overflow:auto">${lessons.length?lessons.map(c=>`<label style="display:block;padding:5px;border-bottom:1px solid #e5e7eb;padding-left:${5+(c._depth||0)*22}px"><input type="checkbox" style="width:auto" ${assignmentSchoolQbLessons.has(c.id)?'checked':''} onchange="assignmentSchoolQbLessonToggle('${c.id}',this.checked)"> <b>${assignmentSchoolQbEsc(c.lesson_code||c.chapter_code||c.chapter_number||'')}</b> ${assignmentSchoolQbEsc(c.lesson_name||c.chapter_name)} ${c.parent_lesson_id||c.parent_chapter_id?'<span class="small muted">(Subchapter)</span>':'<span class="small muted">(Chapter)</span>'}${c._count!==undefined?` <span class="small muted">· ${c._count} question(s)</span>`:''}</label>`).join(''):'<div class="muted">No lessons contain questions for this Subject + Medium. Assign existing questions to a JNVST lesson first.</div>'}</div></div>
+ ${assignmentSchoolQbMode==='SCHOOL'&&window.assignmentSchoolQbTypeMode!=='MCQ'?asqbTypeCardHtml(allowed):''}
  <div class="grid"><div class="card" style="margin-top:10px"><h4 style="margin:0 0 7px">2. Fixed Questions</h4><div class="small muted">These selected questions must appear. Their variation group is excluded from the remaining random pool.</div><input id="asqbFixedSearch" placeholder="Search question / topic / group..." oninput="assignmentSchoolQbRenderFixed()"><div id="asqbFixedList" style="max-height:300px;overflow:auto;margin-top:7px"></div></div>
  <div class="card" style="margin-top:10px"><h4 style="margin:0 0 7px">3. Fixed Question Groups</h4><div class="small muted">Select a variation group to include exactly one random question from that group.</div><div id="asqbGroupList" style="max-height:300px;overflow:auto;margin-top:7px">${groups.length?groups.map(g=>{const gqs=allowed.filter(q=>assignmentSchoolQbGroup(q)===g);return `<div style="padding:8px;border-bottom:1px solid #e5e7eb"><label style="display:flex;gap:8px;align-items:flex-start"><input type="checkbox" style="width:auto;margin-top:4px" ${assignmentSchoolQbFixedGroups.has(g)?'checked':''} onchange="assignmentSchoolQbGroupToggle(${assignmentSchoolQbJs(g)},this.checked)"><span><b>${assignmentSchoolQbEsc(g)}</b> <span class="small muted">(${gqs.length} variations)</span></span></label><div style="margin-left:4px">${gqs.map(q=>assignmentSchoolQbPreview(q,'EN')).join('')}</div></div>`}).join(''):'<div class="muted">No variation groups in the selected scope.</div>'}</div></div></div>
  <div class="card" style="margin-top:10px"><h4 style="margin:0 0 7px">4. Generate Selection</h4><div id="asqbSummary" class="small muted">Set the total and constraints, then generate.</div><div class="actions"><button type="button" onclick="generateSchoolAssignmentQbSelection()">🎲 Generate Assignment Questions</button><button type="button" class="secondary" onclick="assignmentSchoolQbClearSelection()">Clear Generated Selection</button></div><div id="asqbSelectedList" style="margin-top:8px"></div></div>`:''}</div>`;
  if(ready){assignmentSchoolQbRenderFixed();assignmentSchoolQbRenderSummary();}
  if(window.MathJax?.typesetPromise)window.MathJax.typesetPromise([box]).catch(()=>{});
 }
-function assignmentSchoolQbLessonToggle(id,on){if(on)assignmentSchoolQbLessons.add(id);else assignmentSchoolQbLessons.delete(id);assignmentSchoolQbFixedQuestions=new Set([...assignmentSchoolQbFixedQuestions].filter(x=>assignmentSchoolQbAllowed().some(q=>q.id===x)));assignmentSchoolQbFixedGroups=new Set([...assignmentSchoolQbFixedGroups].filter(g=>assignmentSchoolQbAllowed().some(q=>assignmentSchoolQbGroup(q)===g)));assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()}
+function assignmentSchoolQbChapterTree(){
+ const base=assignmentSchoolQbBaseFiltered(),chs=assignmentSchoolQbChapters||[],kids=new Map(),own=new Map();
+ base.forEach(q=>{if(q.chapter_id)own.set(q.chapter_id,(own.get(q.chapter_id)||0)+1)});
+ chs.forEach(c=>{const p=c.parent_chapter_id||'';if(!kids.has(p))kids.set(p,[]);kids.get(p).push(c)});
+ const code=c=>String(c.chapter_code||c.chapter_number||''),cmp=(a,b)=>code(a).localeCompare(code(b),undefined,{numeric:true});
+ const total=new Map(),calc=c=>{if(total.has(c.id))return total.get(c.id);total.set(c.id,0);let n=own.get(c.id)||0;(kids.get(c.id)||[]).forEach(k=>{n+=calc(k)});total.set(c.id,n);return n};
+ const out=[],seen=new Set(),walk=(c,d)=>{if(seen.has(c.id))return;seen.add(c.id);if(calc(c)>0)out.push({...c,_depth:d,_count:total.get(c.id)});(kids.get(c.id)||[]).sort(cmp).forEach(k=>walk(k,d+1))};
+ const ids=new Set(chs.map(c=>c.id));
+ chs.filter(c=>!c.parent_chapter_id||!ids.has(c.parent_chapter_id)).sort(cmp).forEach(c=>walk(c,0));
+ return out;
+}
+function assignmentSchoolQbLessonToggle(id,on){if(assignmentSchoolQbMode==='SCHOOL'){const d=new Set([id]);let ch=true;while(ch){ch=false;(assignmentSchoolQbChapters||[]).forEach(x=>{if(x.parent_chapter_id&&d.has(x.parent_chapter_id)&&!d.has(x.id)){d.add(x.id);ch=true}})}d.forEach(x=>{if(on)assignmentSchoolQbLessons.add(x);else assignmentSchoolQbLessons.delete(x)})}else{if(on)assignmentSchoolQbLessons.add(id);else assignmentSchoolQbLessons.delete(id);}assignmentSchoolQbFixedQuestions=new Set([...assignmentSchoolQbFixedQuestions].filter(x=>assignmentSchoolQbAllowed().some(q=>q.id===x)));assignmentSchoolQbFixedGroups=new Set([...assignmentSchoolQbFixedGroups].filter(g=>assignmentSchoolQbAllowed().some(q=>assignmentSchoolQbGroup(q)===g)));assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()}
 function assignmentSchoolQbFixedToggle(id,on){if(on)assignmentSchoolQbFixedQuestions.add(id);else assignmentSchoolQbFixedQuestions.delete(id);assignmentSchoolQbSelected=null;assignmentSchoolQbRenderFixed();assignmentSchoolQbRenderSummary()}
 function assignmentSchoolQbGroupToggle(g,on){if(on)assignmentSchoolQbFixedGroups.add(g);else assignmentSchoolQbFixedGroups.delete(g);assignmentSchoolQbSelected=null;assignmentSchoolQbRenderBuilder()}
 function assignmentSchoolQbRenderFixed(){
@@ -4415,6 +4518,7 @@ function assignmentSchoolQbRenderFixed(){
 function assignmentSchoolQbRenderSummary(){const box=document.getElementById('asqbSummary');if(!box)return;const total=Number(document.getElementById('asqbTotal')?.value||0);const fixed=assignmentSchoolQbQuestions.filter(q=>assignmentSchoolQbFixedQuestions.has(q.id));const groups=new Set(fixed.map(assignmentSchoolQbGroup).filter(Boolean));box.textContent=`Total: ${total} · Fixed questions: ${fixed.length} · Fixed groups: ${assignmentSchoolQbFixedGroups.size} · Remaining random questions: ${Math.max(0,total-fixed.length-assignmentSchoolQbFixedGroups.size)}`}
 function assignmentSchoolQbClearSelection(){assignmentSchoolQbSelected=null;const x=document.getElementById('asqbSelectedList');if(x)x.innerHTML='';assignmentSchoolQbRenderSummary()}
 function generateSchoolAssignmentQbSelection(){
+ if(assignmentSchoolQbMode==='SCHOOL'&&window.assignmentSchoolQbTypeMode!=='MCQ'&&asqbWantTotal()>0)return asqbGenerateByType();
  const total=Number(document.getElementById('asqbTotal')?.value||0);if(!total||total<1)return notify('Enter a valid total number of questions.');
  const allowed=assignmentSchoolQbAllowed();if(!allowed.length)return notify('Select at least one lesson/chapter with available questions.');
  const fixed=allowed.filter(q=>assignmentSchoolQbFixedQuestions.has(q.id));const fixedGroups=[...assignmentSchoolQbFixedGroups];
@@ -4442,8 +4546,8 @@ async function openSchoolAssignmentQbBuilder(){
  const box=document.getElementById('assignmentSchoolQbBuilder');if(!box)return;
  box.style.display='block';box.innerHTML='<div class="card"><span class="muted">Loading School Course Question Bank…</span></div>';
  const [{data:q,error:qe},{data:c,error:ce},{data:ss,error:se}]=await Promise.all([
-   sb.from('school_question_bank_questions').select('*').eq('teacher_id',current.id).eq('course_type','SCHOOL').order('created_at',{ascending:false}),
-   sb.from('school_question_bank_chapters').select('*').eq('teacher_id',current.id).order('chapter_code').order('chapter_name'),
+   sbFetchAll(()=>sb.from('school_question_bank_questions').select('*').eq('teacher_id',current.id).eq('course_type','SCHOOL')),
+   sbFetchAll(()=>sb.from('school_question_bank_chapters').select('*').eq('teacher_id',current.id)),
    sb.from('school_subjects').select('id,name,code').eq('teacher_id',current.id).eq('active',true).order('name')
  ]);
  if(qe||ce||se){box.innerHTML=`<div class="notice">Could not load School Course Question Bank: ${assignmentSchoolQbEsc((qe||ce||se).message)}</div>`;return;}
@@ -4667,9 +4771,9 @@ async function saveAssignment(){
    }else{
      const {data:bankRows,error:be}=await sb.from('school_question_bank_questions').select('id,question_text_en,question_text_as,question_type,marks,correct_answer,explanation,variation_group,chapter_id,topic,subject_id,medium,has_images,jnvst_subject_id,jnvst_lesson_id').eq('teacher_id',current.id).eq('course_type','SCHOOL').in('id',ids);
      if(be){await sb.from('assignments').delete().eq('id',a.id);return notify('Could not load School Course Question Bank questions: '+be.message)}
-     const {data:opts,error:oe}=await sb.from('school_question_bank_options').select('question_id,display_order,option_label,option_text_en,option_text_as,is_correct').in('question_id',ids).order('display_order');
+     const {data:opts,error:oe}=await sbFetchByIds('school_question_bank_options','question_id,display_order,option_label,option_text_en,option_text_as,is_correct','question_id',ids,'display_order');
      if(oe){await sb.from('assignments').delete().eq('id',a.id);return notify('Could not load School Course Question Bank options: '+oe.message)}
-     const {data:blocks,error:be2}=await sb.from('school_question_bank_blocks').select('question_id,block_order,block_type,text_en,text_as,image_url,image_lang').in('question_id',ids).order('block_order');
+     const {data:blocks,error:be2}=await sbFetchByIds('school_question_bank_blocks','question_id,block_order,block_type,text_en,text_as,image_url,image_lang','question_id',ids,'block_order');
      if(be2){await sb.from('assignments').delete().eq('id',a.id);return notify('Could not load School Course Question Bank content: '+be2.message)}
      const byId=new Map((bankRows||[]).map(x=>[x.id,x])), optMap=new Map(), blockMap=new Map();
      (opts||[]).forEach(o=>{if(!optMap.has(o.question_id))optMap.set(o.question_id,[]);optMap.get(o.question_id).push(o)});
