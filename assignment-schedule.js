@@ -106,6 +106,7 @@ function barHtml(key,inModal){
   const discBtn=typeof root.assignmentDiscussionPdf==='function'?`<button type="button" class="secondary" onclick="v30Disc('${k}')" title="One question per page with who answered wrongly / skipped / correctly">📽 Discussion PDF</button>`:'';
   return `<div class="v30-bar" id="v30Bar_${k}" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:8px;padding-top:8px;border-top:1px dashed #cbd5e1">${chips}${inModal?'':`<button type="button" class="secondary" onclick="v30Open('${k}')">📅 ${st.scheduled?'Schedule / Extend':'Set schedule'}</button>`}${pubBtn}${discBtn}${regenBtn}</div>`;
 }
+root.v30BarFor=function(a){if(!a||!a.id)return '';const key='a:'+a.id;REG.set(key,[a]);return barHtml(key);};
 function repaint(key){const el=$('v30Bar_'+key);if(el)el.outerHTML=barHtml(key);}
 const origCards=root.renderTeacherAssignmentCards;
 if(typeof origCards==='function'){

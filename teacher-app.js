@@ -2124,7 +2124,7 @@ async function schoolAssignmentManagement(){
           <button onclick="reassignFresh('${a.id}')">↻ Fresh Assign</button>
           <button class="secondary" onclick="results('${a.id}')">Results</button>
           <button class="danger" onclick="deleteAssignment('${a.id}')">Delete</button>
-        </div>
+        </div>${window.v30BarFor?window.v30BarFor(a):''}
       </div>`;
     }).join("");
     render(`<div class="wrap">${header("School Course — Manage Assignments")}
