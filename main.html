@@ -339,7 +339,7 @@ function loadTeacherApp(){
   if(!__teacherAppPromise){
     __teacherAppPromise=new Promise((resolve,reject)=>{
       const s=document.createElement("script");
-      s.src="teacher-app.js?v=89";
+      s.src="teacher-app.js?v=90";
       s.onload=()=>{
         // AISSEE: own subjects, question bank, tests and results (optional)
         const ai=document.createElement("script");ai.src="aissee.js?v=10";
@@ -2839,7 +2839,7 @@ function renderStudentAnswerItems(items,type){
     if(q?.question_type==='TYPED'){const ok=type==="correct";return `<div class="assignment" style="margin-top:12px"><h3 style="color:${ok?'#166534':'#dc2626'}">Question ${q.question_order||i+1} ${ok?'— ✓ Correct':'— ✗ Wrong'}</h3><div class="student-review-question-math">${jnvstMathPreview(q.question_text||"")}</div><div class="student-review-summary"><span class="student-review-your">Your answer: ${esc(x.selected_option||"—")}</span><span class="student-review-key">Accepted answer(s): ${esc((q.accepted_answers||[]).join(" / "))}</span></div>${q.explanation?`<div style="margin-top:8px"><b>Explanation:</b> ${jnvstMathPreview(q.explanation)}</div>`:""}</div>`}
     const opts={A:q?.option_a,B:q?.option_b,C:q?.option_c,D:q?.option_d};
     const selected=x.selected_option||"—", correct=q?.correct_option||"—", isCorrect=type==="correct", questionNo=q?.question_order||i+1;
-    const optionRows=["A","B","C","D"].map(letter=>{
+    const optionRows=["A","B","C","D"].filter(l=>q?.image_url||String(opts[l]??"").trim()).map(letter=>{
       const text=opts[letter]??"", isSelected=selected===letter, isAnswerKey=correct===letter;
       let cls="student-review-option", mark="";
       if(isSelected&&isAnswerKey){cls+=" student-review-selected-correct";mark="✓ Your answer / Correct";}

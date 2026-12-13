@@ -5223,7 +5223,7 @@ function toggleResultDetails(attemptId,type){
  if(!items.length){box.innerHTML=`<div class="success"><b>No ${type} answers.</b></div>`;return;}
  box.innerHTML=items.map(({q,selected,correct,index})=>{
   if(q.question_type==='TYPED'){return `<div class="assignment" style="margin-top:12px;border:1px solid #dbe3ee;border-radius:14px;padding:16px"><h3 style="margin-top:0">Q${q.question_order||index+1} — ${type==="correct"?'✓ Correct':'✗ Wrong'}</h3><div style="font-weight:700;margin-bottom:10px">${jnvstMathPreview(q.question_text||"Question unavailable")}</div><div class="result-answer"><span>Student Answer: <b>${esc(selected)}</b></span><span style="color:#166534"><b>Accepted: ${esc((q.accepted_answers||[]).join(' / '))}</b></span></div></div>`}
-  const opts=[['A',q.option_a],['B',q.option_b],['C',q.option_c],['D',q.option_d]];
+  const opts=[['A',q.option_a],['B',q.option_b],['C',q.option_c],['D',q.option_d]].filter(o=>q.image_url||String(o[1]??'').trim());
   return `<div class="assignment" style="margin-top:12px;border:1px solid #dbe3ee;border-radius:14px;padding:16px">
    <h3 style="margin-top:0">Q${q.question_order||index+1} — ${type==="correct"?'✓ Correct':'✗ Wrong'}</h3>
    ${q.image_url?`<img src="${esc(q.image_url)}" alt="Question ${q.question_order||index+1}" style="display:block;width:100%;max-height:650px;object-fit:contain;border:1px solid #dbe3ee;border-radius:10px;margin-bottom:12px">`:`<div style="font-weight:700;margin-bottom:10px">${jnvstMathPreview(q.question_text||"Question unavailable")}</div>`}
