@@ -2888,7 +2888,7 @@ const DD_CSS=`
 #qbPrintStage .dq-page{box-sizing:border-box;width:297mm;height:167mm;padding:7mm 11mm 7mm;display:flex;flex-direction:column;overflow:hidden;background:#fff;break-after:page;page-break-after:always;position:relative;border-bottom:1px dashed #bbb}
 #qbPrintStage .dq-page:last-child{break-after:auto;page-break-after:auto}
 @media print{#qbPrintStage .dq-page{border-bottom:0}}
-#qbPrintStage .dq-top{display:flex;justify-content:space-between;align-items:center;font-size:15px;color:#fff;background:#1f3a5f;border-radius:6px;padding:4px 12px;margin-bottom:8px;flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#qbPrintStage .dq-top{border-bottom:3px solid #e0a526;display:flex;justify-content:space-between;align-items:center;font-size:15px;color:#fff;background:#1f3a5f;border-radius:6px;padding:4px 12px;margin-bottom:8px;flex:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 #qbPrintStage .dq-top.ans{background:#1a7f43}
 #qbPrintStage .dq-main{flex:none;display:flow-root;min-height:0}
 #qbPrintStage .dq-q{font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere}
@@ -2902,6 +2902,11 @@ const DD_CSS=`
 #qbPrintStage .dq-opt.no{opacity:.55}
 #qbPrintStage .dq-write{flex:1;min-height:12mm;margin-top:10px;border:2px dashed #b9c4d3;border-radius:10px;position:relative}
 #qbPrintStage .dq-write span{position:absolute;right:12px;bottom:4px;font-size:13px;color:#a0aab8}
+#qbPrintStage .dq-wm{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%) rotate(-8deg);text-align:center;white-space:nowrap;color:rgba(31,58,110,.13);pointer-events:none;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#qbPrintStage .dq-wm b{display:block;font-size:34px;font-weight:700;line-height:1.2}
+#qbPrintStage .dq-wm i{display:block;font-size:19px;font-style:italic;margin-top:2px;letter-spacing:.5px}
+#qbPrintStage .dq-foot{flex:none;margin-top:6px;background:#fff7e0;border-top:2px solid #e0a526;border-radius:0 0 6px 6px;padding:3px 10px;text-align:center;color:#5a3d00;font-size:12.5px;line-height:1.4;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+#qbPrintStage .dq-foot b{font-weight:700}
 #qbPrintStage .dq-write.ruled{background-image:repeating-linear-gradient(to bottom,transparent 0,transparent 11mm,#d5dbe5 11mm,#d5dbe5 calc(11mm + 1px))}
 #qbPrintStage .dq-write.grid{background-image:linear-gradient(#e3e8f0 1px,transparent 1px),linear-gradient(90deg,#e3e8f0 1px,transparent 1px);background-size:8mm 8mm}
 #qbPrintStage .dq-badge{display:inline-block;background:#1a9b4b;color:#fff;border-radius:10px;padding:2px 18px;font-size:1.15em;font-weight:700;margin:6px 0 4px;-webkit-print-color-adjust:exact;print-color-adjust:exact}
@@ -2937,6 +2942,8 @@ function ddPagesHtml(qs,cfg,data){
   const chapterOf=q=>(data.chapters||[]).find(c=>c.id===q.chapter_id);
   const raw=v=>String(v??'').replace(/<[^>]+>/g,'');
   const pages=[];
+  const phone=qbEsc(String(cfg.phone||'').trim()||'98643-90279');
+  const foot=`<div class="dq-foot"><div style="display:flex;justify-content:space-between;gap:12px;text-align:left"><b>We provide coaching for:</b><b>Call: ${phone}</b></div><div style="text-align:left">Navodaya · Sainik School · School Course (SEBA / CBSE / ICSE) · All Competitive Exams (CTET, STET, ADRE, SSC, APSC etc.)</div></div>`;
   const names=[...new Set(qs.map(q=>{const c=chapterOf(q);return c?`${qbChapterCode(c)}. ${c.chapter_name}`:''}).filter(Boolean))];
   pages.push(`<div class="dq-page"><div class="dq-title"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div><h1>${qbEsc(cfg.title||'Class Discussion')}</h1>${cfg.subject?`<p><b>${qbEsc(cfg.subject)}</b>${cfg.className?` · Class ${qbEsc(cfg.className)}`:''}</p>`:''}<p>${qs.length} questions · ${qbEsc(qbPaperMedium(lang)+' Medium')}</p><p style="font-size:18px;color:#555;max-width:230mm">${names.map(qbEsc).join(' &nbsp;|&nbsp; ')}</p></div></div>`);
   qs.forEach((q,i)=>{
@@ -2954,7 +2961,7 @@ function ddPagesHtml(qs,cfg,data){
     const tag=`${c?qbEsc(qbChapterCode(c)+'. '+c.chapter_name):''}`;
     const meta=`${qbEsc(String(q.question_type||'').toUpperCase())} · ${Number(q.marks||0)} mark${Number(q.marks||0)===1?'':'s'}${q.pyq_year?` · PYQ ${qbEsc(q.pyq_year)}`:''}`;
     const optHtml=(mark)=>os.length?`<div class="dq-opts">${os.map((o,k)=>{const lab=o.option_label||String.fromCharCode(65+k);const cls=mark?(mark===lab?'ok':'no'):'';const oi=o.image_url?`<br><img src="${qbEsc(o.image_url)}" alt="" style="max-width:100%;max-height:3.2cm;object-fit:contain">`:'';return `<div class="dq-opt ${cls}"><b>${qbEsc(lab)}.</b>${optT(o)}${oi}${mark===lab?' ✔':''}</div>`}).join('')}</div>`:'';
-    pages.push(`<div class="dq-page ${fs}"><div class="dq-top"><span>${tag}</span><span>Q ${n} / ${total} &nbsp;·&nbsp; ${meta}</span></div><div class="dq-main">${fig}<div class="dq-q"><span class="dq-num">${n}.</span>${qt}</div>${optHtml('')}</div><div class="dq-write ${writing}"><span>Discussion / Explanation</span></div></div>`);
+    pages.push(`<div class="dq-page ${fs}"><div class="dq-top"><span><b>SWARUP SIR'S KNOWLEDGE HUB</b> &nbsp;·&nbsp; ${tag}</span><span>Q ${n} / ${total} &nbsp;·&nbsp; ${meta}</span></div><div class="dq-main">${fig}<div class="dq-q"><span class="dq-num">${n}.</span>${qt}</div>${optHtml('')}</div><div class="dq-write ${writing}"><div class="dq-wm"><b>Swarup Sir's Knowledge Hub</b><i>Learn Smart. Aim High.</i></div><span>Discussion / Explanation</span></div>${foot}</div>`);
     if(isMcq&&cfg.showAns!==false){
       const co=os.find(o=>o.is_correct);
       let ans=co?.option_label||'';let ansTxt='';
@@ -2964,7 +2971,7 @@ function ddPagesHtml(qs,cfg,data){
       const expl=ddText(q.explanation||'');
       const ansFs=ddFs(len*1.25,!!imgs.length);
       const smallFig=imgs.length?`<div class="dq-fig" style="width:6.2cm">${imgs.map(b=>`<img src="${qbEsc(b.image_url)}" alt="" style="max-height:4.6cm">`).join('')}</div>`:'';
-      pages.push(`<div class="dq-page ${ansFs}"><div class="dq-top ans"><span>${tag}</span><span>ANSWER · Q ${n} / ${total}</span></div><div class="dq-main">${smallFig}<div class="dq-q" style="font-weight:500"><span class="dq-num">${n}.</span>${qt}</div>${optHtml(ans)}<div><span class="dq-badge">Answer: ${qbEsc(ansTxt||ans||'—')}</span></div></div><div class="dq-exp"><div class="lbl">EXPLANATION</div>${expl||'<span style="color:#999">—</span>'}</div></div>`);
+      pages.push(`<div class="dq-page ${ansFs}"><div class="dq-top ans"><span><b>SWARUP SIR'S KNOWLEDGE HUB</b> &nbsp;·&nbsp; ${tag}</span><span>ANSWER · Q ${n} / ${total}</span></div><div class="dq-main">${smallFig}<div class="dq-q" style="font-weight:500"><span class="dq-num">${n}.</span>${qt}</div>${optHtml(ans)}<div><span class="dq-badge">Answer: ${qbEsc(ansTxt||ans||'—')}</span></div></div><div class="dq-exp"><div class="lbl">EXPLANATION</div>${expl||'<span style="color:#999">—</span>'}</div>${foot}</div>`);
     }
   });
   if(cfg.key){
@@ -3012,6 +3019,7 @@ async function discussionPdfBuilder(){
    <div><label>Writing area</label><select id="ddWrite"><option value="blank">Blank</option><option value="ruled">Ruled lines</option><option value="grid">Grid</option></select></div>
    <div><label>Answers</label><select id="ddAns" onchange="ddRender()"><option value="pages">Show answer + explanation page after each MCQ</option><option value="none">Hide answers (question pages only)</option></select></div>
    <div><label>Answer key at the end</label><select id="ddKey" onchange="ddRender()"><option value="">No</option><option value="1">Yes — one page listing MCQ answers</option></select></div>
+   <div><label>Phone number(s) for footer</label><input id="ddPhone" placeholder="Blank = 98643-90279"></div>
    <div><label>PYQ only</label><select id="ddPyq" onchange="ddRender()"><option value="">No filter</option><option value="1">Only questions with a PYQ year</option></select></div>
   </div></div>
   <div class="card"><h3>Chapters</h3><div class="actions" style="margin-bottom:6px"><button class="secondary" onclick="ddAll(true)">Select all</button><button class="secondary" onclick="ddAll(false)">Clear</button></div><div id="ddChapters"></div></div>
@@ -3094,7 +3102,7 @@ async function ddCreate0(){
   const noOpt=qs.filter(q=>String(q.question_type||'').trim().toUpperCase()==='MCQ'&&!optList.some(o=>o.question_id===q.id)).length;
   if(noOpt)notify(noOpt+' MCQ(s) have no options saved in the Question Bank, so their options cannot be shown. Open them in the Question Bank and add the options.');
   const sub=schoolSubjects.find(x=>String(x.id)===String(ddSubjectId()));
-  const body=ddPagesHtml(qs,{lang,showAns:document.getElementById('ddAns').value!=='none',key:!!document.getElementById('ddKey').value,writing:document.getElementById('ddWrite').value,title:document.getElementById('ddTitle').value.trim()||'Class Discussion',className:document.getElementById('ddClass').value.trim(),subject:sub?.name||''},{blocks:blkList,opts:optList,chapters:qbChapters});
+  const body=ddPagesHtml(qs,{lang,showAns:document.getElementById('ddAns').value!=='none',key:!!document.getElementById('ddKey').value,writing:document.getElementById('ddWrite').value,title:document.getElementById('ddTitle').value.trim()||'Class Discussion',phone:(document.getElementById('ddPhone')?.value||'').trim(),className:document.getElementById('ddClass').value.trim(),subject:sub?.name||''},{blocks:blkList,opts:optList,chapters:qbChapters});
   qbBusyDone();   // remove the overlay before the print view opens
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
