@@ -5175,7 +5175,7 @@ async function results(id){
  try{
   const {data:a,error:ae}=await sb.from("assignments").select("*").eq("id",id).eq("created_by",current.id).single();
   if(ae||!a)throw new Error(ae?.message||"Assignment not found.");
-  const {data:qs,error:qe}=await sb.from("questions").select("id,question_order,question_text,option_a,option_b,option_c,option_d,correct_option,image_url").eq("assignment_id",id).order("question_order");
+  const {data:qs,error:qe}=await sb.from("questions").select("id,question_order,question_text,option_a,option_b,option_c,option_d,correct_option,image_url,question_type,accepted_answers,explanation").eq("assignment_id",id).order("question_order");
   if(qe)throw qe;
   const {data:ats,error:te}=await sb.from("attempts").select("id,student_id,score,total_questions,video_completed,submitted_at,attempt_number").eq("assignment_id",id).order("submitted_at",{ascending:false});
   if(te)throw te;

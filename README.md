@@ -57,3 +57,50 @@ Pinned versions: supabase-js 2.117.2, MathJax 3.2.2, SheetJS 0.20.3, jsPDF 2.5.1
 Run `sql/school/V61_BLUEPRINTS.sql` once. School Course → Subjects → **📐 Blueprints** (or dashboard **📐 Paper by Blueprint**):
 download the subject's template (rows = chapters), enter the number of questions per objective × marks (Knowledge, Understanding/Comprehension, Application/Expression, Skill = HOTS), upload, check the totals preview, save.
 Generate: picks questions per cell (chapter incl. sub-chapters, marks, cognitive level), avoids near-duplicates, follows the easy/average/hard split, prints internal **OR** options (2–5 marks), reports shortages, then continues into Review & Edit, 4 sets, OMR and reports. 1-mark = MCQ (tick VSA to also allow short 1-mark).
+
+## V62 — Fill in the Blanks, True/False and One Word questions (HSLC 2026 pattern)
+Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank now has six types: MCQ, Short, Long, **FIB**, **TF**, **OneWord**.
+- Bulk Excel: Question Type accepts `FIB` / `Fill in the blanks`, `TF` / `True/False`, `OneWord` / `One word`. TF answer = TRUE/FALSE (corrected statement in Explanation). FIB/OneWord answer = the word, or the letter A–D when four choices are given.
+- Printed papers and the Model Answer Key follow the board order: MCQ → Fill in the Blanks → True/False → One Word → descriptive, each as its own section with a `1 × n = n` mark line (Assamese instructions for Assamese/Both medium).
+- Online assignments: TF becomes a two-button True/False question; FIB/OneWord with choices become choose-the-word questions; FIB/OneWord without choices are left out (the teacher is told). The student quiz hides empty option buttons.
+- Paper by Blueprint: 1-mark cells may use MCQ, FIB, TF or OneWord.
+
+
+## V63 — Danger zone moved to the home page
+- The "End Session / New Session" Danger zone no longer floats in the corner of every page.
+- It now appears only on the teacher home pages (School Teacher Dashboard and JNVST Teacher Dashboard), as a separate red group on the right of the Teacher Tools section. On phones it drops below Teacher Tools.
+- Files changed: end-session.js (v=2), teacher-dashboard.html, teacher-app.js (v=86), main.html.
+
+## V65 - Discussion PDF: all question types
+- The "Question type" list now also offers Fill in the Blanks, True / False and One Word (Computer Science).
+- Fill in the Blanks and One Word questions show their A-D choices; their answer page shows the correct choice (or the typed answer).
+- True / False questions get an answer page showing True or False plus the explanation.
+- The optional answer-key page lists answers for all of these types, not only MCQ.
+
+## V66 - Discussion PDF watermark
+- The writing area of every Discussion PDF question page now carries a light watermark: "Swarup Sir's Knowledge Hub - Ph 9864390279".
+
+## V67 - Discussion PDF branding
+- Question and answer pages: brand name in the header band with a gold line, a light watermark ("Swarup Sir's Knowledge Hub" / "Learn Smart. Aim High.") in the writing area, and a footer advertisement strip (coaching details on line 1, "Call: <phone>" on line 2).
+- New "Phone number(s) for footer" box on the Discussion PDF form; blank = 98643-90279.
+
+## V68 - Discussion PDF footer layout
+- Footer line 1: "We provide coaching for:" (left) and "Call: <phone>" (right); line 2: the list of courses, left aligned.
+
+## V69 - Online assignments: question types, typed answers, True/False
+- FIRST run `V69_TYPED_ANSWERS.sql` once in Supabase > SQL Editor, then upload the files.
+- Assignment builder (School Course) has a "Question type" box: Auto-graded (MCQ, FIB, OneWord, True/False - default), MCQ only, or All types.
+- "FIB / OneWord answered by": Typing (default) or Choosing A-D. Typed answers ignore capital/small letters, extra spaces and end punctuation; every correct option of the question bank (and any `a|b` typed answer) is accepted.
+- True/False appears as A. True / B. False (as before).
+- Student screen shows a text box for typed questions; review pages (student and teacher) show the typed answer and the accepted answers.
+- Files changed: main.html, teacher-app.js (v=88), V69_TYPED_ANSWERS.sql.
+
+## V69c - School Course "Manage Assignments": schedule / Publish Results bar
+- Each School Course assignment card now shows the V30 bar (Set schedule, Publish Results, Discussion PDF, Re-generate results). Needs V30_ASSIGNMENT_SCHEDULE.sql.
+- Files: main.html (script versions), teacher-app.js (v=89), assignment-schedule.js (v=4).
+
+## V69d - Review pages: empty options hidden (True/False shows only A and B)
+
+## V69e - Teacher results: typed answers show accepted answers (results query now loads question_type, accepted_answers)
+
+## V69f - Chapters & Subchapters screen loads only chapters (not the whole question bank); shows an error with Try again if loading fails.
