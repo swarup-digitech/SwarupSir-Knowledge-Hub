@@ -2941,8 +2941,8 @@ function ddPagesHtml(qs,cfg,data){
   pages.push(`<div class="dq-page"><div class="dq-title"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div><h1>${qbEsc(cfg.title||'Class Discussion')}</h1>${cfg.subject?`<p><b>${qbEsc(cfg.subject)}</b>${cfg.className?` · Class ${qbEsc(cfg.className)}`:''}</p>`:''}<p>${qs.length} questions · ${qbEsc(qbPaperMedium(lang)+' Medium')}</p><p style="font-size:18px;color:#555;max-width:230mm">${names.map(qbEsc).join(' &nbsp;|&nbsp; ')}</p></div></div>`);
   qs.forEach((q,i)=>{
     const n=i+1,total=qs.length;
-    const isMcq=String(q.question_type||'').trim().toUpperCase()==='MCQ';
-    const bs=blocksOf(q.id),os=isMcq?optsOf(q.id):[];
+    const tk=qbTypeKey(q.question_type),isMcq=DD_OBJ.includes(tk);
+    const bs=blocksOf(q.id),os=DD_CHOICE.includes(tk)?optsOf(q.id):[];
     let qt=ddBi(lang,q.question_text_en,q.question_text_as);
     if(!qt)qt=bs.filter(b=>b.block_type==='TEXT').map(b=>ddBi(lang,b.text_en,b.text_as)).filter(Boolean).join('<br>');
     const optT=o=>lang==='BOTH'?(qbSameBilingualText(o.option_text_en,o.option_text_as)?ddText(o.option_text_en):ddBi('BOTH',o.option_text_en,o.option_text_as)):(lang==='AS'?ddText(o.option_text_as||o.option_text_en):ddText(o.option_text_en||o.option_text_as));
@@ -2957,18 +2957,21 @@ function ddPagesHtml(qs,cfg,data){
     pages.push(`<div class="dq-page ${fs}"><div class="dq-top"><span>${tag}</span><span>Q ${n} / ${total} &nbsp;·&nbsp; ${meta}</span></div><div class="dq-main">${fig}<div class="dq-q"><span class="dq-num">${n}.</span>${qt}</div>${optHtml('')}</div><div class="dq-write ${writing}"><span>Discussion / Explanation</span></div></div>`);
     if(isMcq&&cfg.showAns!==false){
       const co=os.find(o=>o.is_correct);
-      const ans=co?.option_label||String(q.correct_answer||'').trim().toUpperCase().slice(0,1)||'';
+      let ans=co?.option_label||'';let ansTxt='';
+      if(tk==='TF'){const v=qbTFValue(q.correct_answer);ansTxt=v==='TRUE'?'True':v==='FALSE'?'False':'—';}
+      else if(tk==='MCQ'){ans=ans||String(q.correct_answer||'').trim().toUpperCase().slice(0,1);}
+      else if(!co){ansTxt=String(q.correct_answer||'').trim();}
       const expl=ddText(q.explanation||'');
       const ansFs=ddFs(len*1.25,!!imgs.length);
       const smallFig=imgs.length?`<div class="dq-fig" style="width:6.2cm">${imgs.map(b=>`<img src="${qbEsc(b.image_url)}" alt="" style="max-height:4.6cm">`).join('')}</div>`:'';
-      pages.push(`<div class="dq-page ${ansFs}"><div class="dq-top ans"><span>${tag}</span><span>ANSWER · Q ${n} / ${total}</span></div><div class="dq-main">${smallFig}<div class="dq-q" style="font-weight:500"><span class="dq-num">${n}.</span>${qt}</div>${optHtml(ans)}<div><span class="dq-badge">Answer: ${qbEsc(ans||'—')}</span></div></div><div class="dq-exp"><div class="lbl">EXPLANATION</div>${expl||'<span style="color:#999">—</span>'}</div></div>`);
+      pages.push(`<div class="dq-page ${ansFs}"><div class="dq-top ans"><span>${tag}</span><span>ANSWER · Q ${n} / ${total}</span></div><div class="dq-main">${smallFig}<div class="dq-q" style="font-weight:500"><span class="dq-num">${n}.</span>${qt}</div>${optHtml(ans)}<div><span class="dq-badge">Answer: ${qbEsc(ansTxt||ans||'—')}</span></div></div><div class="dq-exp"><div class="lbl">EXPLANATION</div>${expl||'<span style="color:#999">—</span>'}</div></div>`);
     }
   });
   if(cfg.key){
     const items=[];
-    qs.forEach((q,i)=>{if(String(q.question_type||'').trim().toUpperCase()!=='MCQ')return;const co=optsOf(q.id).find(o=>o.is_correct);const a=co?.option_label||String(q.correct_answer||'').trim().toUpperCase().slice(0,1)||'—';items.push([i+1,a]);});
+    qs.forEach((q,i)=>{const k=qbTypeKey(q.question_type);if(!DD_OBJ.includes(k))return;const co=optsOf(q.id).find(o=>o.is_correct);let a=co?.option_label||'';if(k==='TF'){const v=qbTFValue(q.correct_answer);a=v==='TRUE'?'True':v==='FALSE'?'False':'—';}else if(!a){a=k==='MCQ'?(String(q.correct_answer||'').trim().toUpperCase().slice(0,1)||'—'):(String(q.correct_answer||'').trim()||'—');}items.push([i+1,a]);});
     for(let s0=0;s0<items.length||s0===0;s0+=60){const part=items.slice(s0,s0+60);
-      pages.push(`<div class="dq-page fs2"><div class="dq-top ans"><span>${qbEsc(cfg.title||'Class Discussion')}</span><span>ANSWER KEY${items.length>60?` (${s0+1}–${s0+part.length})`:''}</span></div><div class="dq-main"><div class="dq-key">${part.map(x=>`<div><b>${x[0]}.</b> ${qbEsc(x[1])}</div>`).join('')||'<span style="color:#999">No MCQ in this set.</span>'}</div></div></div>`);}
+      pages.push(`<div class="dq-page fs2"><div class="dq-top ans"><span>${qbEsc(cfg.title||'Class Discussion')}</span><span>ANSWER KEY${items.length>60?` (${s0+1}–${s0+part.length})`:''}</span></div><div class="dq-main"><div class="dq-key">${part.map(x=>`<div><b>${x[0]}.</b> ${qbEsc(x[1])}</div>`).join('')||'<span style="color:#999">No objective questions in this set.</span>'}</div></div></div>`);}
   }
   return pages.join('');
 }
@@ -3004,7 +3007,7 @@ async function discussionPdfBuilder(){
    <div><label>Class</label><input id="ddClass" placeholder="e.g. X"></div>
    <div><label>Subject</label><select id="ddSubject" onchange="ddSel=new Set();ddOff=new Set();ddRender()">${schoolSubjectOptions(schoolSubjects.find(x=>x.name==='Mathematics')?.id||'',true)}</select></div>
    <div><label>Language</label><select id="ddLang" onchange="ddRender()"><option value="EN">English</option><option value="AS">Assamese</option><option value="BOTH">Both (English + Assamese)</option></select></div>
-   <div><label>Question type</label><select id="ddType" onchange="ddRender()"><option value="">All types</option><option value="MCQ">MCQ only</option><option value="SHORT">Short only</option><option value="LONG">Long only</option></select></div>
+   <div><label>Question type</label><select id="ddType" onchange="ddRender()"><option value="">All types</option><option value="MCQ">MCQ only</option><option value="SHORT">Short only</option><option value="LONG">Long only</option><option value="FIB">Fill in the Blanks only</option><option value="TF">True / False only</option><option value="ONEWORD">One Word only</option></select></div>
    <div><label>Order</label><select id="ddOrder"><option value="chapter">Chapter order (MCQ first)</option><option value="plain">Chapter order (as in bank)</option><option value="random">Random</option></select></div>
    <div><label>Writing area</label><select id="ddWrite"><option value="blank">Blank</option><option value="ruled">Ruled lines</option><option value="grid">Grid</option></select></div>
    <div><label>Answers</label><select id="ddAns" onchange="ddRender()"><option value="pages">Show answer + explanation page after each MCQ</option><option value="none">Hide answers (question pages only)</option></select></div>
@@ -3023,8 +3026,10 @@ function ddAll(on){ddSel=new Set();if(on)qbChapters.forEach(c=>ddSel.add(c.id));
 function ddPool0(){
   const sid=ddSubjectId(),type=document.getElementById('ddType')?.value||'',pyq=document.getElementById('ddPyq')?.value||'';
   return qbQuestions.filter(q=>ddSel.has(q.chapter_id)&&(!sid||!q.subject_id||String(q.subject_id)===String(sid))
-    &&(!type||String(q.question_type||'').toUpperCase()===type)&&(!pyq||String(q.pyq_year||'').trim()));
+    &&(!type||qbTypeKey(q.question_type).toUpperCase()===type)&&(!pyq||String(q.pyq_year||'').trim()));
 }
+const DD_OBJ=['MCQ','FIB','TF','OneWord'],DD_CHOICE=['MCQ','FIB','OneWord'];
+function ddIsObj(q){return DD_OBJ.includes(qbTypeKey(q.question_type))}
 function ddPool(){return ddPool0().filter(q=>!ddOff.has(q.id))}
 
 function ddRender(){
@@ -3035,10 +3040,10 @@ function ddRender(){
   const add=(c,d)=>{const kids=(children.get(c.id)||[]).sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true}));
     return `<label style="display:flex;gap:8px;align-items:flex-start;margin:5px 0 5px ${d*22}px;padding:7px 9px;border:1px solid #e2e8f0;border-radius:8px;background:${d?'#fafcff':'#fff'}"><input type="checkbox" style="width:auto;margin-top:3px" ${ddSel.has(c.id)?'checked':''} onchange="ddToggle('${c.id}',this.checked)"><span><b>${qbEsc(qbChapterCode(c))}. ${qbEsc(c.chapter_name)}</b> <span class="small muted">(${cnt(c.id)} questions${d?'':', main chapter selects its subchapters'})</span></span></label>${kids.map(x=>add(x,d+1)).join('')}`};
   box.innerHTML=roots.length?roots.map(c=>add(c,0)).join(''):'<div class="muted">No chapters found.</div>';
-  const pool=ddPool(),m=pool.filter(q=>String(q.question_type||'').toUpperCase()==='MCQ').length;
+  const pool=ddPool(),m=pool.filter(ddIsObj).length;
   const showAns=(document.getElementById('ddAns')?.value||'pages')!=='none',key=!!document.getElementById('ddKey')?.value;
   const pages=pool.length+(showAns?m:0)+1+(key?Math.max(1,Math.ceil(m/60)):0);
-  document.getElementById('ddSummary').innerHTML=`<b>${pool.length}</b> questions selected (${m} MCQ → ${pages} pages including ${showAns?'answer pages, ':''}${key?'the answer key page, ':''}and a title page).`;
+  document.getElementById('ddSummary').innerHTML=`<b>${pool.length}</b> questions selected (${m} with answer pages → ${pages} pages including ${showAns?'answer pages, ':''}${key?'the answer key page, ':''}and a title page).`;
   ddRenderQ();
 }
 function ddRenderQ(){
@@ -3060,7 +3065,7 @@ function ddQPlain(q){
   return en||as;
 }
 function ddQToggle(id,on){on?ddOff.delete(id):ddOff.add(id);ddSummaryOnly()}
-function ddSummaryOnly(){const pool=ddPool(),m=pool.filter(q=>String(q.question_type||'').toUpperCase()==='MCQ').length;const showAns=(document.getElementById('ddAns')?.value||'pages')!=='none',key=!!document.getElementById('ddKey')?.value;const pages=pool.length+(showAns?m:0)+1+(key?Math.max(1,Math.ceil(m/60)):0);document.getElementById('ddSummary').innerHTML=`<b>${pool.length}</b> questions selected (${m} MCQ → ${pages} pages including ${showAns?'answer pages, ':''}${key?'the answer key page, ':''}and a title page).`;const c=document.getElementById('ddQCount'),all=ddPool0();if(c)c.textContent=`(${all.filter(q=>!ddOff.has(q.id)).length} of ${all.length} ticked)`}
+function ddSummaryOnly(){const pool=ddPool(),m=pool.filter(ddIsObj).length;const showAns=(document.getElementById('ddAns')?.value||'pages')!=='none',key=!!document.getElementById('ddKey')?.value;const pages=pool.length+(showAns?m:0)+1+(key?Math.max(1,Math.ceil(m/60)):0);document.getElementById('ddSummary').innerHTML=`<b>${pool.length}</b> questions selected (${m} with answer pages → ${pages} pages including ${showAns?'answer pages, ':''}${key?'the answer key page, ':''}and a title page).`;const c=document.getElementById('ddQCount'),all=ddPool0();if(c)c.textContent=`(${all.filter(q=>!ddOff.has(q.id)).length} of ${all.length} ticked)`}
 function ddQAll(on){const f=(document.getElementById('ddFind')?.value||'').trim().toLowerCase();const plain=ddQPlain;ddPool0().filter(q=>!f||plain(q).toLowerCase().includes(f)).forEach(q=>on?ddOff.delete(q.id):ddOff.add(q.id));ddRenderQ();ddSummaryOnly()}
 async function ddCreate(){
   qbBusy('Preparing the Discussion PDF…','Collecting questions, options and images, then opening the print window.');
@@ -3074,7 +3079,7 @@ async function ddCreate0(){
   let qs=pool.slice();
   const cc=q=>{const c=qbChapters.find(x=>x.id===q.chapter_id);return c?qbChapterCode(c):''};
   const cmp=(a,b)=>String(a).localeCompare(String(b),undefined,{numeric:true});
-  const isM=q=>String(q.question_type||'').toUpperCase()==='MCQ'?0:1;
+  const isM=q=>{const i=DD_OBJ.indexOf(qbTypeKey(q.question_type));return i<0?9:i};
   const t=q=>String(q.created_at||'');
   if(order==='random'){for(let i=qs.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[qs[i],qs[j]]=[qs[j],qs[i]]}}
   else qs.sort((a,b)=>cmp(cc(a),cc(b))||(order==='chapter'?isM(a)-isM(b):0)||cmp(t(a),t(b))||cmp(a.id,b.id));
@@ -3082,7 +3087,7 @@ async function ddCreate0(){
   let optList=(qbOptions||[]).slice(),blkList=(qbBlocks||[]);
   try{
     const have=new Set(optList.map(o=>o.question_id));
-    const need=qs.filter(q=>String(q.question_type||'').trim().toUpperCase()==='MCQ'&&!have.has(q.id)).map(q=>q.id);
+    const need=qs.filter(q=>DD_CHOICE.includes(qbTypeKey(q.question_type))&&!have.has(q.id)).map(q=>q.id);
     if(need.length){const got=await qbFetchByQuestionIds('school_question_bank_options','display_order',need);optList=optList.concat(got||[]);}
     if(!blkList.length){const hb=await qbFetchByQuestionIds('school_question_bank_blocks','block_order',qs.map(q=>q.id));blkList=hb||[];}
   }catch(err){notify('Could not load the MCQ options: '+(err.message||err));return}
