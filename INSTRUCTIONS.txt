@@ -1,0 +1,13 @@
+CLASS DISCUSSION PDF - CORRECTION
+
+STEP 1 (Supabase)
+1. Open Supabase > SQL Editor.
+2. Paste all of sql/V69b_FIX_TYPED_MARKING.sql and click Run.
+   It also re-marks old typed answers and changes those students' scores.
+   If you ever run V30 or V13 again, run this file again after it.
+
+STEP 2 (GitHub)
+1. Copy omr-discussion.js and main.html into your project folder (Replace).
+   Copy the sql folder file into your project's sql folder.
+2. In GitHub Desktop: Commit, then Push.
+3. Open the website, press Ctrl+F5 and create the PDF again.

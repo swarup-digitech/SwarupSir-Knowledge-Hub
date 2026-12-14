@@ -195,9 +195,19 @@ function whereLine(it,D){
 function firstName(n){return String(n||'').trim().split(/\s+/)[0]||'Student';}
 function whoChip(w,D,short,kind){
   const no=D.custom?`Q${w.no}`:(D.sets.length>1?`${e(w.set)}${w.no}`:'');
-  return `<span class="who${kind==='ok'?' ok':''}"><b>${e(w.roll||'')}</b><span class="nm">${e(firstName(w.name))}</span>${w.sel&&kind!=='ok'?`<i>${e(w.sel)}</i>`:''}${no?`<small>${no}</small>`:''}</span>`;
+  return `<span class="who${kind==='ok'?' ok':''}${String(w.sel||'').length>2?' long':''}"><b>${e(w.roll||'')}</b><span class="nm">${e(firstName(w.name))}</span>${w.sel&&kind!=='ok'?`<i>${e(w.sel)}</i>`:''}${no?`<small>${no}</small>`:''}</span>`;
 }
 
+// Typed (fill in the blank / one word) question: the accepted answer and what the students wrote
+function typedHtml(it,o){
+  const written=new Map();
+  [...it.right.map(w=>[w,true]),...it.wrong.map(w=>[w,false])].forEach(([w,ok])=>{
+    const t=String(w.sel||'').replace(/\s+/g,' ').trim(),k=t.toLowerCase()+'|'+ok;if(!t)return;
+    const a=written.get(k)||{t,ok,n:0};a.n++;written.set(k,a);});
+  const list=[...written.values()].sort((a,b)=>b.n-a.n);
+  return `${o.ans?`<div class="ans"><span>✓ Correct answer</span><b>${it.accepted.length?it.accepted.map(a=>fmt(a)).join(' &nbsp;/&nbsp; '):'not saved in this assignment'}</b></div>`:''}
+    ${o.count&&list.length?`<div class="wr"><div class="wrh">Answers written by students</div>${list.map(a=>`<span class="w1${o.ans?(a.ok?' ok':' no'):''}">${e(a.t)} <em>${a.n}</em></span>`).join('')}</div>`:''}`;
+}
 function questionPage(it,idx,total,D,o){
   const row=it.row||{};const pas=passageOf(row);
   const text=String(row.question_text||'').trim();const realText=text&&!isImageText(text)?text:'';
@@ -209,7 +219,7 @@ function questionPage(it,idx,total,D,o){
   // V23.6: long options (e.g. "0.04 < 0.004 < 0.44 …") get one option per row so nothing is cut off
   const plainLen=v=>String(v||'').replace(/\\(?:frac|dfrac)\{([^{}]*)\}\{([^{}]*)\}/g,'$1/$2').replace(/\\[A-Za-z]+/g,'x').replace(/[{}$\\]/g,'').length;
   const longOpts=opts.some(x=>plainLen(x.v)>22);
-  const optHtml=anyOpt?`<div class="opts${longOpts?' one':''}">${opts.map(x=>`<div class="opt${x.ok?' ok':''}"><span class="L">${x.L}</span><span class="ot">${fmt(x.v)}</span>${o.count?`<span class="cnt">${x.n}</span>`:''}${x.ok?'<span class="tick">✓</span>':''}</div>`).join('')}</div>`
+  const optHtml=it.typed?typedHtml(it,o):anyOpt?`<div class="opts${longOpts?' one':''}">${opts.filter(x=>x.v).map(x=>`<div class="opt${x.ok?' ok':''}"><span class="L">${x.L}</span><span class="ot">${fmt(x.v)}</span>${o.count?`<span class="cnt">${x.n}</span>`:''}${x.ok?'<span class="tick">✓</span>':''}</div>`).join('')}</div>`
     :(o.count||o.ans)?`<div class="opts small4">${opts.map(x=>`<div class="opt${x.ok?' ok':''}"><span class="L">${x.L}</span>${o.count?`<span class="cnt">${x.n} chose</span>`:''}${x.ok?'<span class="tick">✓</span>':''}</div>`).join('')}</div>`:'';
   const ex=o.expl?explFor(it,D).map(([l,t])=>`<div class="ex"><b>${e(l)}:</b> ${fmt(t)}</div>`).join(''):'';
   const side=D.bankMode?'':`<div class="side">
@@ -238,7 +248,7 @@ function coverPage(list,D,o){
   const tot=D.items.length;
   return `<section class="pg cover"><div class="hd"><div class="qn">📽</div><div class="wh"><span class="sn">Class discussion</span></div><div class="tt">SWARUP SIR'S KNOWLEDGE HUB</div></div>
     <div class="bd"><div class="main fit"><div class="ct">${e(D.title)}</div>
-      <div class="cs">${e(D.subject)} · ${D.totalStudents&&D.totalStudents>D.students?`${D.students} of ${D.totalStudents} students (chosen)`:`${D.students} students`} · ${tot} questions · ${list.length} on the following pages · <code>${e(D.base)}</code></div>
+      <div class="cs">${e(D.subject)} · ${D.totalStudents&&D.totalStudents>D.students?`${D.students} of ${D.totalStudents} students (chosen)`:`${D.students} student${D.students===1?'':'s'}`} · ${tot} question${tot===1?'':'s'} · ${list.length} on the following pages · <code>${e(D.base)}</code></div>
       <table class="ix"><thead><tr><th>Page</th><th>${D.custom?'Asked in':'Question no.'}</th><th>✗ Wrong</th><th>— Skipped</th><th>✓ Correct</th></tr></thead><tbody>
       ${list.map((it,i)=>`<tr><td>${i+1}</td><td>${D.custom?it.papers+' papers':D.single?'Q'+it.first:D.sets.filter(s=>it.where.has(s)).map(s=>s+'·'+it.where.get(s)).join('  ')}</td><td>${it.wrong.length}</td><td>${it.skip.length}</td><td>${it.right.length}</td></tr>`).join('')}
       </tbody></table></div></div></section>`;
@@ -285,9 +295,9 @@ function docPages(D,o){
   if(D.bankMode&&o.key)pages.push(...answerKeyPages(list,D));
   const css=`@page{size:${W}mm ${H}mm;margin:0}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;background:#cbd5e1;font-family:Arial,'Noto Sans Bengali','Nirmala UI',sans-serif;color:#0f172a}
-.pg{width:${W}mm;height:${H}mm;background:#fff;margin:6mm auto;display:flex;flex-direction:column;overflow:hidden;page-break-after:always;break-after:page}
+.pg{width:${W-6}mm;height:${H-6}mm;background:#fff;margin:6mm auto;display:flex;flex-direction:column;overflow:hidden;page-break-after:always;break-after:page}
 .pg:last-child{page-break-after:auto;break-after:auto}
-@media print{body{background:#fff}.pg{margin:0}.bn{display:none!important}}
+@media print{body{background:#fff}.pg{margin:0;width:100%}.bn{display:none!important}}
 .hd{display:flex;align-items:center;gap:5mm;padding:2.5mm 7mm;background:#17365D;color:#fff;flex:0 0 auto}
 .qn{font:700 13mm/1 Arial;min-width:16mm}.qn small{font-size:5mm;opacity:.7}
 .wh{display:flex;flex-wrap:wrap;gap:2mm;flex:1}.sn{background:#fde68a;color:#78350f;border-radius:2mm;padding:1mm 3mm;font:700 5.2mm/1.2 Arial}
@@ -313,7 +323,9 @@ body{margin:0;background:#cbd5e1;font-family:Arial,'Noto Sans Bengali','Nirmala 
 .lists{flex:1;min-height:0;overflow:hidden}.lists h4{margin:2mm 0 1mm;font-size:.95em}
 .chips{display:flex;flex-wrap:wrap;gap:1mm}.who{display:inline-flex;align-items:baseline;gap:1.2mm;border:.3mm solid #fecaca;background:#fef2f2;border-radius:1.5mm;padding:.5mm 1.8mm;font-size:.9em;white-space:nowrap;max-width:100%;min-width:0}
 .who>b,.who>i,.who>small{flex:0 0 auto}.who .nm{flex:0 1 auto;min-width:0;overflow:hidden;text-overflow:ellipsis}
-.who.ok{border-color:#bbf7d0;background:#f0fdf4}.okh{color:#166534}
+.who.ok{border-color:#bbf7d0;background:#f0fdf4}.who.long{flex-wrap:wrap;white-space:normal}.who.long>i{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
+.ans{border:.6mm solid #16a34a;background:#f0fdf4;border-radius:3mm;padding:2.5mm 4mm;margin-bottom:4mm}.ans span{display:block;font-size:.6em;color:#166534;font-weight:700}.ans b{font-size:1.05em;overflow-wrap:anywhere}
+.wr{font-size:.7em}.wrh{color:#475569;font-weight:700;margin-bottom:1.5mm}.w1{display:inline-block;border:.4mm solid #cbd5e1;border-radius:2.5mm;padding:.8mm 3mm;margin:0 2mm 2mm 0;max-width:100%;overflow-wrap:anywhere}.w1.ok{border-color:#16a34a;background:#f0fdf4}.w1.no{border-color:#fca5a5;background:#fef2f2}.w1 em{font:700 .75em Arial;background:#e2e8f0;border-radius:9mm;padding:.3mm 2mm}.okh{color:#166534}
 .who i{font-style:normal;font-weight:700;color:#b91c1c}.who small{color:#64748b}.none{color:#94a3b8}
 .cover .ct{font-size:1.1em;font-weight:800;color:#17365D}.cover .cs{font-size:.5em;color:#475569;margin:2mm 0 4mm}
 table.ix{border-collapse:collapse;font-size:.42em;width:100%}
@@ -528,7 +540,7 @@ async function collectAssign(ids,only,title){
   for(let i=0;i<sids.length;i+=150){try{const {data}=await sb.from('profiles').select('id,full_name,roll_no').in('id',sids.slice(i,i+150));(data||[]).forEach(p=>people.set(String(p.id),{name:p.full_name||'',roll:p.roll_no||''}));}catch(_){}}
   const keyOf=q=>String(q.source_mock_question_id||q.source_school_question_bank_id||q.id);
   const Q=new Map();
-  const ensure=q=>{const k=keyOf(q);if(!Q.has(k))Q.set(k,{key:k,row:q,where:new Map(),wrong:[],skip:[],right:[],pick:{A:0,B:0,C:0,D:0},first:1e9,papers:0,correct:String(q.correct_option||'').toUpperCase()});return Q.get(k);};
+  const ensure=q=>{const k=keyOf(q);if(!Q.has(k))Q.set(k,{key:k,row:q,where:new Map(),wrong:[],skip:[],right:[],pick:{A:0,B:0,C:0,D:0},first:1e9,papers:0,typed:q.question_type==='TYPED',accepted:Array.isArray(q.accepted_answers)?q.accepted_answers:[],correct:String(q.correct_option||'').toUpperCase()});return Q.get(k);};
   const order=q=>Number(q.question_order)||0;
   if(!custom)qs.slice().sort((a,b)=>order(a)-order(b)).forEach((q,i)=>{const it=ensure(q);it.first=Math.min(it.first,order(q)||i+1);});
   ans.forEach(x=>{
@@ -537,9 +549,9 @@ async function collectAssign(ids,only,title){
     if(custom){it.papers++;it.first=Math.min(it.first,no);}
     const p=people.get(String(t.student_id))||{name:'',roll:''};
     const who={name:p.name,roll:p.roll,no,set:'',sel:String(x.selected_option||'').trim()};
-    const ok=x.is_correct===true||(who.sel&&it.correct&&who.sel.toUpperCase()===it.correct);
+    const ok=x.is_correct===true||(!it.typed&&who.sel&&it.correct&&who.sel.toUpperCase()===it.correct);
     if(ok)it.right.push(who);else if(blank(who.sel))it.skip.push(who);else it.wrong.push(who);
-    String(who.sel).toUpperCase().split(/[^A-D]+/).filter(Boolean).forEach(l=>{if(it.pick[l]!=null)it.pick[l]++;});
+    if(!it.typed)String(who.sel).toUpperCase().split(/[^A-D]+/).filter(Boolean).forEach(l=>{if(it.pick[l]!=null)it.pick[l]++;});
   });
   // explanations (incl. Assamese) from the question bank, keyed by the page's question row
   const bank=new Map(),src=[...Q.values()].map(it=>it.row.source_mock_question_id).filter(Boolean);
