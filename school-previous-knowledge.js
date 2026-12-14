@@ -37,13 +37,16 @@ const HARD={
  'quadrilaterals and circles':['knowing the properties of four-sided shapes and circles','চতুৰ্ভুজ আৰু বৃত্তৰ ধৰ্মবোৰ জনাত'],
  'mensuration: perimeter, area and volume':['finding perimeter, area and volume','পৰিসীমা, কালি আৰু আয়তন উলিওৱাত'],
  'data and probability':['finding the average and simple probability','গড় আৰু সৰল সম্ভাৱিতা উলিওৱাত']};
-function problemAreas(r,lang){
-  const as=lang==='as',list=(min,max)=>r.topics.filter(o=>o.p>=min&&o.p<max).sort((a,b)=>a.p-b.p).map(o=>{
-    const name=as&&o.topic.name_as||o.topic.name_en,h=HARD[String(o.topic.name_en).trim().toLowerCase()];
-    return `<li><b>${E(name)}</b>${h?': '+E(h[as?1:0]+(as?' অসুবিধা হৈছে।':'.')):''}</li>`;}).join('');
-  const block=(head,items)=>items?`<div style="margin-top:3px">${head}</div><ul style="margin:2px 0;padding-left:18px">${items}</ul>`:'';
-  const out=block(as?'বেছি সহায়ৰ প্ৰয়োজন:':'You need more help in:',list(0,40))+block(as?'অলপ বেছি অভ্যাসৰ প্ৰয়োজন:':'You need more practice in:',list(40,70));
-  return `<div style="margin-top:8px"><b>${as?'সমস্যা থকা বিষয়':'Problem areas'}</b>${out||`<div>${as?'ডাঙৰ কোনো সমস্যা পোৱা হোৱা নাই।':'No big problem was found.'}</div>`}</div>`;
+/* the line beside a problem topic: built-in wording for Class IX, else the "Help Line" from the Excel Topics sheet */
+function problemAreas(r,lang,cls){
+  const as=lang==='as';
+  const list=(min,max)=>r.topics.filter(o=>o.p>=min&&o.p<max).sort((a,b)=>a.p-b.p).map(o=>{
+    const t=o.topic,h=cls==='IX'&&HARD[String(t.name_en).trim().toLowerCase()];
+    const line=h?h[as?1:0]+(as?' অসুবিধা হৈছে।':'.'):String((as?t.suggestion_as:t.suggestion_en)||'').trim();
+    return `<li><b>${E(as&&t.name_as||t.name_en)}</b>${line?' — '+E(line):''}</li>`;}).join('');
+  const block=(kind,head,items)=>items?`<div class="pkbox ${kind}"><div class="pkh">${head}</div><ul>${items}</ul></div>`:'';
+  const out=block('red',as?'বেছি সহায়ৰ প্ৰয়োজন':'You need more help in',list(0,40))+block('amber',as?'অলপ বেছি অভ্যাসৰ প্ৰয়োজন':'You need more practice in',list(40,70));
+  return `<div class="pkt">${as?'সমস্যা থকা বিষয়':'Problem areas'}</div>${out||`<div class="pkbox green">${as?'ডাঙৰ কোনো সমস্যা পোৱা হোৱা নাই।':'No big problem was found.'}</div>`}`;
 }
 const levelOf=p=>p>=80?4:p>=60?3:p>=40?2:1;
 const pct=(a,b)=>b?Math.round(a*1000/b)/10:0;
@@ -181,24 +184,61 @@ function tabReports(){
   const list=latest();
   $('pkBody').innerHTML=`<div class="card"><div class="grid"><div>${groupSelect('pkGroupReports')}</div><div><label>Language of report card</label><select id="pkRLang"><option value="">Student's medium</option><option value="en">English</option><option value="as">Assamese</option></select></div></div>
   <div class="actions" style="margin-top:10px"><button onclick="pkPrint()" ${list.length?'':'disabled'}>🖨 Print all report cards (${list.length})</button></div>
-  <div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Roll</th><th>Name</th><th>Class / Sub-division</th><th>Marks</th><th>%</th><th>Level</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${E(x.s.roll_no)}</td><td>${E(x.s.full_name)}</td><td>${E(classGroup(x.s))}</td><td>${x.r.score}/${S.qs.length}</td><td>${x.r.percent}</td><td style="background:${LEVELS[x.r.level].bg}">${x.r.level} — ${LEVELS[x.r.level].en}</td><td><div class="actions"><button class="secondary" onclick="pkView('${x.a.id}')">View</button><button onclick="pkPrint('${x.a.id}')">🖨</button><button class="danger" onclick="pkDelete('${x.a.id}')">✕</button></div></td></tr>`).join('')||'<tr><td colspan="7" class="muted">No result yet. Use “2. Upload OMR”.</td></tr>'}</tbody></table></div></div><div id="pkOne"></div>`;
+  <div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Roll</th><th>Name</th><th>Class / Sub-division</th><th>Marks</th><th>%</th><th>Level</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${E(x.s.roll_no)}</td><td>${E(x.s.full_name)}</td><td>${E(classGroup(x.s))}</td><td>${x.r.score}/${S.qs.length}</td><td>${x.r.percent}</td><td style="background:${LEVELS[x.r.level].bg}">${x.r.level} — ${LEVELS[x.r.level].en}</td><td><div class="actions"><button class="secondary" onclick="pkView('${x.a.id}')">View</button><button onclick="pkPrint('${x.a.id}')" title="Print">🖨</button><button onclick="pkImage('${x.a.id}')" title="Image for WhatsApp">📱</button><button class="danger" onclick="pkDelete('${x.a.id}')">✕</button></div></td></tr>`).join('')||'<tr><td colspan="7" class="muted">No result yet. Use “2. Upload OMR”.</td></tr>'}</tbody></table></div></div><div id="pkOne"></div>`;
 }
 window.pkGroupReports=g=>{S.group=g;tabReports()};
 function card(x,lang,remark){
   const T=TX[lang],{s,a,r}=x,lv=LEVELS[r.level],p=prevOf(a),pr=p?analyse(p.marked):null;
-  const tn=o=>lang==='as'?o.topic.name_as:o.topic.name_en;
-  const band=v=>v>=70?[T.strong,'#dcfce7']:v>=40?[T.dev,'#fef3c7']:[T.weak,'#fee2e2'];
-  return `<div class="pkc"><div style="text-align:center;border-bottom:2px solid #111;padding-bottom:6px;margin-bottom:8px"><div style="font-size:19px;font-weight:700">Swarup Sir's Knowledge Hub</div><div style="font-weight:700">${T.title} (Class ${E(S.test.class_level)})</div></div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 14px"><div>${T.name}: <b>${E(s.full_name)}</b></div><div>${T.roll}: <b>${E(s.roll_no)}</b></div><div>${T.group}: ${E(classGroup(s))}${S.test.sets?` · Set ${E(a.set_code||'A')}`:''}</div><div>${T.date}: ${fmtDate(a.uploaded_at)}</div></div>
-  <div class="pkbg" style="background:${lv.bg};border:1px solid #999;border-radius:8px;padding:7px 10px;margin:8px 0">${T.marks}: <b>${r.score}/${S.qs.length}</b> &nbsp; ${T.pc}: <b>${r.percent}%</b> &nbsp; ${T.level}: <b>${r.level} — ${lv[lang]}</b>${pr?`<br>${T.prev} (${fmtDate(p.uploaded_at)}): ${pr.score}/${S.qs.length}, ${pr.percent}%`:''}</div>
-  <table style="width:100%;border-collapse:collapse"><thead><tr><th>${T.topic}</th><th>${T.correct}</th><th>%</th><th>${T.result}</th></tr></thead><tbody>${r.topics.map(o=>`<tr><td>${E(tn(o))}${o.n<4?' *':''}</td><td>${o.ok}/${o.n}</td><td>${o.p}</td><td class="pkbg" style="background:${band(o.p)[1]}">${band(o.p)[0]}</td></tr>`).join('')}</tbody></table>
-  ${r.topics.some(o=>o.n<4)?`<div style="font-size:10px">* ${T.few}</div>`:''}
-  ${problemAreas(r,lang)}
-  <div style="margin-top:8px"><b>${T.sug}</b><ul style="margin:3px 0;padding-left:18px">${[SUG[lang][r.level],...SUG[lang].all].map(t=>`<li>${E(t)}</li>`).join('')}</ul></div>
-  <div style="margin-top:8px"><b>${T.remark}:</b> ${E(remark||autoRemark(r,pr,lang))}<div style="border-bottom:1px solid #777;height:22px"></div></div>
-  <div style="display:flex;justify-content:space-between;margin-top:30px"><span>${T.teacher}</span><span>${T.guardian}</span></div></div>`;
+  const tn=o=>lang==='as'&&o.topic.name_as||o.topic.name_en;
+  const band=v=>v>=70?[T.strong,'green','#16a34a']:v>=40?[T.dev,'amber','#d97706']:[T.weak,'red','#dc2626'];
+  const tile=(label,value,extra,bg)=>`<div class="pktile"${bg?` style="background:${bg}"`:''}><div>${label}</div><b>${value}</b>${extra?`<div>${extra}</div>`:''}</div>`;
+  return `<div class="pkc">
+  <div class="pkhead"><div class="pkbrand">Swarup Sir's Knowledge Hub</div><div>${T.title} · Class ${E(S.test.class_level)}</div></div>
+  <div class="pkwho"><div class="pkname">${E(s.full_name)}</div><div class="pkmeta"><span>${T.roll}: <b>${E(s.roll_no)}</b></span><span>${T.group}: <b>${E(classGroup(s))}</b></span>${S.test.sets?`<span>Set <b>${E(a.set_code||'A')}</b></span>`:''}<span>${T.date}: <b>${fmtDate(a.uploaded_at)}</b></span></div></div>
+  <div class="pktiles">${tile(T.marks,`${r.score}/${S.qs.length}`)}${tile(T.pc,`${r.percent}%`)}${tile(T.level,`${r.level}`,lv[lang],lv.bg)}</div>
+  ${pr?`<div class="pksmall">${T.prev} (${fmtDate(p.uploaded_at)}): ${pr.score}/${S.qs.length}, ${pr.percent}%</div>`:''}
+  <table><thead><tr><th>${T.topic}</th><th class="num">${T.correct}</th><th class="barcol">%</th><th>${T.result}</th></tr></thead><tbody>${r.topics.map(o=>{const b=band(o.p);return `<tr><td>${E(tn(o))}${o.n<4?' *':''}</td><td class="num">${o.ok}/${o.n}</td><td class="barcol"><div class="pkpc">${o.p}</div><div class="pkbar" style="background:linear-gradient(to right,${b[2]} ${o.p}%,#e5e7eb ${o.p}%)"></div></td><td class="res ${b[1]}">${b[0]}</td></tr>`}).join('')}</tbody></table>
+  ${r.topics.some(o=>o.n<4)?`<div class="pksmall">* ${T.few}</div>`:''}
+  ${problemAreas(r,lang,S.test.class_level)}
+  <div class="pkt">${T.sug}</div><div class="pkbox blue"><ul>${[SUG[lang][r.level],...SUG[lang].all].map(t=>`<li>${E(t)}</li>`).join('')}</ul></div>
+  <div class="pkbox remark"><b>${T.remark}:</b> ${E(remark||autoRemark(r,pr,lang))}</div>
+  <div class="pksign"><span>${T.teacher}</span><span>${T.guardian}</span></div></div>`;
 }
-const CARD_CSS='#qbPrintStage .pkc{font-size:12px}#qbPrintStage .pkc th,#qbPrintStage .pkc td{font-size:12px;border:1px solid #999;padding:2px 5px;text-align:left}#qbPrintStage .pkc{break-after:page;page-break-after:always}#qbPrintStage .pkc:last-child{break-after:auto;page-break-after:auto}#qbPrintStage .pkbg{-webkit-print-color-adjust:exact;print-color-adjust:exact}@page{size:A4;margin:12mm}';
+/* one style for the screen preview, the A4 print and the WhatsApp picture; :not(#_) outranks the dashboard and print rules */
+const CARD_CSS=`& {font-size:15px;line-height:1.35;color:#111827;background:#fff;text-align:left}
+& *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+& b{font-weight:700}
+& .pkhead{background:#123a63;color:#fff;border-radius:10px;padding:9px 14px;text-align:center;font-size:15px;font-weight:700}
+& .pkbrand{font-size:23px}
+& .pkwho{padding:7px 2px 6px}
+& .pkname{font-size:21px;font-weight:700;color:#123a63}
+& .pkmeta{display:flex;flex-wrap:wrap;column-gap:18px}
+& .pktiles{display:flex;gap:8px;margin-bottom:8px}
+& .pktile{flex:1;border:1.5px solid #123a63;border-radius:10px;padding:4px 6px;text-align:center;font-size:13.5px;font-weight:700}
+& .pktile>b{display:block;font-size:27px;line-height:1.15;color:#111827}
+& table{width:100%;border-collapse:collapse;margin:0}
+& th,& td{font-size:14.5px;border:1px solid #9aa5b1;padding:3px 7px;text-align:left;vertical-align:middle;color:#111827}
+& th{background:#e3ecf6;font-weight:700}
+& .num{text-align:center;white-space:nowrap;width:1%}
+& .barcol{width:112px}
+& .pkpc{display:inline-block;width:38px;font-weight:700}
+& .pkbar{display:inline-block;width:56px;height:9px;vertical-align:middle}
+& .res{font-weight:700;width:1%;white-space:nowrap;text-align:center}
+& td.green{background:#dcfce7}& td.amber{background:#fef3c7}& td.red{background:#fee2e2}
+& .pksmall{font-size:12px;color:#374151;margin:2px 0}
+& .pkt{font-size:16.5px;font-weight:700;color:#123a63;margin:8px 0 3px}
+& .pkbox{border-radius:8px;padding:4px 10px;margin-bottom:5px;border-left:5px solid #9aa5b1;break-inside:avoid;page-break-inside:avoid}
+& .pkbox.red{background:#fef2f2;border-color:#dc2626}& .pkbox.amber{background:#fffbeb;border-color:#d97706}& .pkbox.green{background:#f0fdf4;border-color:#16a34a}
+& .pkbox.blue{background:#f0f6fc;border-color:#2563eb}& .pkbox.remark{background:#f8fafc;border-color:#123a63;margin-top:8px}
+& .pkh{font-weight:700}
+& ul{margin:1px 0;padding-left:19px}& li{margin:0}
+& .pksign{display:flex;justify-content:space-between;margin-top:34px;font-weight:700;break-inside:avoid}
+& .pksign span{border-top:1px solid #374151;padding:2px 22px 0}`.replace(/&/g,'.pkc:not(#_)');
+function cardStyle(){if($('pkCardCss'))return;const st=document.createElement('style');st.id='pkCardCss';st.textContent=CARD_CSS;document.head.appendChild(st)}
+const PRINT_CSS='.pkc{break-after:page;page-break-after:always}.pkc:last-child{break-after:auto;page-break-after:auto}@page{size:A4;margin:10mm}';
+function offscreen(width,html){cardStyle();const d=document.createElement('div');d.style.cssText=`position:absolute;left:-10000px;top:0;width:${width}px;background:#fff`;d.innerHTML=html;document.body.appendChild(d);return d}
+/* shrink a long card (many topics) a little so that it stays on one A4 page */
+function fitA4(html){const d=offscreen(680,html),el=d.firstElementChild,h=el.offsetHeight,z=h>1030?Math.max(.82,Math.floor(1020/h*100)/100):1;if(z<1)el.style.zoom=z;const out=d.innerHTML;d.remove();return out}
 async function remarks(ids){
   const all=await fetchAll(()=>mine('pk_reports').order('id'));
   return new Map(all.filter(x=>ids.includes(x.attempt_id)).map(x=>[x.attempt_id,x.teacher_remark]));
@@ -206,7 +246,7 @@ async function remarks(ids){
 const langFor=a=>$('pkRLang')?.value||a.medium;
 window.pkView=async function(id){
   try{const x=latest().find(x=>x.a.id===id);if(!x)return;const rm=(await remarks([id])).get(id)||'';
-    $('pkOne').innerHTML=`<div class="card"><div style="max-width:800px;overflow:auto">${card(x,langFor(x.a),rm)}</div><label>Teacher's remark</label><textarea id="pkRem" rows="3" placeholder="Leave empty to use the automatic remark, in the language of the report card.">${E(rm)}</textarea><div class="actions" style="margin-top:8px"><button onclick="pkSaveRemark('${id}')">💾 Save remark</button><button class="secondary" onclick="pkPrint('${id}')">🖨 Print</button></div></div>`;
+    cardStyle();$('pkOne').innerHTML=`<div class="card"><div style="max-width:680px;overflow:auto">${card(x,langFor(x.a),rm)}</div><label>Teacher's remark</label><textarea id="pkRem" rows="3" placeholder="Leave empty to use the automatic remark, in the language of the report card.">${E(rm)}</textarea><div class="actions" style="margin-top:8px"><button onclick="pkSaveRemark('${id}')">💾 Save remark</button><button class="secondary" onclick="pkPrint('${id}')">🖨 Print / PDF</button><button class="secondary" onclick="pkImage('${id}')">📱 Image for WhatsApp</button></div></div>`;
     $('pkOne').scrollIntoView({behavior:'smooth'});
   }catch(e){fail(e,'Could not open the report card')}
 };
@@ -219,8 +259,25 @@ window.pkSaveRemark=async function(id){
 window.pkPrint=async function(id){
   try{const list=latest().filter(x=>!id||x.a.id===id);if(!list.length)return say('Nothing to print.');
     const rm=await remarks(list.map(x=>x.a.id));
-    await qbOpenPrintWindow('Report Cards Class '+S.test.class_level,list.map(x=>card(x,langFor(x.a),rm.get(x.a.id))).join(''),CARD_CSS);
+    await qbOpenPrintWindow('Report Cards Class '+S.test.class_level,list.map(x=>fitA4(card(x,langFor(x.a),rm.get(x.a.id)))).join(''),PRINT_CSS);
   }catch(e){fail(e,'Could not print')}
+};
+window.pkImage=async function(id){
+  let box;
+  try{const x=latest().find(x=>x.a.id===id);if(!x)return;const rm=(await remarks([id])).get(id);
+    if(!window.html2canvas)await loadScript('https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js');
+    /* narrower than A4, so the letters look bigger on a phone */
+    box=offscreen(560,card(x,langFor(x.a),rm));box.style.padding='14px';await document.fonts.ready;
+    const canvas=await window.html2canvas(box,{scale:2,backgroundColor:'#ffffff'});
+    const blob=await new Promise(ok=>canvas.toBlob(ok,'image/png'));
+    const name=`Report_${x.s.roll_no}_${x.s.full_name}`.replace(/[\\/:*?"<>|]+/g,'').replace(/\s+/g,'_')+'.png';
+    const file=new File([blob],name,{type:'image/png'});
+    if(navigator.canShare&&navigator.canShare({files:[file]})){
+      try{await navigator.share({files:[file]});return}catch(e){if(e.name==='AbortError')return}
+    }
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),5000);
+    say('Image saved in Downloads. Attach it in WhatsApp.');
+  }catch(e){fail(e,'Could not make the image')}finally{if(box)box.remove()}
 };
 window.pkDelete=async function(id){
   const x=latest().find(x=>x.a.id===id);if(!x||!confirm(`Delete the latest result of ${x.s.full_name}? This cannot be undone.`))return;
@@ -262,7 +319,7 @@ const qKey=q=>nk(q.question_en||q.question_as)+'|'+(q.options_en||[]).map(nk).jo
 const bankKey=q=>q.class_level+'|'+qKey(q)+'|'+(q.image_en||'');
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
 const HEAD=['Class','Part','Topic','Question English','Question Assamese','Option A English','Option A Assamese','Option B English','Option B Assamese','Option C English','Option C Assamese','Option D English','Option D Assamese','Correct Answer','Image File English','Image File Assamese'];
-const THEAD=['Class','Part','Part Assamese','Topic','Topic Assamese','Needed For Chapter','Suggestion English','Suggestion Assamese'];
+const THEAD=['Class','Part','Part Assamese','Topic','Topic Assamese','Needed For Chapter','Help Line English','Help Line Assamese'];
 const B={rows:[],topics:[],cls:'',up:null};
 async function loadBank(){
   B.rows=await fetchAll(()=>mine('pk_bank').order('id'));
@@ -292,10 +349,10 @@ window.pkBankDelete=async function(id){
 window.pkTemplate=async function(){
   if(!window.XLSX)await skhLib('xlsx');const wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([HEAD,['IX','A. Numbers and arithmetic','Roots and exponents','$\\sqrt{196}=$','$\\sqrt{196}=$','12','12','13','13','14','14','16','16','C','','']]),'Questions');
-  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([THEAD,['IX','A. Numbers and arithmetic','ক-শাখা: সংখ্যা আৰু পাটীগণিত','Roots and exponents','মূল আৰু ঘাত','Number Systems','Learn squares and cubes up to 20.','২০ লৈকে বৰ্গ আৰু ঘন মনত ৰাখা।']]),'Topics');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([THEAD,['IX','A. Numbers and arithmetic','ক-শাখা: সংখ্যা আৰু পাটীগণিত','Roots and exponents','মূল আৰু ঘাত','Number Systems','Finding squares, cubes and roots.','২০ লৈকে বৰ্গ আৰু ঘন মনত ৰাখা।']]),'Topics');
   XLSX.writeFile(wb,'PK_Question_Template.xlsx');
 };
-function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(Error('Could not load the zip reader. Check the internet connection.'));document.head.appendChild(s)})}
+function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(Error('Could not load a helper file. Check the internet connection.'));document.head.appendChild(s)})}
 /* picture -> small data URL, so no storage bucket is needed */
 async function dataUrl(blob){
   const u=URL.createObjectURL(blob);
@@ -337,7 +394,7 @@ window.pkBankCheck=async function(){
       q.image_en=en;q.image_as=as;const k=bankKey(q);if(have.has(k))q.id=have.get(k);rows.set(k,q);
     }
     sheetRows(tsheet).forEach(H=>{const cls=clean(H['class']).toUpperCase(),name=clean(H['topic']);if(!cls||!name)return;
-      topics.set(cls+'|'+nk(H['part'])+'|'+nk(name),{teacher_id:teacher.id,class_level:cls,part:clean(H['part']),part_as:clean(H['part assamese']),name_en:name,name_as:clean(H['topic assamese'])||name,prepares_for:clean(H['needed for chapter']),suggestion_en:clean(H['suggestion english']),suggestion_as:clean(H['suggestion assamese'])})});
+      topics.set(cls+'|'+nk(H['part'])+'|'+nk(name),{teacher_id:teacher.id,class_level:cls,part:clean(H['part']),part_as:clean(H['part assamese']),name_en:name,name_as:clean(H['topic assamese'])||name,prepares_for:clean(H['needed for chapter']),suggestion_en:clean(H['help line english']||H['suggestion english']),suggestion_as:clean(H['help line assamese']||H['suggestion assamese'])})});
     let noInfo=0;rows.forEach(q=>{const k=q.class_level+'|'+nk(q.part)+'|'+nk(q.topic);if(!topics.has(k)&&!topicOf(q.class_level,q.topic)){noInfo++;topics.set(k,{teacher_id:teacher.id,class_level:q.class_level,part:q.part,part_as:'',name_en:q.topic,name_as:q.topic,prepares_for:'',suggestion_en:'',suggestion_as:''})}});
     let s=B.topics.length;const tp=[...topics.values()].map(t=>{const o=B.topics.find(x=>x.class_level===t.class_level&&nk(x.part)===nk(t.part)&&nk(x.name_en)===nk(t.name_en));return Object.assign(t,o?{sort:o.sort}:{sort:++s})});
     B.up={rows:[...rows.values()],topics:tp};const old=B.up.rows.filter(r=>r.id).length;
