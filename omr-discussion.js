@@ -222,7 +222,7 @@ function questionPage(it,idx,total,D,o){
   const optHtml=it.typed?typedHtml(it,o):anyOpt?`<div class="opts${longOpts?' one':''}">${opts.filter(x=>x.v).map(x=>`<div class="opt${x.ok?' ok':''}"><span class="L">${x.L}</span><span class="ot">${fmt(x.v)}</span>${o.count?`<span class="cnt">${x.n}</span>`:''}${x.ok?'<span class="tick">✓</span>':''}</div>`).join('')}</div>`
     :(o.count||o.ans)?`<div class="opts small4">${opts.map(x=>`<div class="opt${x.ok?' ok':''}"><span class="L">${x.L}</span>${o.count?`<span class="cnt">${x.n} chose</span>`:''}${x.ok?'<span class="tick">✓</span>':''}</div>`).join('')}</div>`:'';
   const ex=o.expl?explFor(it,D).map(([l,t])=>`<div class="ex"><b>${e(l)}:</b> ${fmt(t)}</div>`).join(''):'';
-  const side=D.bankMode?'':`<div class="side">
+  const side=(D.bankMode||o.plain)?'':`<div class="side">
       <div class="stat"><span class="sw">✗ ${it.wrong.length}</span><span class="ss">— ${it.skip.length}</span><span class="sr">✓ ${it.right.length}</span></div>
       <div class="small2">${attempted} student${attempted===1?'':'s'} · wrong · skipped · correct</div>
       ${(o.names||o.right)?`<div class="lists">${o.names?`
@@ -231,7 +231,7 @@ function questionPage(it,idx,total,D,o){
         ${o.right?`<h4 class="okh">✓ Correct (${it.right.length})</h4><div class="chips">${it.right.sort((a,b)=>String(a.roll).localeCompare(String(b.roll),undefined,{numeric:true})).map(w=>whoChip(w,D,short,'ok')).join('')||'<span class="none">—</span>'}</div>`:''}
       </div>`:''}
     </div>`;
-  return `<section class="pg"><div class="hd"><div class="qn">${idx}<small>/${total}</small></div><div class="wh">${whereLine(it,D)}</div><div class="tt">${e(D.title)}</div></div>
+  return `<section class="pg${o.two&&!o.plain?' np':''}"><div class="hd"><div class="qn">${idx}<small>/${total}</small></div><div class="wh">${o.plain?'<span class="sn" style="background:#bbf7d0;color:#14532d">💬 Discussion</span>':''}${whereLine(it,D)}</div><div class="tt">${e(D.title)}</div></div>
     <div class="bd"><div class="main fit">
       ${pas.title?`<div class="pt">📖 ${e(pas.title)}</div>`:''}
       ${row.image_url?`<img class="qi" src="${e(row.image_url)}" alt="">`:''}
@@ -249,7 +249,7 @@ function coverPage(list,D,o){
   return `<section class="pg cover"><div class="hd"><div class="qn">📽</div><div class="wh"><span class="sn">Class discussion</span></div><div class="tt">SWARUP SIR'S KNOWLEDGE HUB</div></div>
     <div class="bd"><div class="main fit"><div class="ct">${e(D.title)}</div>
       <div class="cs">${e(D.subject)} · ${D.totalStudents&&D.totalStudents>D.students?`${D.students} of ${D.totalStudents} students (chosen)`:`${D.students} student${D.students===1?'':'s'}`} · ${tot} question${tot===1?'':'s'} · ${list.length} on the following pages · <code>${e(D.base)}</code></div>
-      <table class="ix"><thead><tr><th>Page</th><th>${D.custom?'Asked in':'Question no.'}</th><th>✗ Wrong</th><th>— Skipped</th><th>✓ Correct</th></tr></thead><tbody>
+      <table class="ix"><thead><tr><th>${o.two?'No.':'Page'}</th><th>${D.custom?'Asked in':'Question no.'}</th><th>✗ Wrong</th><th>— Skipped</th><th>✓ Correct</th></tr></thead><tbody>
       ${list.map((it,i)=>`<tr><td>${i+1}</td><td>${D.custom?it.papers+' papers':D.single?'Q'+it.first:D.sets.filter(s=>it.where.has(s)).map(s=>s+'·'+it.where.get(s)).join('  ')}</td><td>${it.wrong.length}</td><td>${it.skip.length}</td><td>${it.right.length}</td></tr>`).join('')}
       </tbody></table></div></div></section>`;
 }
@@ -289,15 +289,18 @@ function docPages(D,o){
   const pages=[brandCover(D,o,list),...(D.noIndex?[]:[D.bankMode?bankCoverPage(list,D):coverPage(list,D,o)])];const shown=new Set();
   list.forEach((it,i)=>{const p=passageOf(it.row||{});const pk=p.id||p.title;
     if(p.text&&pk&&!shown.has(pk)){shown.add(pk);pages.push(passagePage(p,D));}
-    pages.push(questionPage(it,i+1,list.length,D,o));
+    if(o.two){   // large class: names on the first page, a clean page for discussion after it
+      pages.push(questionPage(it,i+1,list.length,D,{...o,space:false}));
+      pages.push(questionPage(it,i+1,list.length,D,{...o,plain:true,ans:false,expl:false,count:false,names:false,right:false}));
+    }else pages.push(questionPage(it,i+1,list.length,D,o));
     if(it.next)pages.push(questionPage({...it,row:it.next},i+1,list.length,D,o));   // second language on its own page
     if(D.bankMode&&o.ansPage)pages.push(answerPage(it,i+1,list.length,D,o));});
   if(D.bankMode&&o.key)pages.push(...answerKeyPages(list,D));
   const css=`@page{size:${W}mm ${H}mm;margin:0}*{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 body{margin:0;background:#cbd5e1;font-family:Arial,'Noto Sans Bengali','Nirmala UI',sans-serif;color:#0f172a}
-.pg{width:${W-6}mm;height:${H-6}mm;background:#fff;margin:6mm auto;display:flex;flex-direction:column;overflow:hidden;page-break-after:always;break-after:page}
+.pg{width:${W-14}mm;height:${H-12}mm;background:#fff;margin:6mm auto;display:flex;flex-direction:column;overflow:hidden;page-break-after:always;break-after:page}
 .pg:last-child{page-break-after:auto;break-after:auto}
-@media print{body{background:#fff}.pg{margin:0;width:100%}.bn{display:none!important}}
+@media print{body{background:#fff}html,body{margin:0;padding:0}.pg{margin:0}.bn{display:none!important}}
 .hd{display:flex;align-items:center;gap:5mm;padding:2.5mm 7mm;background:#17365D;color:#fff;flex:0 0 auto}
 .qn{font:700 13mm/1 Arial;min-width:16mm}.qn small{font-size:5mm;opacity:.7}
 .wh{display:flex;flex-wrap:wrap;gap:2mm;flex:1}.sn{background:#fde68a;color:#78350f;border-radius:2mm;padding:1mm 3mm;font:700 5.2mm/1.2 Arial}
@@ -326,6 +329,8 @@ body{margin:0;background:#cbd5e1;font-family:Arial,'Noto Sans Bengali','Nirmala 
 .who.ok{border-color:#bbf7d0;background:#f0fdf4}.who.long{flex-wrap:wrap;white-space:normal}.who.long>i{flex:0 1 auto;min-width:0;overflow-wrap:anywhere}
 .ans{border:.6mm solid #16a34a;background:#f0fdf4;border-radius:3mm;padding:2.5mm 4mm;margin-bottom:4mm}.ans span{display:block;font-size:.6em;color:#166534;font-weight:700}.ans b{font-size:1.05em;overflow-wrap:anywhere}
 .wr{font-size:.7em}.wrh{color:#475569;font-weight:700;margin-bottom:1.5mm}.w1{display:inline-block;border:.4mm solid #cbd5e1;border-radius:2.5mm;padding:.8mm 3mm;margin:0 2mm 2mm 0;max-width:100%;overflow-wrap:anywhere}.w1.ok{border-color:#16a34a;background:#f0fdf4}.w1.no{border-color:#fca5a5;background:#fef2f2}.w1 em{font:700 .75em Arial;background:#e2e8f0;border-radius:9mm;padding:.3mm 2mm}.okh{color:#166534}
+.np .bd{flex-direction:column;gap:2mm}.np .main{flex:0 1 auto;max-height:${wide?70:96}mm;font-size:7mm}.np .qi{max-height:${wide?38:54}mm}
+.np .side{width:auto;flex:1 1 0;min-height:0;border-left:0;border-top:.4mm solid #cbd5e1;padding:2mm 0 0}.np .stat{font-size:1.2em}.np .small2{margin:.5mm 0}
 .who i{font-style:normal;font-weight:700;color:#b91c1c}.who small{color:#64748b}.none{color:#94a3b8}
 .cover .ct{font-size:1.1em;font-weight:800;color:#17365D}.cover .cs{font-size:.5em;color:#475569;margin:2mm 0 4mm}
 table.ix{border-collapse:collapse;font-size:.42em;width:100%}
@@ -580,6 +585,7 @@ function assignmentDiscussionPdf(ids,title){
     <label style="display:flex;gap:8px;align-items:center"><input id="odRight" type="checkbox" style="width:auto" checked> Show names of students who answered correctly</label>
     <label style="display:flex;gap:8px;align-items:center"><input id="odExpl" type="checkbox" style="width:auto"> Show the explanation</label>
     <label style="display:flex;gap:8px;align-items:center"><input id="odSpace" type="checkbox" style="width:auto" checked> Leave writing space for the pen tablet</label>
+    <label style="display:flex;gap:8px;align-items:flex-start"><input id="odTwo" type="checkbox" style="width:auto"> <span><b>Large class: 2 pages for each question</b><br><span class="small muted">Page 1: question, options and names of students. Page 2: only question and options, answer not marked, for discussion.</span></span></label>
     <div style="margin-top:12px;border-top:1px solid #e2e8f0;padding-top:10px">
       <label style="margin:0">Students to include <span id="odStuCount" class="small muted"></span></label>
       <div class="small muted" style="margin:2px 0 6px">Only students who submitted are listed. Only the ticked students are used: their names, the option counts and (with “Only questions someone got wrong”) which questions get a page.</div>
@@ -593,7 +599,7 @@ function assignmentDiscussionPdf(ids,title){
     const only=picked();
     if(only&&!only.size){const m=q$('odMsg');if(m)m.textContent='Tick at least one student.';return;}
     const o={shape:q$('odShape').value,which:q$('odWhich').value,order:q$('odOrder').value,ans:q$('odAns').checked,count:q$('odCount').checked,
-      names:q$('odNames').checked,right:!!(q$('odRight')&&q$('odRight').checked),expl:q$('odExpl').checked,space:q$('odSpace').checked,only};
+      names:q$('odNames').checked,right:!!(q$('odRight')&&q$('odRight').checked),expl:q$('odExpl').checked,space:q$('odSpace').checked,two:q$('odTwo').checked,only};
     const msg=q$('odMsg'),btn=q$('odGo');
     const w=window.open('','_blank');   // open now (still the click), fill it when the data is ready
     if(!w){if(msg)msg.textContent='Your browser blocked the pop-up. Please allow pop-ups for this site and try again.';return;}

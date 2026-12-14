@@ -1,4 +1,4 @@
-CLASS DISCUSSION PDF - CORRECTION
+CLASS DISCUSSION PDF - CORRECTION (blank pages fixed + 2 pages per question option)
 
 STEP 1 (Supabase)
 1. Open Supabase > SQL Editor.
