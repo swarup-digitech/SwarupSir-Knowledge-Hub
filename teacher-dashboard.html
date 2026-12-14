@@ -114,7 +114,7 @@ function home(){document.getElementById('app').innerHTML=`${header('School Teach
 <h2>👨‍🏫 Teacher Tools</h2>
 <div class="actions">
 <button onclick="newAssessment()">📝 New School Assessment</button>
-<button onclick="manageSchoolSubjects()">📚 Subjects</button><button onclick="bulkQuestionUpload()">📥 Bulk Questions Upload</button><button onclick="questionBankHome()">📚 Question Bank</button><button onclick="generateBankPaper()">📄 Generate Paper</button><button onclick="bpGenerate()">📐 Paper by Blueprint</button><button onclick="spHub()">📈 Performance & Error Bank</button><button onclick="discussionPdfBuilder()">🖥 Discussion PDF</button>
+<button onclick="manageSchoolSubjects()">📚 Subjects</button><button onclick="bulkQuestionUpload()">📥 Bulk Questions Upload</button><button onclick="questionBankHome()">📚 Question Bank</button><button onclick="generateBankPaper()">📄 Generate Paper</button><button onclick="bpGenerate()">📐 Paper by Blueprint</button><button onclick="spHub()">📈 Performance & Error Bank</button><button onclick="pkHub()">🧠 Previous-knowledge Test</button><button onclick="discussionPdfBuilder()">🖥 Discussion PDF</button>
 <button onclick="location.href='main.html?mode=teacher&portal=SCHOOL&action=newAssignment'">+ Create Assignment</button>
 <button onclick="location.href='main.html?mode=teacher&portal=SCHOOL&action=manageAssignments'">✎ Manage Assignments</button>
 <button onclick="manageSchoolAssessments()">📝 Manage School Assessments</button>
@@ -1181,14 +1181,9 @@ function qbDownloadExistingChapters(){
   }catch(e){notify('Could not create Excel file: '+e.message)}
 }
 let qbChSubject='';
-async function qbLoadChaptersOnly(){
-  const ch=await qbFetchAll(()=>sb.from('school_question_bank_chapters').select('*').eq('teacher_id',teacher.id).order('chapter_code').order('chapter_name').order('id'));
-  qbChapters=ch||[];
-}
 function qbChapterManager(sid){
   if(sid!==undefined&&sid!==null&&typeof sid==='string')qbChSubject=sid;
-  document.getElementById('app').innerHTML=`${header('📖 School Course — Chapters & Subchapters')}<div class="card"><span class="muted">Loading chapters…</span></div>`;
-  qbLoadChaptersOnly().then(()=>{
+  loadQuestionBank().then(()=>{
     if(!qbChSubject||!schoolSubjects.some(x=>String(x.id)===String(qbChSubject)))qbChSubject=schoolSubjects.find(x=>x.name==='Mathematics')?.id||schoolSubjects[0]?.id||''; const defaultSubject=qbChSubject; const subjChapters=qbChapters.filter(c=>!c.subject_id||String(c.subject_id)===String(defaultSubject)); const parentOpts='<option value="">— Main Chapter —</option>'+qbChapters.filter(c=>(!c.parent_chapter_id)&&(!c.subject_id||String(c.subject_id)===String(defaultSubject))).sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true})).map(c=>`<option value="${c.id}">${qbChapterCode(c)}. ${qbEsc(c.chapter_name)}</option>`).join('');
     document.getElementById('app').innerHTML=`${header('📖 School Course — Chapters & Subchapters')}
     <div class="card"><div class="grid">
@@ -1201,7 +1196,7 @@ function qbChapterManager(sid){
       <div><h3>Existing Chapters</h3>${subjChapters.slice().sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true})).map(c=>`<div class="student-card"><b>${qbChapterDisplay(c)}</b><div class="small muted">Subject: <b>${qbEsc(schoolSubjectName(c.subject_id)||'Mathematics')}</b></div><div class="small muted">${qbEsc(c.description||'')}</div><button class="danger" style="margin-top:7px" onclick="qbDeleteChapter('${c.id}')">Delete</button></div>`).join('')||'<div class="muted">No chapters yet.</div>'}</div>
     </div></div>
     <div class="actions"><button onclick="qbBulkChapterUpload(qbChSubject)">📚 Bulk Upload Chapters (Excel)</button><button class="secondary" onclick="qbDownloadExistingChapters()">⬇ Download Existing Chapters + Subchapters (Excel)</button><a class="btn secondary" href="Question_Bank_Chapter_Bulk_Upload_Template.xlsx" download>⬇ Blank Chapter/Subchapter Template</a><button class="secondary" onclick="manageSchoolSubjects()">← Subjects</button></div>`;
-  }).catch(e=>{notify(e.message);const a=document.getElementById('app');if(a)a.innerHTML=`${header('📖 School Course — Chapters & Subchapters')}<div class="card"><div class="notice">Could not load chapters: ${qbEsc(e.message||String(e))}</div><div class="actions"><button onclick="qbChapterManager()">Try again</button><button class="secondary" onclick="manageSchoolSubjects()">← Subjects</button></div></div>`});
+  }).catch(e=>notify(e.message));
 }
 async function qbAddChapter(){
   const subjectId=document.getElementById('qbcSubject')?.value||null;const code=document.getElementById('qbcCode').value.trim(),name=document.getElementById('qbcName').value.trim(),parentId=document.getElementById('qbcParent').value||null;if(!subjectId)return notify('Select Subject.');
@@ -1213,9 +1208,7 @@ async function qbAddChapter(){
   if(error)return notify(error.message);qbChapterManager();
 }
 async function qbDeleteChapter(id){
-  const {count:qcount,error:qce}=await sb.from('school_question_bank_questions').select('id',{count:'exact',head:true}).eq('teacher_id',teacher.id).eq('chapter_id',id);
-  if(qce)return notify(qce.message);
-  if(qcount>0)return notify('This chapter/subchapter has questions. Move/delete the questions first.');
+  if(qbQuestions.some(q=>q.chapter_id===id))return notify('This chapter/subchapter has questions. Move/delete the questions first.');
   if(qbChapters.some(c=>c.parent_chapter_id===id))return notify('This chapter has subchapters. Delete or move the subchapters first.');
   if(!confirm('Delete this chapter/subchapter?'))return;
   const {error}=await sb.from('school_question_bank_chapters').delete().eq('id',id).eq('teacher_id',teacher.id);
@@ -3128,4 +3121,4 @@ async function ddCreate0(){
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
-</script><script src="end-session.js?v=2"></script><script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script></body></html>
+</script><script src="end-session.js?v=2"></script><script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script><script src="school-previous-knowledge.js?v=1"></script></body></html>
