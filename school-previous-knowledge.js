@@ -1,6 +1,6 @@
 /* Swarup Sir's Knowledge Hub — Previous-knowledge Test (School Course)
- * Question papers + answer key, OMR result import, report cards and class analysis.
- * Needs the pk_... tables (Previous_Knowledge_Test_database.sql). Loaded by teacher-dashboard.html. */
+ * Question bank (Excel + pictures), paper generation with 4 sets, OMR result import, report cards and class analysis.
+ * Needs the pk_... tables (Previous_Knowledge_Test_database.sql, version 2). Loaded by teacher-dashboard.html. */
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
@@ -18,7 +18,7 @@ const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6000
 const fmtDate=s=>s?new Date(s).toLocaleDateString('en-IN'):'';
 const math=t=>typeof qbMathHtml==='function'?qbMathHtml(t):E(t);
 const typeset=el=>{try{qbTypeset(el).catch(()=>{})}catch(_){}};
-const fail=(e,what)=>{console.error(e);say(/does not exist|schema cache|PGRST205/i.test((e&&(e.message||e.code))||'')?'Run Previous_Knowledge_Test_database.sql once in Supabase → SQL Editor, then refresh.':what+': '+(e.message||e))};
+const fail=(e,what)=>{console.error(e);say(/does not exist|schema cache|PGRST205/i.test((e&&(e.message||e.code))||'')?'Run Previous_Knowledge_Test_database.sql (version 2) once in Supabase → SQL Editor, then refresh.':what+': '+(e.message||e))};
 async function fetchAll(q){const out=[];for(let f=0;;f+=1000){const {data,error}=await q().range(f,f+999);if(error)throw error;out.push(...(data||[]));if(!data||data.length<1000)break}return out}
 const mine=t=>sb.from(t).select('*').eq('teacher_id',teacher.id);
 
@@ -55,26 +55,27 @@ window.pkHub=async function(testId,tab){
     S.tests=await fetchAll(()=>mine('pk_tests').order('class_level').order('set_name'));
     const id=testId||S.test?.id||S.tests[0]?.id;
     if(S.tests.length)await loadTest(S.tests.some(t=>t.id===id)?id:S.tests[0].id);else S.test=null;
-    draw(tab||'paper');
+    await draw(tab||(S.tests.length?'reports':'bank'));
   }catch(e){fail(e,'Could not open the Previous-knowledge Test')}
 };
+const testSelect=tab=>`<label>Paper</label><select onchange="pkHub(this.value,'${tab}')">${S.tests.map(x=>`<option value="${x.id}" ${x.id===S.test.id?'selected':''}>Class ${E(x.class_level)} — ${E(x.set_name)} (${x.full_marks} marks)</option>`).join('')}</select>`;
 function draw(tab){
-  const t=S.test;
-  if(!t){$('app').innerHTML=`${header('🧠 Previous-knowledge Test')}<div class="card"><div class="notice">No test is saved yet. Run <b>Previous_Knowledge_Test_database.sql</b> in Supabase → SQL Editor, with your login email in it.</div></div>`;return}
-  const tabs=[['paper','1. Question paper & key'],['upload','2. Upload OMR'],['reports','3. Report cards'],['class','4. Class analysis']];
-  $('app').innerHTML=`${header('🧠 Previous-knowledge Test')}<div class="card"><label>Class and set</label><select onchange="pkHub(this.value,'${tab}')">${S.tests.map(x=>`<option value="${x.id}" ${x.id===t.id?'selected':''}>Class ${E(x.class_level)} — ${E(x.set_name)} (${x.full_marks} marks)</option>`).join('')}</select>
-    <div class="tabs" style="margin-top:12px">${tabs.map(([k,n])=>`<button class="${k===tab?'active':'secondary'}" onclick="pkTab('${k}')">${n}</button>`).join('')}</div></div><div id="pkBody"></div>`;
-  ({paper:tabPaper,upload:tabUpload,reports:tabReports,class:tabClass})[tab]();
+  const tabs=[['bank','1. Question bank'],['generate','2. Generate paper'],['upload','3. Upload OMR'],['reports','4. Report cards'],['class','5. Class analysis']];
+  const needs=['upload','reports','class'].includes(tab);
+  $('app').innerHTML=`${header('🧠 Previous-knowledge Test')}<div class="card"><div class="tabs" style="margin:0">${tabs.map(([k,n])=>`<button class="${k===tab?'active':'secondary'}" onclick="pkTab('${k}')">${n}</button>`).join('')}</div>${needs&&S.test?testSelect(tab):''}</div><div id="pkBody"></div>`;
+  if(needs&&!S.test){$('pkBody').innerHTML='<div class="card"><div class="notice">No paper is saved yet. Make one in “2. Generate paper”.</div></div>';return}
+  return ({bank:tabBank,generate:tabGenerate,upload:tabUpload,reports:tabReports,class:tabClass})[tab]();
 }
 window.pkTab=draw;
 const groupSelect=fn=>`<label>Group</label><select onchange="${fn}(this.value)"><option value="">All groups</option>${(groups||[]).map(g=>`<option value="${g.id}" ${g.id===S.group?'selected':''}>${E(g.name)}</option>`).join('')}</select>`;
 
 /* ---------- 1. paper and answer key ---------- */
 function tabPaper(){
+  if(!$('pkKeyBox'))return;
   const name=new Map(S.topics.map(x=>[x.id,x.name_en])),n=id=>S.qs.filter(q=>q.topic_id===id).length;
-  $('pkBody').innerHTML=`<div class="card"><h3 style="margin-top:0">Topics and suggestions</h3><p class="small muted">The suggestion is printed on a student's report card when the topic result is below 70%. You can change the wording.</p><div style="overflow:auto"><table><thead><tr><th>Topic</th><th>Questions</th><th>Needed for</th><th>Suggestion (English)</th><th>Suggestion (Assamese)</th></tr></thead><tbody>${S.topics.map(x=>`<tr><td>${E(x.name_en)}<br><span class="muted">${E(x.name_as)}</span></td><td>${n(x.id)}${n(x.id)<4?' ⚠':''}</td><td>${E(x.prepares_for)}</td><td><textarea rows="3" id="pkSe_${x.id}">${E(x.suggestion_en)}</textarea></td><td><textarea rows="3" id="pkSa_${x.id}">${E(x.suggestion_as)}</textarea></td></tr>`).join('')}</tbody></table></div><div class="actions" style="margin-top:10px"><button onclick="pkSaveSuggestions()">💾 Save suggestions</button></div></div>
-  <div class="card"><h3 style="margin-top:0">Answer key</h3><p class="small muted">Check each answer before the first upload. A = ক, B = খ, C = গ, D = ঘ.</p><div style="overflow:auto"><table><thead><tr><th>Q</th><th>Question</th><th>Options</th><th>Topic</th><th>Answer</th></tr></thead><tbody>${S.qs.map(q=>`<tr><td>${q.q_no}</td><td>${math(q.question_en)}<br><span class="muted">${math(q.question_as)}</span>${q.image_en?'<br><span class="tag">Figure in printed paper</span>':''}</td><td>${L.map((l,i)=>`${l}. ${math(q.options_en[i])}`).join('<br>')}</td><td>${E(name.get(q.topic_id))}</td><td><select id="pkK_${q.id}" style="width:75px">${L.map(l=>`<option ${l===q.answer?'selected':''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div><div class="actions" style="margin-top:10px"><button onclick="pkSaveKey()">💾 Save answer key</button></div></div>`;
-  typeset($('pkBody'));
+  $('pkKeyBox').innerHTML=`<div class="card"><h3 style="margin-top:0">Topics and suggestions</h3><p class="small muted">The suggestion is printed on a student's report card when the topic result is below 70%. You can change the wording.</p><div style="overflow:auto"><table><thead><tr><th>Topic</th><th>Questions</th><th>Needed for</th><th>Suggestion (English)</th><th>Suggestion (Assamese)</th></tr></thead><tbody>${S.topics.map(x=>`<tr><td>${E(x.name_en)}<br><span class="muted">${E(x.name_as)}</span></td><td>${n(x.id)}${n(x.id)<4?' ⚠':''}</td><td>${E(x.prepares_for)}</td><td><textarea rows="3" id="pkSe_${x.id}">${E(x.suggestion_en)}</textarea></td><td><textarea rows="3" id="pkSa_${x.id}">${E(x.suggestion_as)}</textarea></td></tr>`).join('')}</tbody></table></div><div class="actions" style="margin-top:10px"><button onclick="pkSaveSuggestions()">💾 Save suggestions</button></div></div>
+  <div class="card"><h3 style="margin-top:0">Answer key</h3><p class="small muted">Check each answer before the first upload. A = ক, B = খ, C = গ, D = ঘ.</p><div style="overflow:auto"><table><thead><tr><th>Q</th><th>Question</th><th>Options</th><th>Topic</th><th>Answer</th></tr></thead><tbody>${S.qs.map(q=>`<tr><td>${q.q_no}</td><td>${math(q.question_en)}<br><span class="muted">${math(q.question_as)}</span>${q.image_en?(q.image_en.startsWith('data:')?`<br><img src="${E(q.image_en)}" alt="" style="max-height:70px">`:'<br><span class="tag">Figure in printed paper</span>'):''}</td><td>${L.map((l,i)=>`${l}. ${math(q.options_en[i])}`).join('<br>')}</td><td>${E(name.get(q.topic_id))}</td><td><select id="pkK_${q.id}" style="width:75px">${L.map(l=>`<option ${l===q.answer?'selected':''}>${l}</option>`).join('')}</select></td></tr>`).join('')}</tbody></table></div><div class="actions" style="margin-top:10px"><button onclick="pkSaveKey()">💾 Save answer key</button></div></div>`;
+  typeset($('pkKeyBox'));
 }
 window.pkSaveSuggestions=async function(){
   try{for(const x of S.topics){const en=$('pkSe_'+x.id).value.trim(),as=$('pkSa_'+x.id).value.trim();if(en===x.suggestion_en&&as===x.suggestion_as)continue;
@@ -95,7 +96,7 @@ window.pkSaveKey=async function(){
 /* ---------- 2. upload OMR result ---------- */
 function tabUpload(){
   S.rows=[];
-  $('pkBody').innerHTML=`<div class="card"><div class="notice"><b>Upload the Excel exported by your OMR software</b>, the same type you use for school papers. Needed columns: <b>Roll No</b> and <b>Q 1 Options … Q ${S.qs.length} Options</b>. Students are matched by Roll No.</div>
+  $('pkBody').innerHTML=`<div class="card"><div class="notice"><b>Upload the Excel exported by your OMR software</b>, the same type you use for school papers. Needed columns: <b>Roll No</b> and <b>Q 1 Options … Q ${S.qs.length} Options</b>. Students are matched by Roll No.${S.test.sets?' The file must also have <b>Exam Set</b> (A, B, C or D).':''}</div>
   <div class="grid" style="margin-top:8px"><div>${groupSelect('pkSetGroup')}</div><div><label>Medium of the paper</label><select id="pkMed"><option value="en">English</option><option value="as">Assamese</option></select></div><div><label>Test date</label><input type="date" id="pkDate" value="${today()}"></div><div><label>Which test is this?</label><select id="pkNo" onchange="pkClearPreview()"><option value="1">First test</option><option value="2">Retest 1</option><option value="3">Retest 2</option></select></div></div>
   <p class="small muted">If a student already has a result for the same test, the new upload replaces it. If some students wrote in Assamese and others in English, upload two files.</p>
   <label>OMR Excel</label><input type="file" id="pkFile" accept=".xlsx,.xls,.csv" onchange="pkRead(event)"><div id="pkPrev" style="margin-top:12px"></div></div>`;
@@ -108,24 +109,27 @@ window.pkRead=async function(ev){
     if(!window.XLSX)await skhLib('xlsx');
     const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),raw=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false});
     const byRoll=new Map();(students||[]).filter(s=>!S.group||s.school_group_id===S.group).forEach(s=>{const r=String(s.roll_no||'').trim();if(r)byRoll.set(r,(byRoll.get(r)||[]).concat(s))});
-    const unmatched=[],double=[],repeated=[],keys=new Map(),seen=new Set(),otherSet=[];let cols=0;
+    const unmatched=[],double=[],repeated=[],keys=new Map(),seen=new Set(),otherSet=[],noSet=[];let cols=0;
     raw.forEach(row=>{
       const H={};Object.keys(row).forEach(k=>H[String(k).trim().toLowerCase().replace(/\s+/g,' ')]=row[k]);
       const roll=String(H['roll no']||H['roll']||H['roll number']||'').trim();if(!roll)return;
       const list=byRoll.get(roll);if(!list){unmatched.push(roll);return}
       if(list.length>1){double.push(roll);return}
       if(seen.has(roll)){repeated.push(roll);return}seen.add(roll);
-      const set=String(H['exam set']||H['set']||'').trim().toUpperCase();if(set&&set!=='A')otherSet.push(roll);
-      let found=0;const marked=S.qs.map(q=>{const v=H[`q ${q.q_no} options`]??H[`q${q.q_no} options`];if(v!==undefined)found++;
-        const k=String(H[`q ${q.q_no} key`]??'').trim().toUpperCase();if(k&&k!==q.answer)keys.set(q.q_no,k);
-        const m=String(v??'').trim().toUpperCase();return m===''||m==='-'?'-':L.includes(m)?m:'*'}).join('');
-      cols=Math.max(cols,found);S.rows.push({s:list[0],marked,r:analyse(marked)});
+      let set=String(H['exam set']||H['set']||'').trim().toUpperCase().replace(/^SET\s*/,'');
+      if(S.test.sets){if(!S.test.sets[set]){noSet.push(roll);return}}else{if(set&&set!=='A')otherSet.push(roll);set='A'}
+      /* the sheet follows the order of its set; answers are saved in Set A order */
+      let found=0;const got=Array(S.qs.length).fill('-');
+      orderOf(set).forEach((q,i)=>{const v=H[`q ${i+1} options`]??H[`q${i+1} options`];if(v!==undefined)found++;
+        const k=String(H[`q ${i+1} key`]??'').trim().toUpperCase();if(k&&k!==q.answer)keys.set(`Set ${set} Q${i+1}`,k);
+        const m=String(v??'').trim().toUpperCase();got[q.q_no-1]=m===''||m==='-'?'-':L.includes(m)?m:'*'});
+      const marked=got.join('');cols=Math.max(cols,found);S.rows.push({s:list[0],set,marked,r:analyse(marked)});
     });
     if(S.rows.length&&cols<S.qs.length){S.rows=[];$('pkPrev').innerHTML=`<div class="notice">The file has only ${cols} of the ${S.qs.length} “Q n Options” columns. Please check that you chose the correct file.</div>`;return}
     const no=Number($('pkNo').value),old=S.rows.filter(x=>S.attempts.some(a=>a.student_id===x.s.id&&a.attempt_no===no)).length;
     const warn=(t,v)=>v.length?`<div class="notice" style="margin-top:8px"><b>${t}</b> ${E(v.join(', '))}</div>`:'';
-    $('pkPrev').innerHTML=`<div class="success"><b>${S.rows.length}</b> student(s) ready.${old?` <b>${old}</b> earlier result(s) will be replaced.`:''}</div>${warn('Roll numbers not found (skipped):',unmatched)}${warn('Same Roll No in more than one group (skipped; choose a group):',[...new Set(double)])}${warn('Roll No repeated in the file (only the first row is used):',repeated)}${warn('Exam Set is not A (this test has one paper only, please check):',otherSet)}${warn('Key in the file differs from the saved key (saved key is used):',[...keys].map(([n,k])=>`Q${n} (file ${k})`))}
-    <div style="overflow:auto;max-height:280px;margin-top:8px"><table><thead><tr><th>Roll</th><th>Name</th><th>Marks</th><th>%</th><th>Level</th></tr></thead><tbody>${S.rows.map(x=>`<tr><td>${E(x.s.roll_no)}</td><td>${E(x.s.full_name)}</td><td>${x.r.score}/${S.qs.length}</td><td>${x.r.percent}</td><td>${x.r.level} — ${LEVELS[x.r.level].en}</td></tr>`).join('')}</tbody></table></div>
+    $('pkPrev').innerHTML=`<div class="success"><b>${S.rows.length}</b> student(s) ready.${old?` <b>${old}</b> earlier result(s) will be replaced.`:''}</div>${warn('Roll numbers not found (skipped):',unmatched)}${warn('Same Roll No in more than one group (skipped; choose a group):',[...new Set(double)])}${warn('Roll No repeated in the file (only the first row is used):',repeated)}${warn('Exam Set is not A (this paper has one set only, please check):',otherSet)}${warn('No valid Exam Set (skipped):',noSet)}${warn('Key in the file differs from the saved key (saved key is used):',[...keys].map(([n,k])=>`${n} (file ${k})`))}
+    <div style="overflow:auto;max-height:280px;margin-top:8px"><table><thead><tr><th>Roll</th><th>Name</th><th>Set</th><th>Marks</th><th>%</th><th>Level</th></tr></thead><tbody>${S.rows.map(x=>`<tr><td>${E(x.s.roll_no)}</td><td>${E(x.s.full_name)}</td><td>${x.set}</td><td>${x.r.score}/${S.qs.length}</td><td>${x.r.percent}</td><td>${x.r.level} — ${LEVELS[x.r.level].en}</td></tr>`).join('')}</tbody></table></div>
     <div class="actions" style="margin-top:10px"><button id="pkImp" onclick="pkImport()" ${S.rows.length?'':'disabled'}>✅ Save ${S.rows.length} result(s)</button></div>`;
   }catch(e){console.error(e);$('pkPrev').innerHTML=`<div class="notice">Could not read the file: ${E(e.message||e)}</div>`}
 };
@@ -133,7 +137,7 @@ window.pkImport=async function(){
   if(!S.rows.length)return;$('pkImp').disabled=true;
   const no=Number($('pkNo').value),medium=$('pkMed').value,date=$('pkDate').value||today();
   try{
-    const rows=S.rows.map(x=>({teacher_id:teacher.id,test_id:S.test.id,student_id:x.s.id,attempt_no:no,medium,marked:x.marked,score:x.r.score,uploaded_at:date+'T12:00:00+05:30'}));
+    const rows=S.rows.map(x=>({teacher_id:teacher.id,test_id:S.test.id,student_id:x.s.id,attempt_no:no,medium,set_code:x.set,marked:x.marked,score:x.r.score,uploaded_at:date+'T12:00:00+05:30'}));
     let {data,error}=await sb.from('pk_attempts').upsert(rows,{onConflict:'test_id,student_id,attempt_no'}).select('id,student_id');if(error)throw error;
     const ids=new Map(data.map(d=>[d.student_id,d.id]));
     ({error}=await sb.from('pk_reports').upsert(S.rows.map(x=>Object.assign(reportRow(ids.get(x.s.id),x.r),{teacher_remark:null})),{onConflict:'attempt_id'}));if(error)throw error;
@@ -155,11 +159,11 @@ function card(x,lang,remark){
   const band=v=>v>=70?[T.strong,'#dcfce7']:v>=40?[T.dev,'#fef3c7']:[T.weak,'#fee2e2'];
   const need=r.topics.filter(o=>o.p<70).sort((x,y)=>x.p-y.p);
   return `<div class="pkc"><div style="text-align:center;border-bottom:2px solid #111;padding-bottom:6px;margin-bottom:8px"><div style="font-size:19px;font-weight:700">Swarup Sir's Knowledge Hub</div><div style="font-weight:700">${T.title} (Class ${E(S.test.class_level)})</div></div>
-  <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 14px"><div>${T.name}: <b>${E(s.full_name)}</b></div><div>${T.roll}: <b>${E(s.roll_no)}</b></div><div>${T.group}: ${E(groupName(s.school_group_id))}</div><div>${T.date}: ${fmtDate(a.uploaded_at)}</div></div>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:3px 14px"><div>${T.name}: <b>${E(s.full_name)}</b></div><div>${T.roll}: <b>${E(s.roll_no)}</b></div><div>${T.group}: ${E(groupName(s.school_group_id))}${S.test.sets?` · Set ${E(a.set_code||'A')}`:''}</div><div>${T.date}: ${fmtDate(a.uploaded_at)}</div></div>
   <div class="pkbg" style="background:${lv.bg};border:1px solid #999;border-radius:8px;padding:7px 10px;margin:8px 0">${T.marks}: <b>${r.score}/${S.qs.length}</b> &nbsp; ${T.pc}: <b>${r.percent}%</b> &nbsp; ${T.level}: <b>${r.level} — ${lv[lang]}</b>${pr?`<br>${T.prev} (${fmtDate(p.uploaded_at)}): ${pr.score}/${S.qs.length}, ${pr.percent}%`:''}</div>
   <table style="width:100%;border-collapse:collapse"><thead><tr><th>${T.topic}</th><th>${T.correct}</th><th>%</th><th>${T.result}</th><th>${T.chapter}</th></tr></thead><tbody>${r.topics.map(o=>`<tr><td>${E(tn(o))}${o.n<4?' *':''}</td><td>${o.ok}/${o.n}</td><td>${o.p}</td><td class="pkbg" style="background:${band(o.p)[1]}">${band(o.p)[0]}</td><td>${E(o.topic.prepares_for)}</td></tr>`).join('')}</tbody></table>
   ${r.topics.some(o=>o.n<4)?`<div style="font-size:10px">* ${T.few}</div>`:''}
-  <div style="margin-top:8px"><b>${T.sug}</b>${need.length?`<ul style="margin:3px 0;padding-left:18px">${need.map(o=>`<li><b>${E(tn(o))}:</b> ${E(lang==='as'?o.topic.suggestion_as:o.topic.suggestion_en)} <span style="color:#555">(${T.rev}: ${o.wrong.join(', ')})</span></li>`).join('')}</ul>`:`<div>${T.none}</div>`}</div>
+  <div style="margin-top:8px"><b>${T.sug}</b>${need.length?`<ul style="margin:3px 0;padding-left:18px">${need.map(o=>`<li><b>${E(tn(o))}:</b> ${E(lang==='as'?o.topic.suggestion_as:o.topic.suggestion_en)} <span style="color:#555">(${T.rev}: ${o.wrong.map(n=>S.test.sets?S.test.sets[a.set_code||'A'].indexOf(n)+1:n).sort((p,q)=>p-q).join(', ')})</span></li>`).join('')}</ul>`:`<div>${T.none}</div>`}</div>
   <div style="margin-top:8px"><b>${T.remark}:</b> ${remark?E(remark):'<div style="border-bottom:1px solid #777;height:20px"></div><div style="border-bottom:1px solid #777;height:20px"></div>'}</div>
   <div style="display:flex;justify-content:space-between;margin-top:30px"><span>${T.teacher}</span><span>${T.guardian}</span></div></div>`;
 }
@@ -205,7 +209,7 @@ function tabClass(){
   const {list,topics,qs}=classData();const tn=new Map(S.topics.map(t=>[t.id,t.name_en]));
   $('pkBody').innerHTML=`<div class="card">${groupSelect('pkGroupClass')}<p class="small muted">The latest test of each student is counted.</p>${list.length?`<div class="grid">${[4,3,2,1].map(k=>`<div style="background:${LEVELS[k].bg};border-radius:12px;padding:12px"><div class="small">Level ${k} — ${LEVELS[k].en}</div><div class="stat">${list.filter(x=>x.r.level===k).length}</div></div>`).join('')}</div><p><b>${list.length}</b> students · class average <b>${(list.reduce((a,x)=>a+x.r.percent,0)/list.length).toFixed(1)}%</b></p><div class="actions"><button onclick="pkExcel()">⬇ Excel</button></div>`:'<div class="muted">No result yet.</div>'}</div>
   ${list.length?`<div class="card"><h3 style="margin-top:0">Topics, weakest first</h3><div style="overflow:auto"><table><thead><tr><th>Topic</th><th>Questions</th><th>Class average</th><th>Remedial group (below 40%)</th></tr></thead><tbody>${topics.map(o=>`<tr><td>${E(o.t.name_en)}</td><td>${o.n}${o.n<4?' ⚠':''}</td><td><b>${o.avg}%</b></td><td>${o.help.length?`<b>${o.help.length}:</b> ${E(o.help.map(x=>`${x.s.full_name} (${x.s.roll_no})`).join(', '))}`:'—'}</td></tr>`).join('')}</tbody></table></div></div>
-  <div class="card"><h3 style="margin-top:0">10 hardest questions</h3><div style="overflow:auto"><table><thead><tr><th>Q</th><th>Question</th><th>Topic</th><th>% correct</th><th>Answer</th><th>Most chosen wrong option</th><th>Blank</th></tr></thead><tbody>${qs.slice(0,10).map(o=>`<tr><td>${o.q.q_no}</td><td>${math(o.q.question_en)}</td><td>${E(tn.get(o.q.topic_id))}</td><td><b>${o.p}%</b></td><td>${o.q.answer}</td><td>${o.wrong?`${o.wrong} (${o.wn})`:'—'}</td><td>${o.blank}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
+  <div class="card"><h3 style="margin-top:0">10 hardest questions</h3><div style="overflow:auto"><table><thead><tr><th>Q${S.test.sets?' (Set A)':''}</th><th>Question</th><th>Topic</th><th>% correct</th><th>Answer</th><th>Most chosen wrong option</th><th>Blank</th></tr></thead><tbody>${qs.slice(0,10).map(o=>`<tr><td>${o.q.q_no}</td><td>${math(o.q.question_en)}</td><td>${E(tn.get(o.q.topic_id))}</td><td><b>${o.p}%</b></td><td>${o.q.answer}</td><td>${o.wrong?`${o.wrong} (${o.wn})`:'—'}</td><td>${o.blank}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
   typeset($('pkBody'));
 }
 window.pkGroupClass=g=>{S.group=g;tabClass()};
@@ -217,5 +221,254 @@ window.pkExcel=async function(){
     add('Questions',[['Q No','% correct','Answer','Most chosen wrong','Blank'],...qs.slice().sort((a,b)=>a.q.q_no-b.q.q_no).map(o=>[o.q.q_no,o.p,o.q.answer,o.wrong,o.blank])]);
     XLSX.writeFile(wb,'PK_Test_Class_'+S.test.class_level+'_Analysis.xlsx');
   }catch(e){fail(e,'Could not make the Excel')}
+};
+/* ---------- question bank ---------- */
+const MAXQ=75;
+const clean=v=>String(v??'').trim();
+const tex=v=>clean(v).replace(/\$([^$]+)\$/g,'\\($1\\)');
+const nk=v=>clean(v).toLowerCase().replace(/\s+/g,' ');
+const qKey=q=>nk(q.question_en||q.question_as)+'|'+(q.options_en||[]).map(nk).join('|');
+const bankKey=q=>q.class_level+'|'+qKey(q)+'|'+(q.image_en||'');
+const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
+const HEAD=['Class','Part','Topic','Question English','Question Assamese','Option A English','Option A Assamese','Option B English','Option B Assamese','Option C English','Option C Assamese','Option D English','Option D Assamese','Correct Answer','Image File English','Image File Assamese'];
+const THEAD=['Class','Part','Part Assamese','Topic','Topic Assamese','Needed For Chapter','Suggestion English','Suggestion Assamese'];
+const B={rows:[],topics:[],cls:'',up:null};
+async function loadBank(){
+  B.rows=await fetchAll(()=>mine('pk_bank').order('id'));
+  B.topics=await fetchAll(()=>mine('pk_bank_topics').order('sort').order('id'));
+}
+const classes=()=>[...new Set(B.rows.map(r=>r.class_level))].sort();
+const topicOf=(cls,name,part)=>{const l=B.topics.filter(t=>t.class_level===cls&&nk(t.name_en)===nk(name));return l.find(t=>nk(t.part)===nk(part))||l[0]};
+const partAs=(cls,part)=>B.topics.find(t=>t.class_level===cls&&nk(t.part)===nk(part)&&t.part_as)?.part_as||'';
+
+async function tabBank(){
+  try{await loadBank()}catch(e){return fail(e,'Could not load the question bank')}
+  B.up=null;const cl=classes();if(!cl.includes(B.cls))B.cls=cl[0]||'';
+  const rows=B.rows.filter(r=>r.class_level===B.cls),parts=partsOf(B.cls);
+  $('pkBody').innerHTML=`<div class="card"><h3 style="margin-top:0">Upload questions</h3><p class="small muted">One question in each row. Picture names in the Excel must be the same as the files in the images zip.</p>
+  <div class="actions"><button class="secondary" onclick="pkTemplate()">⬇ Excel template</button></div>
+  <label>Questions (Excel)</label><input type="file" id="pkBx" accept=".xlsx,.xls" onchange="pkBankCheck()"><label>Images (one .zip, or select many pictures)</label><input type="file" id="pkBi" accept=".zip,image/*" multiple onchange="pkBankCheck()"><div id="pkBp" style="margin-top:10px"></div></div>
+  <div class="card"><h3 style="margin-top:0">Saved questions</h3>${cl.length?`<label>Class</label><select onchange="pkBankClass(this.value)">${cl.map(c=>`<option ${c===B.cls?'selected':''}>${E(c)}</option>`).join('')}</select>
+  <p><b>${rows.length}</b> questions — ${parts.map(p=>`${E(p.part)}: ${p.rows.length}`).join(' · ')}</p>
+  <div style="overflow:auto;max-height:420px"><table><thead><tr><th>Question</th><th>Part / Topic</th><th>Answer</th><th></th></tr></thead><tbody>${rows.map(q=>`<tr><td>${math(q.question_en||q.question_as)}${q.image_en||q.image_as?`<br><img src="${E(q.image_en||q.image_as)}" alt="" style="max-height:70px">`:''}</td><td>${E(q.part)}<br><span class="muted">${E(q.topic)}</span></td><td>${q.answer}</td><td><button class="danger" onclick="pkBankDelete('${q.id}')">✕</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">No question yet.</div>'}</div>`;
+  typeset($('pkBody'));
+}
+window.pkBankClass=c=>{B.cls=c;tabBank()};
+window.pkBankDelete=async function(id){
+  if(!confirm('Delete this question from the bank? Saved papers are not changed.'))return;
+  try{const {error}=await sb.from('pk_bank').delete().eq('id',id).eq('teacher_id',teacher.id);if(error)throw error;tabBank()}catch(e){fail(e,'Could not delete')}
+};
+window.pkTemplate=async function(){
+  if(!window.XLSX)await skhLib('xlsx');const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([HEAD,['IX','A. Numbers and arithmetic','Roots and exponents','$\\sqrt{196}=$','$\\sqrt{196}=$','12','12','13','13','14','14','16','16','C','','']]),'Questions');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([THEAD,['IX','A. Numbers and arithmetic','ক-শাখা: সংখ্যা আৰু পাটীগণিত','Roots and exponents','মূল আৰু ঘাত','Number Systems','Learn squares and cubes up to 20.','২০ লৈকে বৰ্গ আৰু ঘন মনত ৰাখা।']]),'Topics');
+  XLSX.writeFile(wb,'PK_Question_Template.xlsx');
+};
+function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(Error('Could not load the zip reader. Check the internet connection.'));document.head.appendChild(s)})}
+/* picture -> small data URL, so no storage bucket is needed */
+async function dataUrl(blob){
+  const u=URL.createObjectURL(blob);
+  try{const im=await new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=()=>no(Error('bad picture'));i.src=u});
+    const k=Math.min(1,700/im.naturalWidth),c=document.createElement('canvas');c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);
+    const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);return c.toDataURL('image/png');
+  }finally{URL.revokeObjectURL(u)}
+}
+async function readImages(files){
+  const m=new Map(),base=n=>n.split(/[\\/]/).pop().toLowerCase();
+  for(const f of files){
+    if(/\.zip$/i.test(f.name)){
+      if(!window.JSZip)await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+      const z=await JSZip.loadAsync(await f.arrayBuffer());
+      for(const e of Object.values(z.files))if(!e.dir&&/\.(png|jpe?g|gif|webp)$/i.test(e.name)&&!e.name.includes('__MACOSX')){
+        const ext=e.name.split('.').pop().toLowerCase().replace('jpg','jpeg');m.set(base(e.name),new Blob([await e.async('uint8array')],{type:'image/'+ext}))}
+    }else m.set(base(f.name),f);
+  }
+  return m;
+}
+const sheetRows=ws=>ws?XLSX.utils.sheet_to_json(ws,{defval:'',raw:false}).map(r=>{const H={};Object.keys(r).forEach(k=>H[nk(k)]=r[k]);return H}):[];
+window.pkBankCheck=async function(){
+  const f=$('pkBx').files?.[0];B.up=null;if(!f)return;const out=$('pkBp');out.innerHTML='Checking…';
+  try{
+    if(!window.XLSX)await skhLib('xlsx');await loadBank();
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),imgs=await readImages([...($('pkBi').files||[])]),cache=new Map();
+    const pic=async name=>{const n=clean(name).split(/[\\/]/).pop().toLowerCase();if(!n)return null;if(!imgs.has(n))return undefined;if(!cache.has(n))cache.set(n,await dataUrl(imgs.get(n)));return cache.get(n)};
+    const qsheet=wb.Sheets[wb.SheetNames.find(n=>nk(n)==='questions')||wb.SheetNames[0]],tsheet=wb.Sheets[wb.SheetNames.find(n=>nk(n)==='topics')];
+    const problems=[],rows=new Map(),topics=new Map(),have=new Map(B.rows.map(r=>[bankKey(r),r.id]));let i=1;
+    for(const H of sheetRows(qsheet)){
+      i++;const cls=clean(H['class']).toUpperCase(),part=clean(H['part']),topic=clean(H['topic']),ans=clean(H['correct answer']).toUpperCase().replace(/[()]/g,'');
+      const q={teacher_id:teacher.id,class_level:cls,part,topic,question_en:tex(H['question english']),question_as:tex(H['question assamese']),options_en:L.map(l=>tex(H[`option ${l.toLowerCase()} english`])),options_as:L.map(l=>tex(H[`option ${l.toLowerCase()} assamese`])),answer:ans};
+      if(!cls&&!q.question_en&&!q.question_as)continue;
+      const why=!cls?'no Class':!part?'no Part':!topic?'no Topic':!q.question_en&&!q.question_as?'no question':!L.includes(ans)?'Correct Answer must be A, B, C or D':(q.question_en&&q.options_en.some(o=>!o))||(q.question_as&&q.options_as.some(o=>!o))?'an option is missing':'';
+      if(why){problems.push(`Row ${i}: ${why}`);continue}
+      const ne=clean(H['image file english']||H['image file']),na=clean(H['image file assamese'])||ne;
+      const en=await pic(ne||na),as=await pic(na);
+      if(en===undefined||as===undefined){problems.push(`Row ${i}: picture ${en===undefined?(ne||na):na} is not in the images`);continue}
+      q.image_en=en;q.image_as=as;const k=bankKey(q);if(have.has(k))q.id=have.get(k);rows.set(k,q);
+    }
+    sheetRows(tsheet).forEach(H=>{const cls=clean(H['class']).toUpperCase(),name=clean(H['topic']);if(!cls||!name)return;
+      topics.set(cls+'|'+nk(H['part'])+'|'+nk(name),{teacher_id:teacher.id,class_level:cls,part:clean(H['part']),part_as:clean(H['part assamese']),name_en:name,name_as:clean(H['topic assamese'])||name,prepares_for:clean(H['needed for chapter']),suggestion_en:clean(H['suggestion english']),suggestion_as:clean(H['suggestion assamese'])})});
+    let noInfo=0;rows.forEach(q=>{const k=q.class_level+'|'+nk(q.part)+'|'+nk(q.topic);if(!topics.has(k)&&!topicOf(q.class_level,q.topic)){noInfo++;topics.set(k,{teacher_id:teacher.id,class_level:q.class_level,part:q.part,part_as:'',name_en:q.topic,name_as:q.topic,prepares_for:'',suggestion_en:'',suggestion_as:''})}});
+    let s=B.topics.length;const tp=[...topics.values()].map(t=>{const o=B.topics.find(x=>x.class_level===t.class_level&&nk(x.part)===nk(t.part)&&nk(x.name_en)===nk(t.name_en));return Object.assign(t,o?{sort:o.sort}:{sort:++s})});
+    B.up={rows:[...rows.values()],topics:tp};const old=B.up.rows.filter(r=>r.id).length;
+    out.innerHTML=`<div class="success"><b>${B.up.rows.length}</b> question(s) ready. ${old?`<b>${old}</b> are already in the bank and will be updated.`:''}</div>${problems.length?`<div class="notice" style="margin-top:8px"><b>${problems.length} row(s) will be left out:</b><br>${problems.slice(0,30).map(E).join('<br>')}${problems.length>30?'<br>…':''}</div>`:''}${noInfo?`<div class="notice" style="margin-top:8px">${noInfo} topic(s) have no row in the “Topics” sheet, so they have no Assamese name or suggestion.</div>`:''}<div class="actions" style="margin-top:8px"><button id="pkBs" onclick="pkBankSave()" ${B.up.rows.length?'':'disabled'}>✅ Save ${B.up.rows.length} question(s)</button></div>`;
+  }catch(e){console.error(e);out.innerHTML=`<div class="notice">Could not read the files: ${E(e.message||e)}</div>`}
+};
+window.pkBankSave=async function(){
+  if(!B.up)return;$('pkBs').disabled=true;
+  try{
+    let {error}=await sb.from('pk_bank_topics').upsert(B.up.topics,{onConflict:'teacher_id,class_level,part,name_en'});if(error)throw error;
+    const add=B.up.rows.filter(r=>!r.id),upd=B.up.rows.filter(r=>r.id);
+    for(let i=0;i<add.length;i+=50){({error}=await sb.from('pk_bank').insert(add.slice(i,i+50)));if(error)throw error}
+    for(let i=0;i<upd.length;i+=50){({error}=await sb.from('pk_bank').upsert(upd.slice(i,i+50),{onConflict:'id'}));if(error)throw error}
+    say(`${B.up.rows.length} question(s) saved.`);B.cls=B.up.rows[0].class_level;tabBank();
+  }catch(e){fail(e,'Could not save the questions');if($('pkBs'))$('pkBs').disabled=false}
+};
+
+/* ---------- generate paper ---------- */
+const G={cls:'',total:40,min:50,skip:false,manual:false,counts:{},fixed:new Set(),draft:null,used:new Set()};
+function partsOf(cls){
+  const sort=q=>topicOf(cls,q.topic,q.part)?.sort??1e9,m=new Map();
+  B.rows.filter(r=>r.class_level===cls).forEach(r=>{let p=m.get(r.part);if(!p)m.set(r.part,p={part:r.part,rows:[]});p.rows.push(r)});
+  const out=[...m.values()].sort((a,b)=>a.part.localeCompare(b.part,undefined,{numeric:true}));
+  out.forEach(p=>p.rows.sort((a,b)=>sort(a)-sort(b)));return out;
+}
+const poolOf=p=>G.skip?p.rows.filter(r=>!G.used.has(qKey(r))):p.rows;
+async function tabGenerate(){
+  try{
+    await loadBank();const cl=classes();if(!cl.includes(G.cls))G.cls=cl[0]||'';
+    G.used=new Set((await fetchAll(()=>mine('pk_questions').order('id'))).map(qKey));
+  }catch(e){return fail(e,'Could not load the question bank')}
+  G.draft=null;drawGenerate();
+}
+function drawGenerate(){
+  const parts=partsOf(G.cls);
+  $('pkBody').innerHTML=`<div class="card"><h3 style="margin-top:0">Make a new paper</h3>${parts.length?`<div class="grid"><div><label>Class</label><select onchange="pkGen('cls',this.value)">${classes().map(c=>`<option ${c===G.cls?'selected':''}>${E(c)}</option>`).join('')}</select></div><div><label>Total questions (up to ${MAXQ})</label><input type="number" id="pkTot" min="1" max="${MAXQ}" value="${G.total}" oninput="pkGen('total',this.value)"></div><div><label>Time (minutes)</label><input type="number" value="${G.min}" oninput="pkGen('min',this.value)"></div><div><label>Paper name</label><input id="pkName" value="Paper ${S.tests.filter(t=>t.class_level===G.cls).length+1}"></div></div>
+  <table style="margin-top:10px"><thead><tr><th>Part</th><th>In bank</th><th>Take</th></tr></thead><tbody>${parts.map((p,i)=>`<tr><td>${E(p.part)}</td><td>${poolOf(p).length}</td><td><input type="number" min="0" style="width:90px" id="pkN${i}" value="${G.counts[p.part]??0}" oninput="pkCount(${i},this.value)"></td></tr>`).join('')}</tbody></table>
+  <div class="actions" style="align-items:center;margin-top:8px"><button class="secondary" onclick="pkDivide()">Divide automatically</button><b id="pkSum"></b></div>
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto" ${G.skip?'checked':''} onchange="pkGen('skip',this.checked)"> Skip questions used in earlier papers</label>
+  <label style="display:flex;gap:6px;align-items:center"><input type="checkbox" style="width:auto" ${G.manual?'checked':''} onchange="pkGen('manual',this.checked)"> Choose some questions myself</label>
+  ${G.manual?`<div style="max-height:320px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;padding:8px">${parts.map(p=>`<b>${E(p.part)}</b>${poolOf(p).map(q=>`<label style="display:flex;gap:8px;font-weight:400"><input type="checkbox" style="width:auto" ${G.fixed.has(q.id)?'checked':''} onchange="pkFix('${q.id}',this.checked)"><span>${math(q.question_en||q.question_as)} <span class="muted">(${E(q.topic)})</span></span></label>`).join('')}`).join('')}</div>`:''}
+  <div class="actions" style="margin-top:10px"><button onclick="pkMake()">Generate paper</button></div>`:'<div class="notice">Upload questions in “1. Question bank” first.</div>'}</div><div id="pkDraft"></div><div id="pkSaved"></div>`;
+  sum();drawSaved();typeset($('pkBody'));
+}
+window.pkGen=(k,v)=>{
+  if(k==='total'||k==='min'){G[k]=Math.max(0,Math.round(Number(v)||0));return sum()}
+  G[k]=v;if(k==='cls'){G.counts={};G.fixed=new Set()}G.draft=null;drawGenerate();
+};
+window.pkFix=(id,on)=>{on?G.fixed.add(id):G.fixed.delete(id)};
+window.pkCount=(i,v)=>{G.counts[partsOf(G.cls)[i].part]=Math.max(0,Math.round(Number(v)||0));sum()};
+function sum(){
+  const e=$('pkSum');if(!e)return;const parts=partsOf(G.cls),n=parts.reduce((a,p)=>a+(G.counts[p.part]||0),0),over=parts.some(p=>(G.counts[p.part]||0)>poolOf(p).length);
+  e.textContent=`Selected ${n} of ${G.total}`+(G.total>MAXQ?` — the OMR sheet takes only ${MAXQ}`:over?' — a part has too few questions':n===G.total&&n?' — ready':' — does not match');
+  e.style.color=n===G.total&&n&&!over&&G.total<=MAXQ?'#166534':'#b91c1c';
+}
+window.pkDivide=function(){
+  const parts=partsOf(G.cls),all=parts.reduce((a,p)=>a+poolOf(p).length,0),n=Math.min(G.total,all,MAXQ),x=parts.map(p=>all?poolOf(p).length*n/all:0),k=x.map(Math.floor);let left=n-k.reduce((a,b)=>a+b,0);
+  x.map((v,i)=>[v-k[i],i]).sort((a,b)=>b[0]-a[0]).forEach(([,i])=>{if(left>0&&k[i]<poolOf(parts[i]).length){k[i]++;left--}});
+  parts.forEach((p,i)=>{G.counts[p.part]=k[i];if($('pkN'+i))$('pkN'+i).value=k[i]});sum();
+};
+/* n questions of one part, spread evenly over its topics; ticked questions come first */
+function choose(p,n){
+  const pool=poolOf(p),names=[...new Set(pool.map(q=>q.topic))],got=pool.filter(q=>G.fixed.has(q.id));
+  if(got.length>n)throw Error(`${p.part}: you ticked ${got.length} questions but take only ${n}.`);
+  const left=new Map(names.map(t=>[t,shuffle(pool.filter(q=>q.topic===t&&!G.fixed.has(q.id)))]));
+  while(got.length<n){
+    const t=names.filter(t=>left.get(t).length).sort((a,b)=>got.filter(q=>q.topic===a).length-got.filter(q=>q.topic===b).length||Math.random()-.5)[0];
+    if(!t)throw Error(`${p.part}: only ${pool.length} questions are available.`);got.push(left.get(t).pop());
+  }
+  return names.flatMap(t=>got.filter(q=>q.topic===t));
+}
+/* sets B–D: topics change order inside their part, questions change order inside their topic */
+function makeSets(list){
+  const group=(a,key)=>{const m=new Map();a.forEach(i=>{const k=key(list[i]);if(!m.has(k))m.set(k,[]);m.get(k).push(i)});return [...m.values()]};
+  const base=list.map((_,i)=>i),sets={A:base.map(i=>i+1)},seen=new Set([sets.A.join()]);
+  for(const c of ['B','C','D']){let o,t=0;do{o=group(base,q=>q.part).flatMap(p=>shuffle(group(p,q=>q.topic)).flatMap(g=>shuffle(g.slice()))).map(i=>i+1);t++}while(seen.has(o.join())&&t<50);sets[c]=o;seen.add(o.join())}
+  return sets;
+}
+window.pkMake=function(){
+  try{
+    const parts=partsOf(G.cls),n=parts.reduce((a,p)=>a+(G.counts[p.part]||0),0);
+    if(!n||n!==G.total)return say('The numbers taken from the parts must add up to the total.');
+    if(n>MAXQ)return say(`The OMR sheet takes only ${MAXQ} questions.`);
+    G.draft=parts.flatMap(p=>choose(p,G.counts[p.part]||0));showDraft();$('pkDraft').scrollIntoView({behavior:'smooth'});
+  }catch(e){say(e.message)}
+};
+function showDraft(){
+  const d=G.draft,count=t=>d.filter(q=>q.topic===t).length,few=[...new Set(d.map(q=>q.topic))].filter(t=>count(t)<4);
+  const noAs=d.filter(q=>!q.question_as).length,noEn=d.filter(q=>!q.question_en).length;
+  $('pkDraft').innerHTML=`<div class="card"><h3 style="margin-top:0">Review the paper (${d.length} questions)</h3>${few.length?`<div class="notice small">Fewer than 4 questions, so the topic result is less reliable: ${E(few.join(', '))}</div>`:''}${noAs?`<div class="notice small">${noAs} question(s) have no Assamese text.</div>`:''}${noEn?`<div class="notice small">${noEn} question(s) have no English text.</div>`:''}
+  <div style="overflow:auto;max-height:420px"><table><thead><tr><th>Q</th><th>Question</th><th>Topic</th><th>Answer</th><th></th></tr></thead><tbody>${d.map((q,i)=>`<tr><td>${i+1}</td><td>${math(q.question_en||q.question_as)}${q.image_en||q.image_as?`<br><img src="${E(q.image_en||q.image_as)}" alt="" style="max-height:60px">`:''}</td><td>${E(q.topic)}</td><td>${q.answer}</td><td><button class="secondary" onclick="pkReplace(${i})">Replace</button></td></tr>`).join('')}</tbody></table></div>
+  <div class="actions" style="margin-top:10px"><button id="pkSv" onclick="pkSavePaper()">💾 Save paper with 4 sets</button></div></div>`;
+  typeset($('pkDraft'));
+}
+window.pkReplace=function(i){
+  const q=G.draft[i],inp=new Set(G.draft.map(x=>x.id)),p=partsOf(G.cls).find(p=>p.part===q.part),free=poolOf(p).filter(x=>!inp.has(x.id)),same=free.filter(x=>x.topic===q.topic);
+  const list=same.length?same:free;if(!list.length)return say('No other question is left in this part.');
+  const x=list[Math.floor(Math.random()*list.length)];
+  if(x.topic===q.topic)G.draft[i]=x;else{G.draft.splice(i,1);const at=G.draft.map(r=>r.topic).lastIndexOf(x.topic);const end=G.draft.map(r=>r.part).lastIndexOf(x.part);G.draft.splice(at>=0?at+1:end>=0?end+1:i,0,x)}
+  showDraft();
+};
+window.pkSavePaper=async function(){
+  const d=G.draft;if(!d)return;const name=$('pkName').value.trim()||'Paper';
+  if(S.tests.some(t=>t.class_level===G.cls&&t.set_name===name))return say('A paper with this name is already saved. Give another name.');
+  $('pkSv').disabled=true;let id=null;
+  try{
+    let {data,error}=await sb.from('pk_tests').insert({teacher_id:teacher.id,class_level:G.cls,title:`Previous Knowledge Test: Class ${G.cls} Mathematics`,set_name:name,full_marks:d.length,minutes:G.min,sets:makeSets(d)}).select('id').single();if(error)throw error;id=data.id;
+    const names=[...new Set(d.map(q=>q.topic))];
+    ({data,error}=await sb.from('pk_topics').insert(names.map((n,i)=>{const q=d.find(q=>q.topic===n),t=topicOf(G.cls,n,q.part)||{};return {teacher_id:teacher.id,test_id:id,code:'T'+String(i+1).padStart(2,'0'),name_en:n,name_as:t.name_as||n,part:q.part,part_as:partAs(G.cls,q.part),prepares_for:t.prepares_for||'',suggestion_en:t.suggestion_en||'',suggestion_as:t.suggestion_as||''}})).select('id,name_en'));if(error)throw error;
+    const tid=new Map(data.map(t=>[t.name_en,t.id]));
+    ({error}=await sb.from('pk_questions').insert(d.map((q,i)=>({teacher_id:teacher.id,test_id:id,topic_id:tid.get(q.topic),q_no:i+1,part:q.part,part_as:partAs(G.cls,q.part),question_en:q.question_en,question_as:q.question_as,options_en:q.options_en,options_as:q.options_as,answer:q.answer,image_en:q.image_en,image_as:q.image_as}))));if(error)throw error;
+  }catch(e){if(id)await sb.from('pk_tests').delete().eq('id',id).eq('teacher_id',teacher.id);fail(e,'Could not save the paper');if($('pkSv'))$('pkSv').disabled=false;return}
+  say('Paper saved. Now print the sets and the keys.');await pkHub(id,'generate');$('pkSaved')?.scrollIntoView({behavior:'smooth'});
+};
+
+/* ---------- saved papers: print, keys, delete ---------- */
+function drawSaved(){
+  const t=S.test;if(!t||!$('pkSaved'))return;
+  $('pkSaved').innerHTML=`<div class="card"><h3 style="margin-top:0">Saved papers</h3>${testSelect('generate')}
+  ${t.sets?`<label>Language of the printed paper</label><select id="pkPL"><option value="en">English</option><option value="as">Assamese</option></select>
+  <div class="actions" style="margin-top:8px"><button onclick="pkPaper()">🖨 All 4 sets (one PDF)</button>${L.map(c=>`<button class="secondary" onclick="pkPaper('${c}')">Set ${c}</button>`).join('')}</div>
+  <div class="actions" style="margin-top:8px"><button class="secondary" onclick="pkKeys()">📊 OMR keys A–D (Excel)</button><button class="secondary" onclick="pkKeyPrint()">🔑 Answer keys (PDF)</button><button class="danger" onclick="pkDropPaper()">Delete this paper</button></div>`:'<p class="small muted">This paper was added from your own PDF, so print it from that file. It has one set only.</p>'}</div><div id="pkKeyBox"></div>`;
+  tabPaper();
+}
+const orderOf=c=>(S.test.sets?.[c]||S.qs.map(q=>q.q_no)).map(n=>S.qs.find(q=>q.q_no===n));
+function paperHtml(code,lang){
+  const as=lang==='as',topic=new Map(S.topics.map(t=>[t.id,t])),list=orderOf(code);
+  const T=as?{h:'পূৰ্বজ্ঞান পৰীক্ষাৰ প্ৰশ্নকাকত',c:`শ্ৰেণী ${S.test.class_level} : গণিত`,ct:'যোগাযোগ নং',nm:'নাম',rl:'ক্ৰমিক নং',dt:'তাৰিখ',tm:'সময়',mi:'মিনিট',fm:'পূৰ্ণাংক',ins:`সকলো প্ৰশ্ন বাধ্যতামূলক। প্ৰতিটো প্ৰশ্নৰ মান 1; ভুল উত্তৰৰ বাবে নম্বৰ কটা নাযায়। উত্তৰ OMR পত্ৰত চিহ্নিত কৰা আৰু তাত Set ${code} লিখিবা।`,tp:'বিষয়',end:'সমাপ্ত',o:['ক','খ','গ','ঘ']}
+    :{h:'PREVIOUS KNOWLEDGE QUESTION PAPER',c:`Class ${S.test.class_level} Mathematics`,ct:'Contact No',nm:'Name',rl:'Roll No',dt:'Date',tm:'Time',mi:'minutes',fm:'Full marks',ins:`All questions are compulsory. Each carries 1 mark, with no negative marking. Mark your answers on the OMR sheet and write Set ${code} on it.`,tp:'Topic',end:'End of paper',o:L};
+  let part=null,tid=null,body='';
+  list.forEach((q,i)=>{
+    const t=topic.get(q.topic_id),text=(as?q.question_as:q.question_en)||q.question_en||q.question_as,op=as&&q.options_as?.[0]?q.options_as:(q.options_en?.[0]?q.options_en:q.options_as),img=(as?q.image_as:q.image_en)||q.image_en;
+    let head='';if(q.part&&q.part!==part){part=q.part;tid=null;head+=`<div class="pksec">${E(as&&q.part_as?q.part_as:q.part)}</div>`}
+    if(t.id!==tid){tid=t.id;head+=`<div class="pktop">${T.tp}: ${E(as?t.name_as:t.name_en)}</div>`}
+    const len=Math.max(...op.map(o=>String(o).replace(/\\[()\[\]]|[{}$^_]/g,'').replace(/\\[a-z]+/g,'x').length)),cols=len<=7?4:len<=18?2:1;
+    body+=`<div class="pkq">${head}<div class="pkl"><b>${i+1}.</b><div>${math(text)}${img&&String(img).startsWith('data:')?`<div class="pkimg"><img src="${E(img)}" alt=""></div>`:''}<div class="pko" style="grid-template-columns:repeat(${cols},minmax(0,1fr))">${op.map((o,k)=>`<div>(${T.o[k]}) ${math(o)}</div>`).join('')}</div></div></div></div>`;
+  });
+  return `<div class="pkp" style="page:pkset${code}"><div style="text-align:center"><div style="font-size:21px;font-weight:700">Swarup Sir's Knowledge Hub</div><div style="font-weight:700">${T.ct}: 9864390279</div><div style="font-size:15px;font-weight:700">${T.h}</div><div>${T.c} — SET ${code}</div></div>
+  <div style="display:flex;gap:12px;margin:12px 0 6px"><span style="flex:3;border-bottom:1px solid #000">${T.nm}:</span><span style="flex:1;border-bottom:1px solid #000">${T.rl}:</span><span style="flex:1;border-bottom:1px solid #000">${T.dt}:</span></div>
+  <div style="display:flex;justify-content:space-between;font-weight:700;border-bottom:1px solid #000"><span>${T.tm}: ${S.test.minutes||''} ${T.mi}</span><span>${T.fm}: ${list.length}</span></div><div style="font-style:italic;border-bottom:1px solid #000;padding:2px 0;margin-bottom:6px">${T.ins}</div>
+  <div class="pkcols">${body}<div style="text-align:center;font-weight:700">— ${T.end} —</div></div></div>`;
+}
+const paperCss=()=>'#qbPrintStage .pkp{font-size:12px;break-after:page;page-break-after:always}#qbPrintStage .pkp:last-child{break-after:auto;page-break-after:auto}#qbPrintStage .pkcols{column-count:2;column-gap:8mm;column-rule:1px solid #000}#qbPrintStage .pkq{break-inside:avoid;page-break-inside:avoid;margin:0 0 9px}#qbPrintStage .pksec{font-weight:700;font-size:13.5px;border-bottom:1px solid #000;margin:2px 0 4px}#qbPrintStage .pktop{display:inline-block;font-weight:700;font-size:10px;background:#e6e6e6;border-radius:3px;padding:1px 6px;margin-bottom:3px;-webkit-print-color-adjust:exact;print-color-adjust:exact}#qbPrintStage .pkl{display:grid;grid-template-columns:22px minmax(0,1fr);gap:3px}#qbPrintStage .pko{display:grid;gap:2px 8px;margin-top:3px}#qbPrintStage .pkimg{text-align:center;margin:3px 0}#qbPrintStage .pkimg img{max-width:65%;max-height:2.3cm}'
+  +L.map(c=>`@page pkset${c}{size:A4;margin:12mm 12mm 14mm;@top-right{content:"SET ${c}";font:bold 10px Arial;border:1px solid #000;width:16mm;text-align:center;vertical-align:middle;margin:2mm 0}@bottom-left{content:"Swarup Sir's Knowledge Hub";font:9px Arial}@bottom-center{content:none}@bottom-right{content:"Page " counter(page);font:9px Arial}}`).join('');
+window.pkPaper=async function(code){
+  try{const lang=$('pkPL').value;await qbOpenPrintWindow(`PK Test Class ${S.test.class_level} ${S.test.set_name} ${code?'Set '+code:'Sets A-D'}`,(code?[code]:L).map(c=>paperHtml(c,lang)).join(''),paperCss())}catch(e){fail(e,'Could not print')}
+};
+window.pkKeys=async function(){
+  try{if(!window.XLSX)await skhLib('xlsx');const wb=XLSX.utils.book_new(),orders=L.map(orderOf),topic=new Map(S.topics.map(t=>[t.id,t.name_en]));
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Q.No',...L.map(c=>`Set ${c} Key`)],...S.qs.map((_,i)=>[i+1,...orders.map(o=>o[i].answer)])]),'Keys A-D');
+    L.forEach((c,k)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([['Q.No','Correct Option','Marks','Chapter','Cognitive Level'],...orders[k].map((q,i)=>[i+1,q.answer,1,topic.get(q.topic_id),''])]),'Set '+c));
+    XLSX.writeFile(wb,`PK_Class_${S.test.class_level}_${S.test.set_name.replace(/\W+/g,'_')}_OMR_Keys_A-D.xlsx`);
+  }catch(e){fail(e,'Could not make the Excel')}
+};
+window.pkKeyPrint=async function(){
+  try{const orders=L.map(orderOf);
+    await qbOpenPrintWindow('PK Test Answer Keys',`<h2 style="text-align:center">Class ${E(S.test.class_level)} — ${E(S.test.set_name)}: Answer keys</h2><table class="pkk"><tr><th>Q</th>${L.map(c=>`<th>Set ${c}</th>`).join('')}</tr>${S.qs.map((_,i)=>`<tr><th>${i+1}</th>${orders.map(o=>`<td>${o[i].answer}</td>`).join('')}</tr>`).join('')}</table>`,'#qbPrintStage .pkk{width:100%;border-collapse:collapse;font-size:12px}#qbPrintStage .pkk td,#qbPrintStage .pkk th{border:1px solid #888;text-align:center;padding:1px 4px}');
+  }catch(e){fail(e,'Could not print')}
+};
+window.pkDropPaper=async function(){
+  if(S.attempts.length)return say('This paper has saved results. Delete the results first (Report cards).');
+  if(!confirm(`Delete “${S.test.set_name}”? Printed copies of it can then not be marked.`))return;
+  try{const {error}=await sb.from('pk_tests').delete().eq('id',S.test.id).eq('teacher_id',teacher.id);if(error)throw error;S.test=null;pkHub(null,'generate')}catch(e){fail(e,'Could not delete')}
 };
 })();
