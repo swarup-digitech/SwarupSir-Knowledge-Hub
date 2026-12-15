@@ -1,25 +1,13 @@
-STUDENT SUBJECTS (School Course) - with the Class discussion PDF corrections
+PREVIOUS-KNOWLEDGE TEST - DISCUSSION PDF
 
-STEP 1 (Supabase > SQL Editor)
-  a) Run sql/STUDENT_SUBJECTS.sql
-  b) Run sql/V69b_FIX_TYPED_MARKING.sql  (only if you have NOT run it already)
+1. Copy the 2 files (school-previous-knowledge.js and teacher-dashboard.html) into your project folder. Replace the old files.
+2. GitHub Desktop: write a summary, click Commit, then Push.
+3. Open the website and press Ctrl+F5.
+No SQL is needed.
 
-STEP 2 (GitHub)
-  Copy all files into your project folder (Replace):
-    main.html, teacher-app.js, teacher-dashboard.html, omr-discussion.js,
-    school-enrolment.js (NEW), and the two files into the sql folder.
-  GitHub Desktop: Commit, then Push. Then press Ctrl+F5 on the website.
-
-HOW TO USE
-  1. School Teacher Dashboard > Student Subjects
-  2. Choose the class. Untick the subjects a student does not study. Save.
-  3. Create assignments / assessments as usual and choose the Subject.
-     Only students of that subject are listed and assigned.
-
-NOTE
-  - A student with all subjects ticked studies all subjects (also new ones).
-  - Old assignments are not changed.
-  - Excel bulk upload: optional "Subjects" column (example: Mathematics, Science).
-    Empty = all subjects. Use "Download Excel Template" on the Bulk Students screen.
-    It adds NEW students only; for old students use Student Subjects.
-  - Not filtered by subject: Mock Tests, OMR papers, Previous-knowledge Test.
+How to use:
+Previous-knowledge Test > Report cards > click "Discussion PDF".
+Choose the options and click Create PDF. In the print window choose "Save as PDF".
+Options: 16:9 or A4, English / Assamese / both, only wrong questions or all, most mistakes first,
+counts for each option, names (wrong / skipped / right), topic result page, answer page,
+and "2 pages for each question" for a large class.

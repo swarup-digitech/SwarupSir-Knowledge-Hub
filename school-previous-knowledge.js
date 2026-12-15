@@ -617,8 +617,8 @@ function pkDiscHtml(list,cfg){
   const page=(it,plain,answerOnly)=>{
     const q=it.q,op=(lang==='AS'&&q.options_as?.[0]?q.options_as:(q.options_en?.[0]?q.options_en:q.options_as))||[];
     const textEn=q.question_en,textAs=q.question_as,qt=bi(textEn,textAs);
-    const img=((lang==='AS'?q.image_as:q.image_en)||q.image_en||q.image_as),hasImg=!!(img&&String(img).startsWith('data:'));
-    const fig=hasImg?`<div class="dq-fig" style="width:7cm"><img src="${E(img)}" alt="" style="max-height:5cm"></div>`:'';
+    const img=[lang==='AS'?q.image_as:q.image_en,q.image_en,q.image_as,q.image_url,q.image].map(v=>String(v==null?'':v).trim()).find(v=>v&&v!=='null'&&v!=='undefined'),hasImg=!!img;
+    const fig=hasImg?`<div class="dq-fig" style="width:${cfg.shape==='a4'?'9cm':'8.5cm'}"><img src="${String(img).replace(/"/g,'&quot;')}" alt="Figure" style="display:block;width:100%;height:auto;max-height:${cfg.shape==='a4'?'8cm':'6.2cm'};object-fit:contain"></div>`:'';
     const raw=v=>String(v??'').replace(/<[^>]+>/g,'');
     const len=raw(textEn||textAs).length+op.reduce((s,o)=>s+raw(o).length*0.55,0),fs=typeof ddFs==='function'?ddFs(len*1.45,hasImg):'fs2';
     const showAns=!plain&&cfg.ans||answerOnly;
