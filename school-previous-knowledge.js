@@ -183,7 +183,7 @@ window.pkImport=async function(){
 function tabReports(){
   const list=latest();
   $('pkBody').innerHTML=`<div class="card"><div class="grid"><div>${groupSelect('pkGroupReports')}</div><div><label>Language of report card</label><select id="pkRLang"><option value="">Student's medium</option><option value="en">English</option><option value="as">Assamese</option></select></div></div>
-  <div class="actions" style="margin-top:10px"><button onclick="pkPrint()" ${list.length?'':'disabled'}>🖨 Print all report cards (${list.length})</button></div>
+  <div class="actions" style="margin-top:10px"><button onclick="pkPrint()" ${list.length?'':'disabled'}>🖨 Print all report cards (${list.length})</button><button class="secondary" onclick="pkDiscussion()" ${list.length?'':'disabled'}>📽 Discussion PDF</button></div>
   <div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Roll</th><th>Name</th><th>Class / Sub-division</th><th>Marks</th><th>%</th><th>Level</th><th></th></tr></thead><tbody>${list.map(x=>`<tr><td>${E(x.s.roll_no)}</td><td>${E(x.s.full_name)}</td><td>${E(classGroup(x.s))}</td><td>${x.r.score}/${S.qs.length}</td><td>${x.r.percent}</td><td style="background:${LEVELS[x.r.level].bg}">${x.r.level} — ${LEVELS[x.r.level].en}</td><td><div class="actions"><button class="secondary" onclick="pkView('${x.a.id}')">View</button><button onclick="pkPrint('${x.a.id}')" title="Print">🖨</button><button onclick="pkImage('${x.a.id}')" title="Image for WhatsApp">📱</button><button class="danger" onclick="pkDelete('${x.a.id}')">✕</button></div></td></tr>`).join('')||'<tr><td colspan="7" class="muted">No result yet. Use “2. Upload OMR”.</td></tr>'}</tbody></table></div></div><div id="pkOne"></div>`;
 }
 window.pkGroupReports=g=>{S.group=g;tabReports()};
@@ -559,4 +559,85 @@ window.pkDropPaper=async function(){
   if(!confirm(`Delete “${S.test.set_name}”? Printed copies of it can then not be marked.`))return;
   try{const {error}=await sb.from('pk_tests').delete().eq('id',S.test.id).eq('teacher_id',teacher.id);if(error)throw error;S.test=null;pkHub(null,'generate')}catch(e){fail(e,'Could not delete')}
 };
+
+/* ---------- Class discussion PDF (big pages for projector / smart board / A4) ---------- */
+window.pkDiscussion=function(){
+  const list=latest();if(!list.length)return say('Upload the OMR result first, then create the discussion PDF.');
+  const old=$('pkDiscDlg');if(old)old.remove();
+  const d=document.createElement('div');d.id='pkDiscDlg';
+  d.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+  const opt=(id,t,c)=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input id="${id}" type="checkbox" style="width:auto" ${c?'checked':''}> ${t}</label>`;
+  d.innerHTML=`<div class="card" style="max-width:560px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2 style="margin-top:0">📽 Class discussion PDF</h2>
+  <p class="small muted" style="margin-top:0">One big page per question: how many chose each option, the question number in every set, and who was wrong, skipped or right. ${list.length} student(s) are included (latest result of each). In the print window choose “Save as PDF”.</p>
+  <label>Page shape</label><select id="pdShape"><option value="wide">16:9 widescreen (projector / smart board)</option><option value="a4">A4 landscape</option></select>
+  <label>Medium</label><select id="pdLang"><option value="EN">English</option><option value="AS">Assamese</option><option value="BOTH">English + Assamese</option></select>
+  <label>Questions</label><select id="pdWhich"><option value="mist">Only questions someone got wrong or skipped</option><option value="all">All questions</option></select>
+  <label>Order</label><select id="pdOrder"><option value="most">Most mistakes first</option><option value="paper">Paper order (Set A numbering)</option></select>
+  <div style="margin-top:6px">${opt('pdAns','Mark the correct answer',1)}${opt('pdCount','Show how many chose each option',1)}${opt('pdNames','Show names of students who were wrong / skipped',1)}${opt('pdRight','Show names of students who answered correctly',0)}${opt('pdSum','Add a topic-wise result page at the start',1)}${opt('pdAnsPage','Add an answer page after each question',0)}${opt('pdSpace','Leave writing space on the question page (pen tablet)',0)}</div>
+  <div style="margin-top:8px;padding:8px;background:#f8fafc;border-radius:8px">${opt('pdTwo','<b>Large class: 2 pages for each question</b>',0)}<div class="small muted" style="margin-left:26px">Page 1: question, options and names of students. Page 2: only the question and options, answer not marked, for discussion.</div></div>
+  <div class="actions" style="margin-top:14px"><button onclick="pkDiscGo()">📽 Create PDF</button><button class="secondary" onclick="document.getElementById('pkDiscDlg').remove()">Cancel</button></div><div id="pdMsg" class="small muted"></div></div>`;
+  document.body.appendChild(d);
+};
+window.pkDiscGo=async function(){
+  const cfg={shape:$('pdShape').value,lang:$('pdLang').value,which:$('pdWhich').value,order:$('pdOrder').value,ans:$('pdAns').checked,count:$('pdCount').checked,names:$('pdNames').checked,right:$('pdRight').checked,sum:$('pdSum').checked,ansPage:$('pdAnsPage').checked,space:$('pdSpace').checked,two:$('pdTwo').checked};
+  try{
+    const html=pkDiscHtml(latest(),cfg);
+    if(!html)return $('pdMsg').textContent='No question matches (nobody got any wrong?). Choose “All questions”.';
+    $('pkDiscDlg').remove();
+    const extra=cfg.shape==='a4'?'@page{size:297mm 210mm;margin:0}#qbPrintStage .dq-page{height:210mm}':'';
+    await qbOpenPrintWindow(`PK Discussion Class ${S.test.class_level} ${S.test.set_name}`,html,(typeof DD_CSS!=='undefined'?DD_CSS:'')+(window.spDiscCss||'')+PKD_CSS+extra);
+  }catch(e){fail(e,'Could not make the discussion PDF')}
+};
+const PKD_CSS=`#qbPrintStage .dq-opt.ok .bar i{background:#1a9b4b}#qbPrintStage .dq-write.pk{flex:1;min-height:12mm;margin-top:10px;border:2px dashed #b9c4d3;border-radius:10px}
+#qbPrintStage .dq-tag{display:inline-block;background:#e0a526;color:#fff;border-radius:6px;padding:0 10px;font-size:.8em}`;
+function pkDiscHtml(list,cfg){
+  const lang=cfg.lang,N=list.length,tot=S.qs.length;
+  const nm=x=>`${E(x.s.roll_no||'')} ${E(String(x.s.full_name||'').split(' ')[0])}`;
+  const codes=S.test.sets?L.filter(c=>S.test.sets[c]):['A'];
+  const pos=new Map(codes.map(c=>[c,new Map(orderOf(c).map((q,i)=>[q.id,i+1]))]));
+  const tn=new Map(S.topics.map(t=>[t.id,lang==='AS'?(t.name_as||t.name_en):t.name_en]));
+  const bi=(en,as)=>typeof ddBi==='function'?ddBi(lang,en,as):math(lang==='AS'?(as||en):(en||as));
+  let items=S.qs.map((q,i)=>{
+    const right=[],wrong=[],skipped=[],cnt={A:0,B:0,C:0,D:0,'*':0,'-':0};
+    list.forEach(x=>{const m=String(x.a.marked||'')[i]||'-';cnt[m]=(cnt[m]||0)+1;
+      if(m===q.answer)right.push(x);else if(m==='-')skipped.push(x);else wrong.push({x,m})});
+    const used=[...new Set(list.map(x=>x.a.set_code||'A'))].sort();
+    const setNos=used.filter(c=>pos.has(c)).map(c=>[c,pos.get(c).get(q.id)]);
+    return {q,i,right,wrong,skipped,cnt,setNos,bad:wrong.length+skipped.length};
+  });
+  if(cfg.which==='mist')items=items.filter(x=>x.bad>0);
+  if(cfg.order==='most')items.sort((a,b)=>b.bad-a.bad||a.q.q_no-b.q.q_no);
+  if(!items.length)return '';
+  const pages=[],avg=(list.reduce((a,x)=>a+x.r.percent,0)/N).toFixed(1);
+  pages.push(`<div class="dq-page"><div class="dq-title"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div><h1>Previous-knowledge Test — Discussion</h1><p>Class ${E(S.test.class_level)} · ${E(S.test.set_name)}</p><p>${N} student${N===1?'':'s'} · class average ${avg}%</p><p>${items.length} question${items.length===1?'':'s'} to discuss</p></div></div>`);
+  if(cfg.sum){
+    const rows=classData().topics;
+    pages.push(`<div class="dq-page"><div class="dq-top"><span>Topic-wise result</span><span>${N} students</span></div><table class="dq-sum"><thead><tr><th>Topic</th><th>% correct</th><th class="pb"></th></tr></thead><tbody>${rows.map(o=>`<tr><td>${E(tn.get(o.t.id)||o.t.name_en)}</td><td><b>${o.avg}%</b></td><td class="pb"><span style="width:${o.avg}%;background:${o.avg<40?'#c0392b':o.avg<70?'#e0a526':'#1a9b4b'}"></span></td></tr>`).join('')}</tbody></table></div>`);
+  }
+  const page=(it,plain,answerOnly)=>{
+    const q=it.q,op=(lang==='AS'&&q.options_as?.[0]?q.options_as:(q.options_en?.[0]?q.options_en:q.options_as))||[];
+    const textEn=q.question_en,textAs=q.question_as,qt=bi(textEn,textAs);
+    const img=((lang==='AS'?q.image_as:q.image_en)||q.image_en||q.image_as),hasImg=!!(img&&String(img).startsWith('data:'));
+    const fig=hasImg?`<div class="dq-fig" style="width:7cm"><img src="${E(img)}" alt="" style="max-height:5cm"></div>`:'';
+    const raw=v=>String(v??'').replace(/<[^>]+>/g,'');
+    const len=raw(textEn||textAs).length+op.reduce((s,o)=>s+raw(o).length*0.55,0),fs=typeof ddFs==='function'?ddFs(len*1.45,hasImg):'fs2';
+    const showAns=!plain&&cfg.ans||answerOnly;
+    const optHtml=`<div class="dq-opts">${op.map((o,k)=>{const lab=L[k],ok=showAns&&lab===it.q.answer,c=it.cnt[lab]||0;
+      return `<div class="dq-opt ${ok?'ok':''}"><div class="ot"><b>${lab}.</b>${math(o)}${ok?' ✔':''}${!plain&&!answerOnly&&cfg.count?`<span class="bar"><i style="width:${pct(c,N)}%"></i></span>`:''}</div>${!plain&&!answerOnly&&cfg.count?`<div class="cnt">${c}<br>${pct(c,N)}%</div>`:''}</div>`}).join('')}</div>`;
+    const names=(cls,lab,a,withOpt)=>a.length?`<div class="row"><span class="tag ${cls}">${lab} ${a.length}</span><div class="nm">${a.map(o=>{const x=o.x||o;return `<span>${nm(x)}${withOpt?' ('+(o.m==='*'?'more than one':E(o.m))+')':''}</span>`}).join('')}</div></div>`:'';
+    const people=!plain&&!answerOnly&&(cfg.names||cfg.right)?`<div class="dq-people">${cfg.names?names('w','✖ Wrong',it.wrong,true)+names('s','➖ Skipped',it.skipped,false):''}${cfg.right?names('r','✔ Correct',it.right,false):''}</div>`:'';
+    const setTxt=it.setNos.map(([c,n])=>(S.test.sets?`Set ${c} `:'')+`Q${n}`).join(' · ');
+    const tag=E(tn.get(q.topic_id)||'');
+    const write=plain?'<div class="dq-write pk"></div>':(cfg.space&&!people?'<div class="dq-write pk"></div>':'');
+    const stat=`${pct(it.right.length,N)}% correct (${it.right.length}/${N})`;
+    return `<div class="dq-page ${fs}"><div class="dq-top${answerOnly?' ans':''}"><span>${tag}</span><span>${answerOnly?'ANSWER · ':''}${setTxt}${plain?' &nbsp;·&nbsp; <span class="dq-tag">Discussion</span>':` &nbsp;·&nbsp; <span class="dq-stat">${stat}</span>`}</span></div><div class="dq-main">${fig}<div class="dq-q"><span class="dq-num">${q.q_no}.</span>${qt}</div>${optHtml}${answerOnly?`<div><span class="dq-badge">Answer: ${E(q.answer)}</span></div>`:''}</div>${people}${write}</div>`;
+  };
+  items.forEach(it=>{
+    pages.push(page(it,false,false));
+    if(cfg.two)pages.push(page(it,true,false));
+    if(cfg.ansPage)pages.push(page(it,false,true));
+  });
+  return pages.join('');
+}
+
 })();
