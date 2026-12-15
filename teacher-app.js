@@ -4352,7 +4352,7 @@ async function openAssignmentMistakeBank(){
 function assignmentSchoolQbEsc(v){return esc(v==null?'':String(v))}
 function assignmentSchoolQbJs(v){return JSON.stringify(String(v==null?'':v))}
 function assignmentSchoolQbQuestionLessonId(q){return assignmentSchoolQbMode==='JNVST'?q.lesson_id:q.chapter_id}
-function assignmentSchoolQbQuestionText(q,lang){if(assignmentSchoolQbMode==='JNVST')return q.question_text||'';if(lang==='AS')return q.question_text_as||q.question_text_en||'';if(lang==='BOTH')return [q.question_text_en,q.question_text_as].filter(Boolean).join('\n');return q.question_text_en||q.question_text_as||''}
+function assignmentSchoolQbQuestionText(q,lang){if(assignmentSchoolQbMode==='JNVST'&&q.question_text)return q.question_text;if(lang==='AS')return q.question_text_as||q.question_text_en||'';if(lang==='BOTH')return [q.question_text_en,q.question_text_as].filter(Boolean).join('\n');return q.question_text_en||q.question_text_as||''}
 function assignmentSchoolQbLessonLabel(id){if(assignmentSchoolQbMode==='JNVST'){const jl=(jnvstSubjectLessons||[]).find(x=>x.id===id);if(!jl)return '—';const p=(jnvstSubjectLessons||[]).find(x=>x.id===jl.parent_lesson_id);return `${jl.lesson_code||''} ${jl.lesson_name}${p?' (Sub-lesson of '+(p.lesson_code||'')+')':''}`}const c=assignmentSchoolQbChapters.find(x=>x.id===id);if(!c)return '—';const p=assignmentSchoolQbChapters.find(x=>x.id===c.parent_chapter_id);return `${c.chapter_code||c.chapter_number||''}. ${c.chapter_name}${p?' (Subchapter of '+(p.chapter_code||p.chapter_number||'')+')':''}`}
 function assignmentSchoolQbSubjectMatches(q){
  if(assignmentSchoolQbMode==='SCHOOL'){
