@@ -1,13 +1,23 @@
-CLASS DISCUSSION PDF - CORRECTION (blank pages fixed + 2 pages per question option)
+STUDENT SUBJECTS (School Course) - with the Class discussion PDF corrections
 
-STEP 1 (Supabase)
-1. Open Supabase > SQL Editor.
-2. Paste all of sql/V69b_FIX_TYPED_MARKING.sql and click Run.
-   It also re-marks old typed answers and changes those students' scores.
-   If you ever run V30 or V13 again, run this file again after it.
+STEP 1 (Supabase > SQL Editor)
+  a) Run sql/STUDENT_SUBJECTS.sql
+  b) Run sql/V69b_FIX_TYPED_MARKING.sql  (only if you have NOT run it already)
 
 STEP 2 (GitHub)
-1. Copy omr-discussion.js and main.html into your project folder (Replace).
-   Copy the sql folder file into your project's sql folder.
-2. In GitHub Desktop: Commit, then Push.
-3. Open the website, press Ctrl+F5 and create the PDF again.
+  Copy all files into your project folder (Replace):
+    main.html, teacher-app.js, teacher-dashboard.html, omr-discussion.js,
+    school-enrolment.js (NEW), and the two files into the sql folder.
+  GitHub Desktop: Commit, then Push. Then press Ctrl+F5 on the website.
+
+HOW TO USE
+  1. School Teacher Dashboard > Student Subjects
+  2. Choose the class. Untick the subjects a student does not study. Save.
+  3. Create assignments / assessments as usual and choose the Subject.
+     Only students of that subject are listed and assigned.
+
+NOTE
+  - A student with all subjects ticked studies all subjects (also new ones).
+  - Old assignments are not changed.
+  - Excel bulk upload of students gives "All subjects"; change them in Student Subjects.
+  - Not filtered by subject: Mock Tests, OMR papers, Previous-knowledge Test.
