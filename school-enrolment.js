@@ -105,5 +105,44 @@ async function saveGrid(){
   btn.disabled=false;forget();
 }
 
-root.SchoolEnrol={load,filter,subjectId,assignmentSubject,save,boxes,read,fillForm,fillColumn,forget,manage,saveGrid};
+/* ------------------------------- bulk upload from Excel ------------------------------- */
+// "Mathematics, Science" -> ids; blank or "All" -> [] (all subjects); unknown names are returned in bad
+function parseList(text){
+  const names=String(text||'').split(/[,;\n]+/).map(x=>x.trim().replace(/\s+/g,' ')).filter(Boolean),ids=new Set(),bad=[];
+  if(!names.length||names.some(n=>n.toLowerCase()==='all'))return {ids:[],bad};
+  names.forEach(n=>{const s=subjects().find(x=>String(x.name||'').trim().replace(/\s+/g,' ').toLowerCase()===n.toLowerCase());if(s)ids.add(String(s.id));else bad.push(n);});
+  return {ids:ids.size===subjects().length?[]:[...ids],bad};
+}
+// run before any student is created; returns one subject list for every row
+async function checkBulk(rows){
+  const lists=[],errs=[];
+  rows.forEach(r=>{const p=parseList(r.subjects);lists.push(p.ids);if(p.bad.length)errs.push(`Row ${r.row}: unknown subject "${p.bad.join('", "')}"`);});
+  if(errs.length)throw new Error(`${errs.join('\n')}\n\nYour subjects: ${subjects().map(s=>s.name).join(', ')||'none'}`);
+  if(lists.some(l=>l.length)){
+    const {error}=await sb.from('student_school_subjects').select('student_id').limit(1);
+    if(error)throw new Error(notReady(error)?'Please run STUDENT_SUBJECTS.sql in Supabase first, or leave the Subjects column empty.':error.message);
+  }
+  return lists;
+}
+// after creation (students list reloaded): save the subjects of the students that were created
+async function saveBulk(results,lists){
+  const failed=[];
+  for(let i=0;i<results.length;i++){
+    const r=results[i];if(!r.success||!lists[i]?.length)continue;
+    try{const s=students.find(x=>x.class_id===r.class_id&&String(x.roll_no)===String(r.roll_no));if(!s)throw new Error('student not found');await save(s.id,lists[i]);}
+    catch(e){failed.push(`${r.name||''} — Roll ${r.roll_no||''}: ${e.message}`);}
+  }
+  forget();return failed;
+}
+function template(){
+  const subs=subjects().map(s=>s.name),cls=classes[0]?.name||'Class X';
+  const wb=XLSX.utils.book_new();
+  const ws=XLSX.utils.aoa_to_sheet([['Name','Roll No','Class','Password','Subdivision','Subjects']]);ws['!cols']=[{wch:24},{wch:10},{wch:14},{wch:12},{wch:16},{wch:36}];
+  XLSX.utils.book_append_sheet(wb,ws,'Students');
+  const help=XLSX.utils.aoa_to_sheet([['How to fill the Students sheet'],['Name, Roll No, Class and Password are required. Password: at least 6 characters.'],['Subjects: write one or more names with commas. Leave empty (or write All) for all subjects.'],[`Example row: Anu Das | 001 | ${cls} | abc123 | | ${subs.slice(0,2).join(', ')||'All'}`],[],['Your classes'],...classes.map(c=>[c.name]),[],['Your subjects'],...subs.map(n=>[n])]);help['!cols']=[{wch:90}];
+  XLSX.utils.book_append_sheet(wb,help,'Help');
+  XLSX.writeFile(wb,'Students_Upload_Template.xlsx');
+}
+
+root.SchoolEnrol={checkBulk,saveBulk,template,parseList,load,filter,subjectId,assignmentSubject,save,boxes,read,fillForm,fillColumn,forget,manage,saveGrid};
 })(window);

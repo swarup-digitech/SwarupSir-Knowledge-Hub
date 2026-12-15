@@ -19,5 +19,7 @@ HOW TO USE
 NOTE
   - A student with all subjects ticked studies all subjects (also new ones).
   - Old assignments are not changed.
-  - Excel bulk upload of students gives "All subjects"; change them in Student Subjects.
+  - Excel bulk upload: optional "Subjects" column (example: Mathematics, Science).
+    Empty = all subjects. Use "Download Excel Template" on the Bulk Students screen.
+    It adds NEW students only; for old students use Student Subjects.
   - Not filtered by subject: Mock Tests, OMR papers, Previous-knowledge Test.
