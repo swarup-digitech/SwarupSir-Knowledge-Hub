@@ -1,13 +1,19 @@
-PREVIOUS-KNOWLEDGE TEST - DISCUSSION PDF
+TWO-LANGUAGE ASSIGNMENTS (one assignment for English and Assamese students)
 
-1. Copy the 2 files (school-previous-knowledge.js and teacher-dashboard.html) into your project folder. Replace the old files.
-2. GitHub Desktop: write a summary, click Commit, then Push.
-3. Open the website and press Ctrl+F5.
-No SQL is needed.
+1. Supabase > SQL Editor: open sql/TWO_LANGUAGE_ASSIGNMENTS.sql, copy all, paste, click Run.
+2. Copy main.html, teacher-app.js and custom-adaptive.js into your project folder (replace the old files).
+   (sql folder is only for step 1; you need not copy it.)
+3. GitHub Desktop: write a summary, click Commit, then Push.
+4. Open the website and press Ctrl+F5.
 
-How to use:
-Previous-knowledge Test > Report cards > click "Discussion PDF".
-Choose the options and click Create PDF. In the print window choose "Save as PDF".
-Options: 16:9 or A4, English / Assamese / both, only wrong questions or all, most mistakes first,
-counts for each option, names (wrong / skipped / right), topic result page, answer page,
-and "2 pages for each question" for a large class.
+TEACHER: New Assignment > build from School Question Bank > "Question Language" now has
+"Both languages - student reads in own language, can switch" (first choice). Choose it, and create
+ONE assignment for the whole class. Same choice is in Custom Adaptive.
+A question that has only one language is shown in that language to everyone.
+
+STUDENT: A student whose sub-division is named "AS" (or Assamese) sees Assamese. All others see English.
+A button (English / অসমীয়া) at the top of the quiz changes the language. The choice is remembered.
+The same button is in the Correct / Wrong answers review.
+
+Old assignments are not changed. If the SQL is not run, new assignments are saved in English only
+and a message tells you to run the SQL.

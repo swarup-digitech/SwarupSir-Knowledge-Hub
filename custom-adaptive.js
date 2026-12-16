@@ -269,7 +269,7 @@ function paint(){
       ${school
         ?`<div><label>Subject *</label><select id="caSubject" onchange="caPoolChanged()">${subjects||'<option value="">No subjects</option>'}</select></div>
           <div><label>Medium</label><select id="caMedium" onchange="caPoolChanged()"><option value="">Any</option>${mediums}</select></div>
-          <div><label>Question language</label><select id="caLang" onchange="caLangChanged()"><option value="EN">English</option><option value="AS">Assamese</option><option value="BOTH">Both</option></select></div>`
+          <div><label>Question language</label><select id="caLang" onchange="caLangChanged()"><option value="SW">Both languages (student can switch)</option><option value="EN">English</option><option value="AS">Assamese</option><option value="BOTH">Both</option></select></div>`
         :`<div><label>Subject (label)</label><input id="caSubject" placeholder="e.g. Mixed practice"></div>
           <div><label>Part / Area</label><select id="caPart" onchange="caPoolChanged()"><option value="">All parts</option>${parts}</select></div>
           <div><label>Language</label><select id="caLangFilter" onchange="caPoolChanged()"><option value="">Any</option>${langs}</select></div>`}
@@ -514,7 +514,7 @@ async function caAssign(){
       if(ae){errors.push(`${name}: ${ae.message}`);continue;}
       const qs=plan.items.map((it,i)=>S.school?questionRowSchool(snaps,it,a.id,i):questionRowJnvst(it,a.id,i)).filter(Boolean);
       if(qs.length!==plan.items.length){await sb.from('assignments').delete().eq('id',a.id);errors.push(`${name}: some questions could not be read from the question bank`);continue;}
-      const {error:qe}=await sb.from('questions').insert(qs);
+      const {error:qe}=await (window.sbInsertQuestions?window.sbInsertQuestions(qs):sb.from('questions').insert(qs));
       if(qe){await sb.from('assignments').delete().eq('id',a.id);errors.push(`${name}: could not save questions — ${qe.message}`);continue;}
       const {error:re}=await sb.from('assignment_students').insert({assignment_id:a.id,student_id:sid});
       if(re){await sb.from('questions').delete().eq('assignment_id',a.id);await sb.from('assignments').delete().eq('id',a.id);errors.push(`${name}: could not assign — ${re.message}`);continue;}
