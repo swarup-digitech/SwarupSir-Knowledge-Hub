@@ -51,7 +51,7 @@ function buildPaper(media,count){
     // Language section: use the ticked questions when they are in this language, otherwise pick others.
     if(sec.lang===m)return {s,lang:m,items:sec.items};
     const lid=S.P.rows[s.id].lesson;
-    const pool=S.questions.filter(q=>q.subject_id===s.id&&hasLang(q,m)&&A.inLesson(q,lid)&&!(S.P.hideGiven&&S.P.given.has(q.id)));
+    const pool=S.questions.filter(q=>q.subject_id===s.id&&hasLang(q,m)&&A.inLesson(q,lid)&&A.inTopics(q,S.P.rows[s.id].topics)&&!(S.P.hideGiven&&S.P.given.has(q.id)));
     if(pool.length<sec.items.length)problems.push(`${s.name}: only ${pool.length} ${LANG_NAMES[m]} question(s) available, ${sec.items.length} needed.`);
     return {s,lang:m,items:shuffle(pool).slice(0,sec.items.length)};
   }));

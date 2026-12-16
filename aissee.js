@@ -12,7 +12,7 @@ const CLASSES={
      subjects:[['Mathematics',50,4],['Intelligence',25,2],['English',25,2],['General Science',25,2],['Social Studies',25,2]]}
 };
 const LETTERS=['A','B','C','D'];
-const S={level:6,subjects:[],lessons:[],questions:[],classes:[],filter:{subject:'',lesson:'',search:''},upload:[],draft:null};
+const S={level:6,subjects:[],lessons:[],questions:[],classes:[],filter:{subject:'',lesson:'',topic:'',search:''},upload:[],draft:null};
 
 const $=id=>document.getElementById(id);
 const t=v=>String(v??'').trim();
@@ -66,10 +66,43 @@ async function load(){
   S.lessons=(await fetchAll(()=>mine('aissee_lessons').order('name').order('id'))).filter(l=>ids.has(l.subject_id));
   S.questions=(await fetchAll(()=>mine('aissee_questions').order('created_at').order('id'))).filter(q=>ids.has(q.subject_id));
 }
+
+/* ---------- Group > Topic tags (kept apart from lessons / years) ---------- */
+const topicsOf=sid=>S.lessons.filter(l=>l.subject_id===sid&&l.kind==='TOPIC');
+const groupsOf=sid=>S.lessons.filter(l=>l.subject_id===sid&&l.kind==='GROUP').sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+const topicPath=id=>{const l=lesson(id);if(!l)return '';const p=lesson(l.parent_id);return p?`${p.name} › ${l.name}`:l.name;};
+const topicOptions=(sid,selected,first,extra)=>`<option value="">${first}</option>${extra||''}`+groupsOf(sid).map(g=>{
+  const kids=topicsOf(sid).filter(x=>x.parent_id===g.id).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}));
+  return `<optgroup label="${E(g.name)}">${kids.map(k=>`<option value="${E(k.id)}" ${k.id===selected?'selected':''}>${E(g.name)} › ${E(k.name)}</option>`).join('')}</optgroup>`;}).join('');
+// sel: list of ids. A group id means every topic in it; '__none' means "no topic yet". Empty list = everything.
+function inTopics(q,sel){
+  if(!sel||!sel.length)return true;
+  return sel.some(id=>id==='__none'?!q.topic_id:q.topic_id===id||(q.topic_id&&lesson(q.topic_id)?.parent_id===id));
+}
+const topicCount=(sid,id)=>S.questions.filter(q=>q.subject_id===sid&&inTopics(q,[id])).length;
+// Tick-list for the paper generators. fn(subjectId,'topics',list) is called on every change.
+function topicPicker(fn,s,selected){
+  const sel=new Set(selected||[]),groups=groupsOf(s.id);
+  if(!groups.length)return '<span class="small muted">No topics yet</span>';
+  const open=S.topicOpen?.has(fn+'|'+s.id)?'open':'';
+  const none=topicCount(s.id,'__none');
+  const box=(id,label,n,indent,disabled)=>`<label style="display:flex;gap:6px;align-items:center;margin:2px 0 2px ${indent}px;font-weight:${indent?400:600}"><input type="checkbox" class="aiTopic" value="${E(id)}" data-group="${indent?'1':'0'}" style="width:18px;height:18px;flex:none" ${sel.has(id)||disabled?'checked':''} ${disabled?'disabled':''} onchange="aisseeTopicTick(this,'${fn}','${s.id}')"><span>${E(label)} <span class="muted">(${n})</span></span></label>`;
+  return `<details ${open} ontoggle="aisseeTopicOpen('${fn}|${s.id}',this.open)"><summary style="cursor:pointer">${sel.size?`<b>${sel.size} chosen</b>`:'All topics'}</summary>
+    <div style="max-height:240px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;padding:6px;margin-top:4px;background:#fff">
+    ${groups.map(g=>{const ga=sel.has(g.id);return box(g.id,g.name,topicCount(s.id,g.id),0,false)+topicsOf(s.id).filter(x=>x.parent_id===g.id).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true})).map(k=>box(k.id,k.name,topicCount(s.id,k.id),18,ga)).join('');}).join('')}
+    ${box('__none','No topic yet',none,0,false)}
+    ${sel.size?`<button type="button" class="secondary" style="margin-top:6px" onclick="aisseeTopicClear('${fn}','${s.id}')">Clear</button>`:''}</div></details>`;
+}
+function topicTick(box,fn,sid){
+  const d=box.closest('details');
+  const list=[...d.querySelectorAll('input.aiTopic')].filter(x=>x.checked&&!x.disabled).map(x=>x.value);
+  window[fn](sid,'topics',list);
+}
 const subject=id=>S.subjects.find(s=>s.id===id);
 const lesson=id=>S.lessons.find(l=>l.id===id);
 const lessonPath=id=>{const l=lesson(id);if(!l)return '';const p=lesson(l.parent_id);return p?`${p.name} › ${l.name}`:l.name;};
-const lessonOptions=(subjectId,selected,first)=>`<option value="">${first}</option>`+S.lessons.filter(l=>l.subject_id===subjectId)
+const isTopicLesson=l=>l.kind==='GROUP'||l.kind==='TOPIC';
+const lessonOptions=(subjectId,selected,first,extra)=>`<option value="">${first}</option>${extra||''}`+S.lessons.filter(l=>l.subject_id===subjectId&&!isTopicLesson(l))
   .map(l=>[lessonPath(l.id),l.id]).sort((a,b)=>a[0].localeCompare(b[0],undefined,{numeric:true}))
   .map(([n,id])=>`<option value="${E(id)}" ${id===selected?'selected':''}>${E(n)}</option>`).join('');
 
@@ -102,7 +135,7 @@ function validate(q){
 /* ---------- home ---------- */
 async function home(level){
   if(level)S.level=Number(level);
-  if(level)S.filter={subject:'',lesson:'',search:''};
+  if(level)S.filter={subject:'',lesson:'',topic:'',search:''};
   page('AISSEE',`<div class="card"><p class="muted">Loading…</p></div>`);
   await load();
   const as=cfg().assamese;
@@ -110,6 +143,7 @@ async function home(level){
   <div class="card"><div class="actions">
     <button onclick="aisseeQuestionForm()">➕ Add Question</button>
     <button onclick="aisseeBulk()">📥 Bulk Upload (Excel)</button>
+    <button onclick="aisseeEditor()" style="background:#7c3aed">🗂 Topics & Edit Questions</button>
     <button onclick="aisseeBank()">📚 Question Bank</button>
     <button onclick="aisseeTestForm('MOCK')" style="background:#b45309">📝 Create Mock Test</button>
     <button onclick="aisseeTestForm('PRACTICE')">+ Practice Assignment</button>
@@ -198,6 +232,7 @@ function questionForm(id){
   page(`${id?'Edit':'Add'} ${cfg().label} Question`,`<div class="card"><div class="grid">
     <div><label>Subject</label><select id="aiQSubject" onchange="aisseeFormSubject()">${S.subjects.map(s=>`<option value="${s.id}" ${s.id===sid?'selected':''}>${E(s.name)}</option>`).join('')}</select></div>
     <div><label>Lesson / Sub-lesson</label><select id="aiQLesson">${lessonOptions(sid,q.lesson_id,'— None —')}</select></div>
+    <div><label>Group › Topic</label><select id="aiQTopic">${topicOptions(sid,q.topic_id,'— No topic yet —')}</select></div>
     <div><label>Difficulty</label><select id="aiQDiff">${['','Easy','Medium','Hard'].map(d=>`<option value="${d}" ${d===(q.difficulty||'')?'selected':''}>${d||'— Optional —'}</option>`).join('')}</select></div>
     <div><label>Correct Option</label><select id="aiQKey"><option value="">— Select —</option>${LETTERS.map(L=>`<option ${q.correct_option===L?'selected':''}>${L}</option>`).join('')}</select></div></div>
     ${lang('en','English')}${cfg().assamese?lang('as','Assamese'):''}
@@ -209,7 +244,7 @@ function questionForm(id){
 }
 async function saveQuestion(another){
   const val=id=>t($(id)?.value)||null;
-  const q={subject_id:$('aiQSubject').value,lesson_id:$('aiQLesson').value||null,difficulty:val('aiQDiff'),correct_option:$('aiQKey').value,explanation:val('aiQExp'),image_url:S.editImage};
+  const q={subject_id:$('aiQSubject').value,lesson_id:$('aiQLesson').value||null,topic_id:$('aiQTopic')?.value||null,difficulty:val('aiQDiff'),correct_option:$('aiQKey').value,explanation:val('aiQExp'),image_url:S.editImage};
   ['en','as'].forEach(c=>{q['question_'+c]=val('aiQ_'+c);LETTERS.forEach(L=>q[`option_${L.toLowerCase()}_${c}`]=val(`ai${L}_${c}`));});
   const file=$('aiQImage').files?.[0];
   const problem=validate({...q,image_url:q.image_url||(file?'pending':null)});
@@ -227,7 +262,7 @@ async function saveQuestion(another){
     else await must(sb.from('aissee_questions').insert({...q,teacher_id:current.id}));
     S.filter.subject=q.subject_id;S.filter.lesson='';
     await load();
-    if(another){questionForm();$('aiQLesson').value=q.lesson_id||'';notify('Question saved.','success');}
+    if(another){questionForm();$('aiQLesson').value=q.lesson_id||'';if($('aiQTopic'))$('aiQTopic').value=q.topic_id||'';notify('Question saved.','success');}
     else bank();
   }finally{if($('aiQSave'))$('aiQSave').disabled=false;}
 }
@@ -236,7 +271,7 @@ async function saveQuestion(another){
 function filtered(){
   const f=S.filter,needle=f.search.toLowerCase();
   return S.questions.filter(q=>(!f.subject||q.subject_id===f.subject)
-    &&(!f.lesson||q.lesson_id===f.lesson||lesson(q.lesson_id)?.parent_id===f.lesson)
+    &&(!f.lesson||q.lesson_id===f.lesson||lesson(q.lesson_id)?.parent_id===f.lesson)&&inTopics(q,f.topic?[f.topic]:[])
     &&(!needle||Object.values(q).join(' ').toLowerCase().includes(needle)));
 }
 function bank(){
@@ -244,6 +279,8 @@ function bank(){
   page(`${cfg().label} Question Bank`,`<div class="card"><div class="grid">
     <div><label>Subject</label><select id="aiFSubject" onchange="aisseeFilter('subject',this.value)"><option value="">All subjects</option>${S.subjects.map(s=>`<option value="${s.id}" ${s.id===f.subject?'selected':''}>${E(s.name)}</option>`).join('')}</select></div>
     <div><label>Lesson</label><select onchange="aisseeFilter('lesson',this.value)">${lessonOptions(f.subject,f.lesson,'All lessons')}</select></div>
+    <div><label>Group / Topic</label><select onchange="aisseeFilter('topic',this.value)">${(()=>{const sid=f.subject;if(!sid)return '<option value="">Choose a subject first</option>';const none=`<option value="__none" ${f.topic==='__none'?'selected':''}>No topic yet (${topicCount(sid,'__none')})</option>`;
+      return `<option value="">All topics</option>${none}`+groupsOf(sid).map(g=>`<option value="${E(g.id)}" ${f.topic===g.id?'selected':''}>${E(g.name)} (all)</option>`+topicsOf(sid).filter(x=>x.parent_id===g.id).map(k=>`<option value="${E(k.id)}" ${f.topic===k.id?'selected':''}>&nbsp;&nbsp;${E(k.name)}</option>`).join('')).join('');})()}</select></div>
     <div><label>Search</label><input value="${E(f.search)}" onchange="aisseeFilter('search',this.value)" placeholder="Type and press Enter"></div></div>
     <div class="actions"><button onclick="aisseeQuestionForm()">➕ Add Question</button><button onclick="aisseeBulk()">📥 Bulk Upload</button>${back()}</div></div>
   <div class="card">${listHtml(filtered())}</div>`);
@@ -251,12 +288,12 @@ function bank(){
 function listHtml(rows){
   if(!rows.length)return '<p class="muted">No questions found.</p>';
   return `<p class="small muted">${rows.length} question(s)${rows.length>200?' — showing the first 200; use the filters to narrow down':''}</p>`+rows.slice(0,200).map((q,i)=>`<div class="student-card">
-    <div class="small muted">${i+1}. ${E(subject(q.subject_id)?.name)}${q.lesson_id?' · '+E(lessonPath(q.lesson_id)):''} · Answer ${q.correct_option} · ${[hasText(q)&&hasLang(q,'EN')?'English':'',hasText(q)&&hasLang(q,'AS')?'Assamese':'',q.image_url?'Picture':''].filter(Boolean).join(' + ')}</div>
+    <div class="small muted">${i+1}. ${E(subject(q.subject_id)?.name)}${q.lesson_id?' · '+E(lessonPath(q.lesson_id)):''}${q.topic_id?' · 🏷 '+E(topicPath(q.topic_id)):''} · Answer ${q.correct_option} · ${[hasText(q)&&hasLang(q,'EN')?'English':'',hasText(q)&&hasLang(q,'AS')?'Assamese':'',q.image_url?'Picture':''].filter(Boolean).join(' + ')}</div>
     ${t(q.question_en)?`<div>${math(q.question_en)}</div>`:''}${t(q.question_as)?`<div>${math(q.question_as)}</div>`:''}
     ${q.image_url?`<img src="${E(q.image_url)}" alt="" style="max-width:100%;max-height:160px">`:''}
     <div class="actions"><button class="secondary" onclick="aisseeQuestionForm('${q.id}')">Edit</button><button class="danger" onclick="aisseeDeleteQuestion('${q.id}')">Delete</button></div></div>`).join('');
 }
-function setFilter(key,value){S.filter[key]=value;if(key==='subject')S.filter.lesson='';bank();}
+function setFilter(key,value){S.filter[key]=value;if(key==='subject'){S.filter.lesson='';S.filter.topic='';}bank();}
 async function deleteQuestion(id){
   if(!confirm('Delete this question from the AISSEE bank? Tests already assigned keep their own copy.'))return;
   await must(sb.from('aissee_questions').delete().eq('id',id));
@@ -396,7 +433,7 @@ async function saveRows(button){
     rows.push({...q,image_url:picture?urls.get(picture):null,lesson_id,teacher_id:current.id});
   }
   await must(sb.from('aissee_questions').insert(rows));   // one request: all rows or none
-  S.upload=[];S.filter={subject:'',lesson:'',search:''};
+  S.upload=[];S.filter={subject:'',lesson:'',topic:'',search:''};
   await load();notify(`${rows.length} question(s) uploaded.`,'success');bank();
 }
 
@@ -420,7 +457,7 @@ const LANG_NAMES={BOTH:'English + Assamese',EN:'English',AS:'Assamese'};
 const isLanguage=s=>cfg().assamese&&/^language/i.test(t(s.name));
 const secLang=s=>isLanguage(s)?S.P.langPart:S.P.lang;
 const inLesson=(q,lid)=>!lid||q.lesson_id===lid||lesson(q.lesson_id)?.parent_id===lid;
-const pool=s=>S.questions.filter(q=>q.subject_id===s.id&&hasLang(q,secLang(s))&&inLesson(q,S.P.rows[s.id].lesson)
+const pool=s=>S.questions.filter(q=>q.subject_id===s.id&&hasLang(q,secLang(s))&&inLesson(q,S.P.rows[s.id].lesson)&&inTopics(q,S.P.rows[s.id].topics)
   &&!(S.P.hideGiven&&S.P.given.has(q.id)));
 const question=id=>S.questions.find(q=>q.id===id);
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];}return a;};
@@ -432,7 +469,7 @@ async function testForm(kind){
   const mock=kind==='MOCK';
   S.draft=null;
   S.P={kind,lang:cfg().assamese?'BOTH':'EN',langPart:'EN',minutes:cfg().minutes,selected:new Set(),find:'',hideGiven:false,given:new Set(),
-    tab:'',qfind:'',rows:Object.fromEntries(S.subjects.map(s=>[s.id,{on:mock&&s.question_count>0,count:mock?s.question_count:10,lesson:'',chosen:[]}]))};
+    tab:'',qfind:'',rows:Object.fromEntries(S.subjects.map(s=>[s.id,{on:mock&&s.question_count>0,count:mock?s.question_count:10,lesson:'',topics:[],chosen:[]}]))};
   const years=[...new Set(S.lessons.filter(l=>norm(lesson(l.parent_id)?.name)==='previous year papers').map(l=>l.name))].sort().reverse();
   page(`${cfg().label} — Question Paper`,`<div class="card"><h2>1. Paper and language</h2>
     <label>Question paper title (printed on the paper)</label><input id="aiTTitle" placeholder="For example: MOCK TEST FOR ARITHMETIC">
@@ -490,6 +527,7 @@ function drawSubjects(){
     <label><input type="checkbox" class="aiTOn" data-subject="${s.id}" ${r.on?'checked':''} style="width:auto;margin-right:8px" onchange="aisseeRow('${s.id}','on',this.checked)"><b>${E(s.name)}</b> <span class="small muted">${pool(s).length} available</span></label>
     ${r.on?`<div class="grid"><div><label>Number of questions</label><input class="aiTCount" data-subject="${s.id}" type="number" min="1" value="${r.count}" onchange="aisseeRow('${s.id}','count',this.value)"></div>
       <div><label>Lesson / year</label><select class="aiTLesson" data-subject="${s.id}" onchange="aisseeRow('${s.id}','lesson',this.value)">${lessonOptions(s.id,r.lesson,'All lessons')}</select></div>
+      <div><label>Group / Topic</label>${topicPicker('aisseeRow',s,r.topics)}</div>
       ${isLanguage(s)?`<div><label>Language of this section</label><select id="aiTLangPart" onchange="aisseeLangPart(this.value)">${['EN','AS'].map(v=>`<option value="${v}" ${v===S.P.langPart?'selected':''}>${LANG_NAMES[v]}</option>`).join('')}</select></div>`:''}</div>`:''}</div>`;}).join('');
 }
 function clearPreview(){S.draft=null;if($('aiDraft'))$('aiDraft').innerHTML='';if($('aiOmr'))$('aiOmr').innerHTML='';}
@@ -518,6 +556,7 @@ function setYear(year){
   S.subjects.forEach(s=>{
     const r=S.P.rows[s.id];r.chosen=[];
     if(!year){r.lesson='';return;}
+    r.topics=[];
     const l=S.lessons.find(x=>x.subject_id===s.id&&x.name===year&&norm(lesson(x.parent_id)?.name)==='previous year papers');
     r.lesson=l?l.id:'';
     const n=l?pool(s).length:0;
@@ -723,17 +762,17 @@ async function deleteTest(id){
 
 // Shared with aissee-omr.js
 window.__aissee={S,cfg,t,E,math,must,fetchAll,chunks,page,back,textFor,hasLang,shuffle,guard,LETTERS,LANG_NAMES,
-  load,loadClasses,loadStudents,lessonOptions,lessonPath,typeset,paperHead,HEAD_CSS,FOOTER,isLanguage,secLang,inLesson,testForm,drawStudents,drawSubjects,drawPicker,pick};
+  load,loadClasses,loadStudents,lessonOptions,lessonPath,typeset,paperHead,HEAD_CSS,FOOTER,isLanguage,secLang,inLesson,inTopics,topicPicker,topicOptions,topicsOf,groupsOf,topicPath,topicCount,isTopicLesson,lesson,subject,norm,printOf,fingerprint,uploadPicture,testForm,drawStudents,drawSubjects,drawPicker,pick};
 Object.assign(window,{
   aisseeHome:guard(home),aisseeNewSubject:newSubject,aisseeSubject:subjectPage,aisseeSaveSubject:guard(saveSubject),aisseeDeleteSubject:guard(deleteSubject),
   aisseeAddLesson:guard(addLesson),aisseeRenameLesson:guard(renameLesson),aisseeDeleteLesson:guard(deleteLesson),
-  aisseeQuestionForm:questionForm,aisseeFormSubject:()=>{$('aiQLesson').innerHTML=lessonOptions($('aiQSubject').value,'','— None —')},
+  aisseeQuestionForm:questionForm,aisseeFormSubject:()=>{const v=$('aiQSubject').value;$('aiQLesson').innerHTML=lessonOptions(v,'','— None —');if($('aiQTopic'))$('aiQTopic').innerHTML=topicOptions(v,'','— No topic yet —')},
   aisseeRemoveImage:btn=>{S.editImage=null;btn.parentElement.remove()},aisseeSaveQuestion:guard(saveQuestion),
   aisseeBank:bank,aisseeFilter:setFilter,aisseeDeleteQuestion:guard(deleteQuestion),
   aisseeBulk:bulk,aisseeTemplate:template,aisseeReadExcel:readExcel,aisseePictures:guard(readPictures),aisseeImport:guard(importRows),
   aisseeTestForm:guard(testForm),aisseePick:pick,aisseePickAgain:pickAgain,aisseePrint:printPaper,aisseeAssign:guard(assign),
   aisseeKind:setKind,aisseeLang:setLang,aisseeLangPart:setLangPart,aisseeStudent:guard(toggleStudent),aisseeGroup:guard(toggleGroup),aisseeAll:guard(toggleAll),
-  aisseeFind:v=>{S.P.find=v;drawStudents()},aisseeRow:setRow,aisseeHide:guard(setHide),aisseeYear:setYear,aisseeTab:id=>{S.P.tab=id;drawPicker()},
+  aisseeFind:v=>{S.P.find=v;drawStudents()},aisseeRow:setRow,aisseeTopicTick:topicTick,aisseeTopicOpen:(k,o)=>{(S.topicOpen=S.topicOpen||new Set())[o?'add':'delete'](k)},aisseeTopicClear:(fn,sid)=>window[fn](sid,'topics',[]),aisseeHide:guard(setHide),aisseeYear:setYear,aisseeTab:id=>{S.P.tab=id;drawPicker()},
   aisseeQFind:v=>{S.P.qfind=v;drawPicker()},aisseeChoose:chooseQuestion,aisseeSwap:swapQuestion,aisseeRemove:removeQuestion,aisseeCopy:otherCopy,
   aisseeTests:guard(tests),aisseeResults:guard(results),aisseeExport:exportResults,aisseeDeleteTest:guard(deleteTest)
 });

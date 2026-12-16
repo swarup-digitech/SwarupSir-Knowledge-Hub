@@ -3,7 +3,7 @@
 (function(){
 'use strict';
 const A=window.__aissee;
-const {S,t,E,math,page,back,must,fetchAll,LANG_NAMES,hasLang,shuffle,guard,LETTERS,cfg,lessonOptions,lessonPath,inLesson,isLanguage,paperHead,HEAD_CSS,FOOTER,typeset,load}=A;
+const {inTopics,topicPicker,S,t,E,math,page,back,must,fetchAll,LANG_NAMES,hasLang,shuffle,guard,LETTERS,cfg,lessonOptions,lessonPath,inLesson,isLanguage,paperHead,HEAD_CSS,FOOTER,typeset,load}=A;
 const $=id=>document.getElementById(id);
 const P={rows:{},o:{},made:false,pickMode:false,find:{}};
 const qOf=id=>S.questions.find(q=>q.id===id);
@@ -11,7 +11,7 @@ const both=()=>!!cfg().assamese;
 const message=m=>`<div class="notice">${m}</div>`;
 
 function defaults(){
-  P.rows=Object.fromEntries(S.subjects.map(s=>[s.id,{on:s.question_count>0,count:Math.min(10,s.question_count||10),lesson:'',part:'EN',chosen:[]}]));
+  P.rows=Object.fromEntries(S.subjects.map(s=>[s.id,{on:s.question_count>0,count:Math.min(10,s.question_count||10),lesson:'',topics:[],part:'EN',chosen:[]}]));
   P.o={title:'',lang:both()?'BOTH':'EN',needBoth:both(),mode:'random',marks:true,sheet:false,sets:true,font:'12',newpage:false,shuffleOpt:false};
   P.made=false;P.find={};
 }
@@ -20,7 +20,7 @@ const rowOn=()=>S.subjects.filter(s=>P.rows[s.id].on);
 function pool(s){
   const r=P.rows[s.id];
   return S.questions.filter(q=>{
-    if(q.subject_id!==s.id||!inLesson(q,r.lesson))return false;
+    if(q.subject_id!==s.id||!inLesson(q,r.lesson)||!inTopics(q,r.topics))return false;
     const L=P.o.lang;
     if(isLanguage(s))return hasLang(q,L==='BOTH'?r.part:L);        // Language part: English part or Assamese part
     if(L!=='BOTH')return hasLang(q,L);
@@ -48,11 +48,12 @@ function draw(){
    ${chk('sets','Make 4 sets (A, B, C, D): same questions, different order. An Excel answer sheet is prepared.',o.sets)}
    <div class="small muted">The answers are not printed on the question paper.</div>
   </div></div>
-  <div class="card"><h2>2. Subjects</h2><div style="overflow:auto"><table><thead><tr><th>Use</th><th>Subject</th><th>Questions</th><th>Lesson</th><th>Available</th></tr></thead><tbody>
+  <div class="card"><h2>2. Subjects</h2><div style="overflow:auto"><table><thead><tr><th>Use</th><th>Subject</th><th>Questions</th><th>Lesson</th><th>Group / Topic</th><th>Available</th></tr></thead><tbody>
   ${S.subjects.map(s=>{const r=P.rows[s.id];return `<tr><td><input type="checkbox" style="width:22px;height:22px" ${r.on?'checked':''} onchange="aisseePracticeRow('${s.id}','on',this.checked)"></td>
     <td><b>${E(s.name)}</b>${isLanguage(s)&&P.o.lang==='BOTH'?`<br><select style="width:auto" onchange="aisseePracticeRow('${s.id}','part',this.value)"><option value="EN" ${r.part==='EN'?'selected':''}>English language part</option><option value="AS" ${r.part==='AS'?'selected':''}>Assamese language part</option></select>`:''}</td>
     <td><input type="number" min="1" max="200" style="width:80px" value="${r.count}" onchange="aisseePracticeRow('${s.id}','count',this.value)"></td>
     <td><select onchange="aisseePracticeRow('${s.id}','lesson',this.value)">${lessonOptions(s.id,r.lesson,'All lessons')}</select></td>
+    <td style="min-width:190px">${topicPicker('aisseePracticeRow',s,r.topics)}</td>
     <td id="apAv_${s.id}">${pool(s).length}</td></tr>`}).join('')}
   </tbody></table></div>
   <div class="actions" style="margin-top:10px"><button onclick="aisseePracticeMake()">${o.mode==='manual'?'☑ Choose questions':'🎲 Make question list'}</button></div></div>
@@ -65,7 +66,7 @@ function opt(k,v){P.o[k]=v;if(['needBoth','mode','lang','sets'].includes(k)){P.m
 function row(id,k,v){
   const r=P.rows[id];
   r[k]=k==='on'?!!v:k==='count'?Math.max(1,Math.min(200,Number(v)||1)):v;
-  if(k==='lesson'||k==='part'){r.chosen=[];P.made=false;draw()}
+  if(k==='lesson'||k==='part'||k==='topics'){r.chosen=[];P.made=false;draw()}
 }
 
 /* ---------- 3. choose questions ---------- */
