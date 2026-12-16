@@ -114,6 +114,7 @@ async function home(level){
     <button onclick="aisseeTestForm('MOCK')" style="background:#b45309">📝 Create Mock Test</button>
     <button onclick="aisseeTestForm('PRACTICE')">+ Practice Assignment</button>
     <button onclick="aisseeTests()">📊 Tests & Results</button>
+    <button onclick="aisseePractice()" style="background:#0369a1">🖨 Practice Paper</button>
     <button onclick="aisseeOmr()" style="background:#0f766e">🧾 OMR Exams</button>
     <button onclick="aisseeDiscussPick()" style="background:#6d28d9">📽 Discuss PDF</button>
     <button onclick="aisseeErrorBank()" style="background:#b91c1c">⚠ Error Bank</button>
