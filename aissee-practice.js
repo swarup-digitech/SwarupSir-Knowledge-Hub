@@ -12,7 +12,7 @@ const message=m=>`<div class="notice">${m}</div>`;
 
 function defaults(){
   P.rows=Object.fromEntries(S.subjects.map(s=>[s.id,{on:s.question_count>0,count:Math.min(10,s.question_count||10),lesson:'',part:'EN',chosen:[]}]));
-  P.o={title:'',lang:both()?'BOTH':'EN',needBoth:both(),mode:'random',marks:true,sheet:false,key:true,expl:false,font:'12',newpage:false,shuffleOpt:false};
+  P.o={title:'',lang:both()?'BOTH':'EN',needBoth:both(),mode:'random',marks:true,sheet:false,sets:true,font:'12',newpage:false,shuffleOpt:false};
   P.made=false;P.find={};
 }
 const rowOn=()=>S.subjects.filter(s=>P.rows[s.id].on);
@@ -45,8 +45,8 @@ function draw(){
    ${chk('marks','Show the marks of each subject',o.marks)}
    ${chk('newpage','Start every subject on a new page',o.newpage)}
    ${chk('sheet','Add Name / Roll No / Date lines',o.sheet)}
-   ${chk('key','Add the answer key on the last page',o.key)}
-   ${chk('expl','…and include explanations in the key',o.expl)}
+   ${chk('sets','Make 4 sets (A, B, C, D): same questions, different order. An Excel answer sheet is prepared.',o.sets)}
+   <div class="small muted">The answers are not printed on the question paper.</div>
   </div></div>
   <div class="card"><h2>2. Subjects</h2><div style="overflow:auto"><table><thead><tr><th>Use</th><th>Subject</th><th>Questions</th><th>Lesson</th><th>Available</th></tr></thead><tbody>
   ${S.subjects.map(s=>{const r=P.rows[s.id];return `<tr><td><input type="checkbox" style="width:22px;height:22px" ${r.on?'checked':''} onchange="aisseePracticeRow('${s.id}','on',this.checked)"></td>
@@ -61,7 +61,7 @@ function draw(){
 }
 const chk=(k,label,v)=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input type="checkbox" style="width:22px;height:22px" ${v?'checked':''} onchange="aisseePracticeOpt('${k}',this.checked)"> ${label}</label>`;
 
-function opt(k,v){P.o[k]=v;if(['needBoth','mode','lang'].includes(k)){P.made=false;draw()}}
+function opt(k,v){P.o[k]=v;if(['needBoth','mode','lang','sets'].includes(k)){P.made=false;draw()}}
 function row(id,k,v){
   const r=P.rows[id];
   r[k]=k==='on'?!!v:k==='count'?Math.max(1,Math.min(200,Number(v)||1)):v;
@@ -96,15 +96,18 @@ function drawOut(){
        return `<h3>${E(s.name)} <span class="small muted">— ${r.chosen.length} chosen of ${list.length}</span></h3>
         <input placeholder="Search in ${E(s.name)}…" value="${E(P.find[s.id]||'')}" onchange="aisseePracticeFind('${s.id}',this.value)" style="max-width:340px">
         <div style="max-height:320px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;margin-top:6px">${shown.map(q=>`<label style="display:flex;gap:8px;padding:6px 8px;border-bottom:1px solid #e2e8f0;cursor:pointer"><input type="checkbox" style="width:20px;height:20px;flex:none" ${ch.has(q.id)?'checked':''} onchange="aisseePracticeTick('${s.id}','${q.id}',this.checked)"><span class="small">${E(qText(q,'EN').slice(0,160))}${q.lesson_id?` <span class="muted">· ${E(lessonPath(q.lesson_id))}</span>`:''}</span></label>`).join('')||'<div class="muted" style="padding:8px">No questions.</div>'}</div>`}).join('')}
-     <div class="actions" style="margin-top:10px"><button onclick="aisseePracticePrint(false)" ${total?'':'disabled'}>🖨 Print Practice Paper</button></div></div>`;
+     <div class="actions" style="margin-top:10px">${printBtns(total)}</div></div>`;
     return;
   }
   $('apOut').innerHTML=`<div class="card"><h2>3. Question list <span class="small muted">(${total} questions · ${marks} marks)</span></h2>
-    <div class="actions"><button onclick="aisseePracticePrint(false)">🖨 Print Practice Paper</button><button class="secondary" onclick="aisseePracticeMake()">↻ Pick again</button></div>
+    <div class="actions">${printBtns(total)}<button class="secondary" onclick="aisseePracticeMake()">↻ Pick again</button></div>
     ${subs.map(s=>{const r=P.rows[s.id];return `<h3>${E(s.name)} (${r.chosen.length})</h3>${r.chosen.map((id,i)=>{const q=qOf(id);if(!q)return '';return `<div class="student-card" style="border-bottom:1px solid #e2e8f0;padding:6px 0">
       <b>${i+1}.</b> <span class="small">${E(qText(q,'EN').slice(0,200))}</span>${P.o.lang==='BOTH'&&t(q.question_as)&&t(q.question_en)?`<div class="small muted">${E(qText(q,'AS').slice(0,200))}</div>`:''}
       <div class="actions"><button class="secondary" onclick="aisseePracticeSwap('${s.id}','${id}')">Replace</button><button class="danger" onclick="aisseePracticeDrop('${s.id}','${id}')">Remove</button></div></div>`}).join('')}`}).join('')}</div>`;
 }
+const printBtns=total=>P.o.sets
+  ?`<button onclick="aisseePracticePrint('ALL')" ${total?'':'disabled'}>🖨 Print all 4 sets</button>${['A','B','C','D'].map(l=>`<button class="secondary" onclick="aisseePracticePrint('${l}')" ${total?'':'disabled'}>Set ${l}</button>`).join('')}<button class="secondary" onclick="aisseePracticeExcel()" ${total?'':'disabled'}>⬇ Answer Sheet (Excel)</button><button class="secondary" onclick="aisseePracticeReroll()">🔀 New random order</button>`
+  :`<button onclick="aisseePracticePrint('ONE')" ${total?'':'disabled'}>🖨 Print Practice Paper</button><button class="secondary" onclick="aisseePracticeExcel()" ${total?'':'disabled'}>⬇ Answer Sheet (Excel)</button>`;
 function tick(sid,id,on){
   const r=P.rows[sid];r.chosen=on?[...new Set([...r.chosen,id])]:r.chosen.filter(x=>x!==id);drawOut();
 }
@@ -180,14 +183,67 @@ function openDoc(html){
 function cfgFromPractice(){
   const subs=rowOn().filter(s=>P.rows[s.id].chosen.length);
   if(!subs.length)return null;
-  return {title:t($('apTitle')?.value)||t(P.o.title)||'Practice Paper',lang:both()?P.o.lang:'EN',assamese:both(),marksOn:P.o.marks,newpage:P.o.newpage,sheet:P.o.sheet,key:P.o.key,expl:P.o.expl,font:P.o.font,
+  return {title:t($('apTitle')?.value)||t(P.o.title)||'Practice Paper',lang:both()?P.o.lang:'EN',assamese:both(),marksOn:P.o.marks,newpage:P.o.newpage,sheet:P.o.sheet,key:false,expl:false,font:P.o.font,
     subs:subs.map(s=>({name:s.name,marks_each:Number(s.marks_each||1),part:isLanguage(s)?P.rows[s.id].part:'',items:P.rows[s.id].chosen.map(qOf).filter(Boolean)}))};
 }
-async function printPaper(){
-  const cfg=cfgFromPractice();
+/* ----- sets: same questions, different order inside every subject ----- */
+function shufflePerm(n,avoid){
+  let a;for(let k=0;k<30;k++){a=shuffle([...Array(n).keys()]);if(n<2||!avoid.some(b=>b.join()===a.join()))break}return a;
+}
+function makePerms(cfg){
+  const perms={A:cfg.subs.map(x=>[...Array(x.items.length).keys()])};
+  ['B','C','D'].forEach(L=>{perms[L]=cfg.subs.map((x,i)=>shufflePerm(x.items.length,Object.values(perms).map(p=>p[i])))});
+  return perms;
+}
+function forSet(cfg,L){
+  const c=snap(cfg);c.set=L;c.key=false;c.keyOnly=false;
+  if(cfg.perms&&cfg.perms[L])c.subs=cfg.subs.map((x,i)=>({...x,items:cfg.perms[L][i].map(k=>x.items[k])}));
+  return c;
+}
+function cfgReady(){
+  const cfg=cfgFromPractice();if(!cfg)return null;
+  cfg.key=false;
+  if(P.o.sets){const sig=JSON.stringify(cfg.subs.map(x=>x.items.map(q=>q.id)));if(P.setSig!==sig||!P.perms){P.perms=makePerms(cfg);P.setSig=sig;P.savedId=null}cfg.perms=P.perms}
+  return cfg;
+}
+async function printPaper(which){
+  const cfg=cfgReady();
   if(!cfg)return notify('Choose some questions first.');
-  openDoc(buildHtml(cfg));
+  if(cfg.perms){
+    const list=which==='ALL'||!which?['A','B','C','D']:[which];
+    openDoc(buildMany(list.map(L=>forSet(cfg,L))));
+  }else openDoc(buildHtml(cfg));
   await savePaper('PRACTICE',cfg,P);
+}
+function buildMany(list){
+  if(list.length===1)return buildHtml(list[0]);
+  const parts=list.map(c=>buildHtml(c));
+  const css=parts[0].split('<style>')[1].split('</style>')[0];
+  const bodies=parts.map((h,i)=>`<section style="${i?'break-before:page':''}">${h.split('</style>')[1].split('<script>window.MathJax')[0]}</section>`);
+  return `<!doctype html><meta charset="utf-8"><title>${E(list[0].title)}</title><style>${css}</style>${bodies.join('')}<script>window.MathJax`+parts[0].split('<script>window.MathJax')[1];
+}
+/* Excel answer sheet: answers of every set + which question of Set A each position is */
+async function answerExcel(cfg,title){
+  if(typeof skhLib==='function')await skhLib('xlsx');
+  if(!window.XLSX)return notify('Excel library did not load. Check internet and try again.');
+  const sets=cfg.perms?['A','B','C','D']:['A'],per={};
+  sets.forEach(L=>{per[L]=forSet(cfg,L)});
+  const key=[],map=[];let no=0;
+  cfg.subs.forEach((sub,si)=>sub.items.forEach((_,pos)=>{
+    no++;const row={'Q No':no,'Subject':sub.name,'Marks':Number(sub.marks_each||1)},m={'Q No':no,'Subject':sub.name};
+    sets.forEach(L=>{const q=per[L].subs[si].items[pos];row['Set '+L]=q.correct_option||'';
+      const a=cfg.subs[si].items.indexOf(q)+1+cfg.subs.slice(0,si).reduce((n,x)=>n+x.items.length,0);m['Set '+L+' = Set A Q#']=a;});
+    key.push(row);map.push(m);
+  }));
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(key),'Answer Key');
+  if(sets.length>1)XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(map),'Question Map');
+  XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet([{Paper:title||cfg.title,'Printed on':new Date().toLocaleDateString('en-IN'),Sets:sets.join(', '),Questions:no}]),'Info');
+  XLSX.writeFile(wb,'Answer_Sheet_'+(title||cfg.title||'Practice').replace(/[^\w.-]+/g,'_')+'.xlsx');
+}
+async function practiceExcel(){
+  const cfg=cfgReady();if(!cfg)return notify('Choose some questions first.');
+  await answerExcel(cfg);await savePaper('PRACTICE',cfg,P);
 }
 
 /* ---------- saved papers (question paper + answer key can be printed again later) ---------- */
@@ -216,16 +272,20 @@ async function savedList(){
    ${rows.map(r=>{const c=r.config||{};const langs=cfg0().assamese?`<select id="svL_${r.id}" style="width:auto"><option value="">As saved (${LANG_NAMES[c.lang]||'English'})</option><option value="BOTH">English + Assamese</option><option value="EN">English only</option><option value="AS">Assamese only</option></select>`:'';
      return `<div class="student-card"><b>${E(r.title)}</b>
      <div class="small muted">${r.kind==='PRACTICE'?'Practice paper':'Test paper'} · ${r.total_questions} questions · ${r.total_marks} marks · ${new Date(r.created_at).toLocaleString('en-IN')}</div>
-     <div class="actions" style="align-items:center">${langs}<button onclick="aisseeSavedPrint('${r.id}',false)">🖨 Question Paper</button><button class="secondary" onclick="aisseeSavedPrint('${r.id}',true)">🔑 Answer Key</button><button class="danger" onclick="aisseeSavedDelete('${r.id}')">🗑 Delete</button></div></div>`}).join('')||'<p class="muted">No saved papers yet. Print a paper and it will appear here.</p>'}</div>`);
+     <div class="actions" style="align-items:center">${langs}${c.perms?`<select id="svS_${r.id}" style="width:auto"><option value="ALL">All 4 sets</option>${['A','B','C','D'].map(l=>`<option value="${l}">Set ${l}</option>`).join('')}</select>`:''}<button onclick="aisseeSavedPrint('${r.id}',false)">🖨 Question Paper</button><button class="secondary" onclick="aisseeSavedExcel('${r.id}')">⬇ Answer Sheet (Excel)</button><button class="secondary" onclick="aisseeSavedPrint('${r.id}',true)">🔑 Answer Key</button><button class="danger" onclick="aisseeSavedDelete('${r.id}')">🗑 Delete</button></div></div>`}).join('')||'<p class="muted">No saved papers yet. Print a paper and it will appear here.</p>'}</div>`);
 }
 const cfg0=cfg;
 function savedPrint(id,keyOnly){
   const r=(window.__savedRows||[]).find(x=>x.id===id);if(!r)return;
   const c=snap(r.config),l=document.getElementById('svL_'+id)?.value;
   if(l)c.lang=l;
+  const sv=document.getElementById('svS_'+id)?.value;
+  if(c.perms&&!keyOnly){openDoc(buildMany((sv==='ALL'||!sv?['A','B','C','D']:[sv]).map(L=>forSet(c,L))));return}
   c.keyOnly=!!keyOnly;
+  if(c.perms&&sv&&sv!=='ALL')return openDoc(buildHtml({...forSet(c,sv),keyOnly:true}));
   openDoc(buildHtml(c));
 }
+async function savedExcel(id){const r=(window.__savedRows||[]).find(x=>x.id===id);if(r)await answerExcel(snap(r.config),r.title)}
 async function savedDelete(id){
   if(!confirm('Delete this saved paper and its answer key?'))return;
   await must(sb.from('aissee_saved_papers').delete().eq('id',id));await savedList();
@@ -233,8 +293,8 @@ async function savedDelete(id){
 A.buildPaperHtml=buildHtml;A.openPaperDoc=openDoc;A.savePaper=savePaper;
 
 Object.assign(window,{
-  aisseeSaved:guard(savedList),aisseeSavedPrint:savedPrint,aisseeSavedDelete:guard(savedDelete),aisseePractice:guard(practice),aisseePracticeOpt:opt,aisseePracticeRow:row,aisseePracticeMake:make,aisseePracticeTick:tick,
-  aisseePracticeSwap:swap,aisseePracticeDrop:drop,aisseePracticePrint:printPaper,
+  aisseeSaved:guard(savedList),aisseeSavedPrint:savedPrint,aisseeSavedExcel:guard(savedExcel),aisseeSavedDelete:guard(savedDelete),aisseePractice:guard(practice),aisseePracticeOpt:opt,aisseePracticeRow:row,aisseePracticeMake:make,aisseePracticeTick:tick,
+  aisseePracticeSwap:swap,aisseePracticeDrop:drop,aisseePracticePrint:printPaper,aisseePracticeExcel:guard(practiceExcel),aisseePracticeReroll:()=>{P.setSig=null;P.perms=null;notify('New random order will be used when you print.')},
   aisseePracticeFind:(sid,v)=>{P.find[sid]=v;drawOut()}
 });
 })();
