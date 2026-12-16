@@ -115,6 +115,7 @@ async function home(level){
     <button onclick="aisseeTestForm('PRACTICE')">+ Practice Assignment</button>
     <button onclick="aisseeTests()">📊 Tests & Results</button>
     <button onclick="aisseePractice()" style="background:#0369a1">🖨 Practice Paper</button>
+    <button onclick="aisseeSaved()" style="background:#475569">📁 Saved Papers</button>
     <button onclick="aisseeOmr()" style="background:#0f766e">🧾 OMR Exams</button>
     <button onclick="aisseeDiscussPick()" style="background:#6d28d9">📽 Discuss PDF</button>
     <button onclick="aisseeErrorBank()" style="background:#b91c1c">⚠ Error Bank</button>
@@ -622,27 +623,21 @@ function otherCopy(lang){
 }
 // Heading and first-page footer used on every printed AISSEE paper.
 const FOOTER="Swarup Sir's Knowledge Hub, Ph: 98643-90279";
-const HEAD_CSS=`.head{display:grid;grid-template-columns:26mm 1fr 26mm;align-items:center;text-align:center;font-family:'Times New Roman','Liberation Serif',serif}
-  .head .brand{font-size:27px;font-weight:700;line-height:1.2}.head .exam{font-size:12.5pt;font-weight:700;margin-top:4px}
-  .head .date{align-self:start;text-align:left;font:11pt Arial;line-height:1.5}.head .title{font-size:14pt;font-weight:700;margin-top:7px;text-transform:uppercase}
+const HEAD_CSS=`.head{display:grid;grid-template-columns:24mm 1fr 24mm;align-items:center;text-align:center;font-family:'Times New Roman','Liberation Serif',serif}
+  .head .brand{font-size:22px;font-weight:700;line-height:1.2}.head .exam{font-size:10.5pt;font-weight:700;margin-top:2px;white-space:nowrap}
+  .head .date{align-self:start;text-align:left;font:10pt Arial;line-height:1.3}.head .title{font-size:13pt;font-weight:700;margin-top:3px;text-transform:uppercase}
   .head .set{justify-self:end;width:20mm;border:2px solid #000;font:11px Arial;padding:3px 0}.head .set b{display:block;font-size:24px}`;
 // The date printed is the day the paper is printed.
 const printDate=()=>{const d=new Date();return [d.getDate(),d.getMonth()+1].map(n=>String(n).padStart(2,'0')).join('-')+'-'+d.getFullYear();};
 const paperHead=(set,title)=>`<div class="head"><div class="date">Exam Date:<br><b>${printDate()}</b></div><div><div class="brand">Swarup Sir's Knowledge Hub</div><div class="exam">ALL INDIA SAINIK SCHOOL ENTRANCE EXAM (AISSEE) for ${S.level===9?'IX':'VI'}</div><div class="title">${E(t(title).replace(/\s*\((English|Assamese)\)$/,''))}</div></div>${set?`<div class="set">SET<b>${set}</b></div>`:'<div></div>'}</div>`;
 function printPaper(keyOnly){
   const d=S.draft;if(!d)return notify('Preview the paper first.');
+  const A2=window.__aissee;if(!A2.buildPaperHtml)return notify('Please reload the page (Ctrl+Shift+R) and try again.');
   const title=t($('aiTTitle').value),minutes=S.P.kind==='MOCK'?Math.max(1,Number($('aiTTime').value)||cfg().minutes):null;
-  const w=window.open('','_blank');if(!w)return notify('Allow pop-ups to print.');
-  let n=0;
-  const body=d.sections.map(sec=>`<h2>${E(sec.subject.name)}</h2>`+sec.items.map(q=>{
-    const x=textFor(q,sec.lang);n++;
-    if(keyOnly)return `<span class="k">${n}. <b>${q.correct_option}</b></span>`;
-    return `<div class="q"><div><b>${n}.</b> <span class="p">${x.question==='[IMAGE QUESTION]'?'':math(x.question)}</span></div>${q.image_url?`<img src="${E(q.image_url)}"${x.question==='[IMAGE QUESTION]'?' class="whole"':''}>`:''}<div class="o">${LETTERS.map(L=>`<div>(${L}) ${math(x[L])}</div>`).join('')}</div></div>`;
-  }).join('')).join('');
-  w.document.write(`<!doctype html><meta charset="utf-8"><title>${E(title)}</title><style>body{font-family:'Noto Sans Bengali',Arial,sans-serif;font-size:12.5pt;margin:24px}h1,h2{text-align:center;margin:8px}h2{font-size:13pt}.q{break-inside:avoid;margin:12px 0}.p{white-space:pre-wrap}img{max-width:55%;max-height:42mm}img.whole{max-width:90%;max-height:80mm}.o{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:4px 0 0 24px}.k{display:inline-block;width:80px;margin:3px 0}@page{margin:12mm 11mm 14mm}@page :first{@bottom-center{content:"${FOOTER}";font:700 11px Arial}}${HEAD_CSS}</style>
-  ${paperHead('',title)}<p style="text-align:center;border-top:1.5px solid #000;padding-top:4px">${keyOnly?'<b>Answer Key</b> · ':''}Questions: ${d.total} · Marks: ${d.marks}${minutes?` · Time: ${minutes} minutes`:''} · Medium: ${LANG_NAMES[d.lang]}</p>${body}
-  <script>window.MathJax={startup:{pageReady:()=>MathJax.startup.defaultPageReady().then(()=>print())}}<\/script><script src="https://cdn.jsdelivr.net/npm/mathjax@3.2.2/es5/tex-chtml.js"><\/script>`);
-  w.document.close();
+  const pc={title,lang:cfg().assamese?d.lang:'EN',assamese:!!cfg().assamese,minutes,font:'12',marksOn:true,key:false,keyOnly:!!keyOnly,
+    subs:d.sections.map(sec=>({name:sec.subject.name,marks_each:Number(sec.subject.marks_each||1),part:isLanguage(sec.subject)?sec.lang:'',items:sec.items}))};
+  A2.openPaperDoc(A2.buildPaperHtml(pc));
+  pc.keyOnly=false;A2.savePaper('TEST',pc,d);          // a copy is kept in Saved Papers
 }
 async function assign(){
   const d=S.draft;if(!d||d.assigned)return;

@@ -359,8 +359,8 @@ function loadTeacherApp(){
       s.src="teacher-app.js?v=97";
       s.onload=()=>{
         // AISSEE: own subjects, question bank, tests and results (optional)
-        const ai=document.createElement("script");ai.src="aissee.js?v=11";
-        ai.onload=()=>{const ao=document.createElement("script");ao.src="aissee-omr.js?v=8";document.head.appendChild(ao);const ap=document.createElement("script");ap.src="aissee-practice.js?v=1";document.head.appendChild(ap);};
+        const ai=document.createElement("script");ai.src="aissee.js?v=12";
+        ai.onload=()=>{const ao=document.createElement("script");ao.src="aissee-omr.js?v=9";document.head.appendChild(ao);const ap=document.createElement("script");ap.src="aissee-practice.js?v=2";document.head.appendChild(ap);};
         document.head.appendChild(ai);
         // V15: Custom Adaptive Assignment module (optional — teacher tools still work without it)
         const c=document.createElement("script");

@@ -154,14 +154,14 @@ function printSet(letter){
   });
   const code=`${x.code}-${letter}`;
   w.document.write(`<!doctype html><meta charset="utf-8"><title>${E(x.title)} — Set ${letter}</title>
-  <style>@page{size:A4;margin:12mm 11mm 14mm;@bottom-center{content:"${code} · Page " counter(page);font-size:9px}}
+  <style>@page{size:A4;margin:6mm 7mm 9mm;@bottom-center{content:"${code} · Page " counter(page);font-size:9px}}
   @page :first{@bottom-center{content:"${A.FOOTER}";font:700 11px Arial}@bottom-right{content:"${code} · Page 1";font-size:9px}}
   ${A.HEAD_CSS}
-  body{font-family:'Noto Sans Bengali','Nirmala UI',Arial,sans-serif;font-size:12.5pt;line-height:1.4;margin:0}
+  body{font-family:'Noto Sans Bengali','Nirmala UI',Arial,sans-serif;font-size:12pt;line-height:1.25;margin:0}
     .meta{display:flex;justify-content:space-between;border-top:1.5px solid #000;border-bottom:1.5px solid #000;padding:3px 0;margin:6px 0;font-size:10.5pt;gap:8px;white-space:nowrap}
   .who{display:flex;gap:20px;margin:10px 0}.ins{border:1px solid #888;padding:5px 9px;margin-bottom:8px}
-  .cols{column-count:2;column-gap:9mm;column-rule:1px solid #999}h2{column-span:all;text-align:center;font-size:13pt;margin:8px 0;break-after:avoid}
-  .q{break-inside:avoid;margin:0 0 9px}.p{white-space:pre-wrap}img{width:72%;max-height:42mm;object-fit:contain;display:block;margin:3px auto}img.whole{width:auto;max-width:100%;max-height:80mm}
+  .cols{column-count:2;column-gap:8mm;column-rule:1px solid #999}h2{column-span:all;text-align:center;font-size:12.5pt;margin:5px 0;break-after:avoid}
+  .q{break-inside:avoid;margin:0 0 5px}.p{white-space:pre-wrap}img{width:72%;max-height:42mm;object-fit:contain;display:block;margin:3px auto}img.whole{width:auto;max-width:100%;max-height:80mm}
   .pass{column-span:all;text-align:center;break-inside:avoid;margin:6px 0}.pass img{width:72%;max-height:115mm}.pass p{font-weight:700;margin:3px}
   .o{display:grid;grid-template-columns:1fr 1fr;gap:1px 8px;margin:2px 0 0 18px}.o.one{grid-template-columns:1fr}</style>
   ${A.paperHead(letter,x.title)}
