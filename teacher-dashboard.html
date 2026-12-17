@@ -1909,7 +1909,7 @@ async function generateBankPaper(){
   gpFixedIds=new Set();
   gpSelectedChapterIds=new Set();
   gpChapterRangeValues={};
-  document.getElementById('app').innerHTML=`${header('📄 Generate Question Paper')}
+  document.getElementById('app').innerHTML=`${header('📄 Generate Question Paper')}${typeof gpTabsHtml==='function'?gpTabsHtml('full'):''}
   <div class="card"><div class="grid">
    <div><label>Paper Title</label><input id="gpTitle" placeholder="e.g. Mathematics Unit Test"></div>
    <div><label>Class</label><input id="gpClass" placeholder="e.g. VI"></div>
@@ -3127,4 +3127,4 @@ async function ddCreate0(){
 }
 
 </script><script src="end-session.js?v=2"></script><script src="school-enrolment.js?v=2"></script>
-<script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script><script src="school-previous-knowledge.js?v=9"></script></body></html>
+<script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script><script src="school-previous-knowledge.js?v=9"></script><script src="class-test.js?v=1"></script></body></html>
