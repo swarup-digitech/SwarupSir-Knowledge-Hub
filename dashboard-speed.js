@@ -55,6 +55,26 @@ if(typeof _fetch==='function')window.fetch=function(){
   p.then(done,done);return p;
 };
 
+/* 6. Previous-knowledge Test module (73 KB) is fetched the first time it is opened */
+(function(){
+  let loading=null;
+  const stub=function(){
+    const args=arguments;
+    if(!loading)loading=new Promise((ok,no)=>{
+      const sc=document.createElement('script');sc.src='school-previous-knowledge.js?v=9';
+      sc.onload=ok;sc.onerror=()=>{loading=null;no(new Error('Could not load the Previous-knowledge Test. Check your internet connection and try again.'))};
+      document.head.appendChild(sc);
+    });
+    return loading.then(()=>{
+      const real=window.pkHub;                       // the module has now replaced this stub
+      if(real===stub)throw new Error('Previous-knowledge Test did not load.');
+      guard('pkHub','Opening Previous-knowledge Test…',['xlsx']); // keep the loading bar for the next opens
+      return real.apply(this,args);
+    });
+  };
+  window.pkHub=stub;
+})();
+
 /* screen openers: bar at once, repeat clicks ignored, wait for dashboard data, warm the library the screen needs */
 const SCREENS=[
  ['questionBankHome','Opening Question Bank…',['xlsx']],['generateBankPaper','Opening Generate Paper…',['xlsx']],['classTestHome','Opening Class Test…',[]],

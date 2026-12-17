@@ -975,7 +975,7 @@ async function gpRefreshFixedList(){
   const root=document.getElementById('gpFixedList');
   if(root){
     await new Promise(r=>requestAnimationFrame(r));
-    try{await qbTypeset(root);}catch(e){console.warn('Fixed-question MathJax:',e);}
+    try{await qbTypesetLazy(root,'.gp-fixed-item');}catch(e){console.warn('Fixed-question MathJax:',e);}
   }
 }
 function gpToggleFixed(id,on){if(on)gpFixedIds.add(id);else gpFixedIds.delete(id);const e=document.getElementById('gpFixedCount');if(e)e.textContent=gpFixedIds.size+' fixed question(s) selected.'}
@@ -1186,7 +1186,7 @@ function qbRenderTable(keepPage){
     // Render the dynamic table first, then typeset its LaTeX. The explicit
     // delay prevents the browser from displaying raw \( ... \) source when
     // MathJax scans the DOM before the table has been committed.
-    qbTypeset(table).catch(e=>{
+    qbTypesetLazy(table).catch(e=>{
       console.warn('School Question-bank MathJax:',e);
       // One delayed retry handles pages where the MathJax fallback script is
       // still initializing when the first question-bank render occurs.
@@ -1723,6 +1723,22 @@ function qbMathHtml(text){
   s=s.replace(/\\\$/g,'$');
   const safe=qbEsc(s).replace(/\n/g,'<br>');
   return safe.replace(/\\\((.*?)\\\)/gs,'\\($1\\)').replace(/\\\[(.*?)\\\]/gs,'\\[$1\\]');
+}
+// Speed: typeset only the rows that are on (or near) the screen; the rest are drawn as they scroll into view.
+let _qbIO=null,_qbLazyChain=Promise.resolve();
+async function qbTypesetLazy(root,selector){
+  const items=[...root.querySelectorAll(selector||'.qb-math-cell')];
+  if(items.length<=12||!('IntersectionObserver' in window))return qbTypeset(root);
+  let tries=0;while(!window.MathJax?.typesetPromise&&tries<200){await new Promise(r=>setTimeout(r,50));tries++}
+  if(!window.MathJax?.typesetPromise)throw new Error('MathJax did not load. Check the MathJax CDN/network connection.');
+  if(window.MathJax.startup?.promise)await window.MathJax.startup.promise;
+  if(_qbIO)_qbIO.disconnect();
+  const io=_qbIO=new IntersectionObserver(ents=>{
+    const vis=ents.filter(e=>e.isIntersecting).map(e=>e.target);
+    if(!vis.length)return;vis.forEach(t=>io.unobserve(t));
+    _qbLazyChain=_qbLazyChain.then(()=>window.MathJax.typesetPromise(vis.filter(t=>t.isConnected))).catch(e=>console.warn('Lazy MathJax:',e));
+  },{rootMargin:'700px 0px'});
+  items.forEach(t=>io.observe(t));
 }
 async function qbTypeset(root){
   let tries=0;
@@ -3159,5 +3175,5 @@ async function ddCreate0(){
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
-</script><script src="end-session.js?v=2"></script><script src="school-enrolment.js?v=2"></script>
-<script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script><script src="school-previous-knowledge.js?v=9"></script><script src="class-test.js?v=2"></script><script src="dashboard-speed.js?v=1"></script></body></html>
+</script><script src="end-session.js?v=2"></script><script src="school-enrolment.js?v=3"></script>
+<script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script><script src="class-test.js?v=2"></script><script src="dashboard-speed.js?v=3"></script></body></html>

@@ -9,3 +9,24 @@
 
 /*.webmanifest
   Cache-Control: public, max-age=86400
+
+# Dashboard scripts: reuse for 10 minutes, then show the saved copy at once while a fresh one is fetched.
+# IMPORTANT: when you change one of these files, also raise its ?v= number in teacher-dashboard.html.
+/common-ui.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/bulk-images.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/end-session.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/school-enrolment.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/school-performance.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/school-blueprint.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/school-previous-knowledge.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/class-test.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/dashboard-speed.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
