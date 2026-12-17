@@ -11,6 +11,7 @@ const say=m=>{try{notify(m)}catch(_){alert(m)}};
 const MM=96/25.4;            // CSS pixels per millimetre
 const PAGE_W=297,PAGE_H=209; // A4 landscape (1 mm less in height so that a sheet never spills onto a 2nd page)
 const MARGIN=6;              // mm, all four sides of each paper
+const FOOT='© Swarup Sir. Ph: 98643-90279';
 const ct={topics:new Set(),items:[],token:0,mode:'auto',sel:[]};
 
 /* ---------- tab bar shared with the Full Paper screen ---------- */
@@ -27,6 +28,7 @@ function ensureStyle(){
 .ct-sheet:last-child{break-after:auto;page-break-after:auto}
 .ct-half{flex:0 0 ${PAGE_W/2}mm;width:${PAGE_W/2}mm;height:${PAGE_H}mm;box-sizing:border-box;padding:${MARGIN}mm;display:flex;flex-direction:column;overflow:hidden;font-family:Georgia,"Times New Roman","Noto Sans Assamese","Nirmala UI",serif;color:#111;line-height:1.3}
 .ct-half+.ct-half{border-left:1px dashed #666}
+.ct-brand{text-align:center;font-weight:700;font-size:1.16em;letter-spacing:.1em;margin-bottom:.25em;white-space:nowrap}
 .ct-h1{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-weight:700;font-size:1.08em}
 .ct-h2{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:.84em;border-bottom:1.5px solid #111;padding:1px 0 3px;margin-bottom:4px}
 .ct-h2 .ct-topics{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -452,7 +454,7 @@ function headerHtml(first,marks,meta){
   const left=[meta.title,meta.cls?'Class '+meta.cls:'',meta.subj].filter(Boolean).join(' · ');
   const right=`FM ${marks}${meta.time?' · '+meta.time:''}`;
   const blanks='Name: ______________________ Roll: _____ Date: ________';
-  if(first)return `<div class="ct-h1"><span>${E(left)}</span><span style="white-space:nowrap">${E(right)}</span></div><div class="ct-h2"><span class="ct-topics">${E(meta.topics)}</span><span class="ct-blank">${blanks}</span></div>`;
+  if(first)return `<div class="ct-brand">SWARUP SIR’S KNOWLEDGE HUB</div><div class="ct-h1"><span>${E(left)}</span><span style="white-space:nowrap">${E(right)}</span></div><div class="ct-h2"><span class="ct-topics">${E(meta.topics)}</span><span class="ct-blank">${blanks}</span></div>`;
   return `<div class="ct-h2" style="margin-bottom:5px"><span class="ct-topics"><b>${E(left)}</b> (contd.)</span><span class="ct-blank">Name: ____________________ Roll: ____</span></div>`;
 }
 
@@ -465,7 +467,7 @@ async function layoutPaperRaw(items){
   const parts=itemsHtml(items,lang);
   const old=$('ctMeasure');if(old)old.remove();
   const m=document.createElement('div');m.id='ctMeasure';
-  m.innerHTML=`<div class="ct-half" style="font-size:${pt}pt"><div id="ctMh1">${headerHtml(true,marks,meta)}</div><div class="ct-body" id="ctMb">${parts.join('')}</div><div class="ct-f" id="ctMf"><span>Page 1 of 2</span><span></span></div></div><div class="ct-half" style="font-size:${pt}pt"><div id="ctMh2">${headerHtml(false,marks,meta)}</div><div class="ct-f"><span></span></div></div>`;
+  m.innerHTML=`<div class="ct-half" style="font-size:${pt}pt"><div id="ctMh1">${headerHtml(true,marks,meta)}</div><div class="ct-body" id="ctMb">${parts.join('')}</div><div class="ct-f" id="ctMf"><span>Page 1 of 2</span><span>${FOOT}</span></div></div><div class="ct-half" style="font-size:${pt}pt"><div id="ctMh2">${headerHtml(false,marks,meta)}</div><div class="ct-f"><span></span><span>${FOOT}</span></div></div>`;
   document.body.appendChild(m);
   try{
     await qbTypeset(m);
@@ -490,7 +492,7 @@ async function layoutPaperRaw(items){
 function halfHtml(partsAll,idx,pageNo,totalPages,marks,meta,pt){
   if(!idx)return `<div class="ct-half" style="font-size:${pt}pt"></div>`;
   const body=idx.map(i=>partsAll[i]).join('');
-  return `<div class="ct-half" style="font-size:${pt}pt">${headerHtml(pageNo===1,marks,meta)}<div class="ct-body">${body}</div><div class="ct-f"><span>${totalPages>1?`Page ${pageNo} of ${totalPages}`:''}</span><span></span></div></div>`;
+  return `<div class="ct-half" style="font-size:${pt}pt">${headerHtml(pageNo===1,marks,meta)}<div class="ct-body">${body}</div><div class="ct-f"><span>${totalPages>1?`Page ${pageNo} of ${totalPages}`:''}</span><span>${FOOT}</span></div></div>`;
 }
 
 window.ctPrint=async function(){
