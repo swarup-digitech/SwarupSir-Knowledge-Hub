@@ -134,7 +134,8 @@ async function saveBulk(results,lists){
   }
   forget();return failed;
 }
-function template(){
+async function template(){
+  if(window.skhLib)await window.skhLib('xlsx');
   const subs=subjects().map(s=>s.name),cls=classes[0]?.name||'Class X';
   const wb=XLSX.utils.book_new();
   const ws=XLSX.utils.aoa_to_sheet([['Name','Roll No','Class','Password','Subdivision','Subjects']]);ws['!cols']=[{wch:24},{wch:10},{wch:14},{wch:12},{wch:16},{wch:36}];
