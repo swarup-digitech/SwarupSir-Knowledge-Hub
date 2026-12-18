@@ -134,8 +134,7 @@ async function saveBulk(results,lists){
   }
   forget();return failed;
 }
-async function template(){
-  if(window.skhLib)await window.skhLib('xlsx');
+function template(){
   const subs=subjects().map(s=>s.name),cls=classes[0]?.name||'Class X';
   const wb=XLSX.utils.book_new();
   const ws=XLSX.utils.aoa_to_sheet([['Name','Roll No','Class','Password','Subdivision','Subjects']]);ws['!cols']=[{wch:24},{wch:10},{wch:14},{wch:12},{wch:16},{wch:36}];
@@ -145,5 +144,28 @@ async function template(){
   XLSX.writeFile(wb,'Students_Upload_Template.xlsx');
 }
 
-root.SchoolEnrol={checkBulk,saveBulk,template,parseList,load,filter,subjectId,assignmentSubject,save,boxes,read,fillForm,fillColumn,forget,manage,saveGrid};
+
+/* ------------------------------- download students as Excel ------------------------------- */
+async function exportStudents(list,fileTag){
+  list=list||students;
+  if(!list.length)return notify('No students to download.');
+  if(window.skhLib)await window.skhLib('xlsx');
+  if(typeof XLSX==='undefined')return notify('Excel library could not load. Check internet and try again.');
+  let map=new Map(),subNote='';
+  try{map=await load(list.map(s=>s.id));if(!ready)subNote='Subjects not available (run STUDENT_SUBJECTS.sql).';}catch(e){subNote='Subjects could not be loaded.';}
+  const subs=subjects(),all=subs.map(s=>s.name).join(', ');
+  const sorted=[...list].sort((a,b)=>String(a.className||'').localeCompare(String(b.className||''),undefined,{numeric:true})||String(a.roll_no||'').localeCompare(String(b.roll_no||''),undefined,{numeric:true}));
+  const gname=id=>(typeof groups!=='undefined'?groups:[]).find(g=>g.id===id)?.name||'';
+  const head=['Sr No','Student Name','Roll No','Login ID','Password','Class','Subdivision','Subjects'];
+  const rows=sorted.map((s,i)=>[i+1,s.full_name||'',s.roll_no||'',s.email||s.username||'',s.password||'',s.className||'',gname(s.school_group_id),subNote?'':(map.has(s.id)?label(map.get(s.id)):(all||'All'))]);
+  const ws=XLSX.utils.aoa_to_sheet([head,...rows]);
+  ws['!cols']=[{wch:6},{wch:28},{wch:10},{wch:26},{wch:14},{wch:14},{wch:16},{wch:44}];
+  ws['!freeze']={xSplit:0,ySplit:1};
+  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Students');
+  const d=new Date().toISOString().slice(0,10);
+  XLSX.writeFile(wb,`School_Students_${(fileTag||'All').replace(/[^A-Za-z0-9]+/g,'_')}_${d}.xlsx`);
+  notify(`Downloaded ${rows.length} student(s).${subNote?'\n'+subNote:''}`);
+}
+
+root.SchoolEnrol={exportStudents,checkBulk,saveBulk,template,parseList,load,filter,subjectId,assignmentSubject,save,boxes,read,fillForm,fillColumn,forget,manage,saveGrid};
 })(window);
