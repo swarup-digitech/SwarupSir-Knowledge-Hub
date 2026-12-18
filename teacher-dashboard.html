@@ -18,8 +18,9 @@
     return P[n];
   };
   window.skhLibs=function(list){return Promise.all(list.map(window.skhLib))};
-  /* Speed: nothing is downloaded in the background any more. Each library loads when its screen opens or its feature is
-     used (see dashboard-speed.js), so it no longer competes with the data requests behind your clicks. */
+  var LIST=['xlsx','jspdf','mammoth','mathlive'];
+  function bg(){LIST.forEach(function(n){window.skhLib(n)})}
+  window.addEventListener('load',function(){(window.requestIdleCallback||function(f){setTimeout(f,800)})(bg,{timeout:3000})});
 })();
 </script>
 <script src="common-ui.js?v=13"></script><script defer src="bulk-images.js?v=2"></script><script>window.notify=window.notify||function(m){window.alert(m instanceof Error?m.message:m)};</script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script><script>
@@ -63,7 +64,7 @@ window.MathJax={
 
 </style></head><body><div class="wrap"><div id="app"><div class="card">Loading…</div></div></div><script>
 const SUPABASE_URL='https://jupefjdquakqsizapzbv.supabase.co',SUPABASE_KEY='sb_publishable_eUcdkv0kFJjkifHQwQBUwg_VcY_lgTP',CREATE_STUDENT_FN='create-students';
-const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);let dashLoading=true,teacher=null,students=[],classes=[],groups=[],assessments=[],bulkRows=[],schoolSubjects=[];
+const sb=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY);let teacher=null,students=[],classes=[],groups=[],assessments=[],bulkRows=[],schoolSubjects=[];
 const esc=s=>String(s??'').replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
 function msg(t,ok=false){return `<div class="${ok?'success':'notice'}">${esc(t)}</div>`}
 async function fn(body){const {data:{session}}=await sb.auth.getSession();if(!session)throw Error('Please login again.');const r=await fetch(`${SUPABASE_URL}/functions/v1/${CREATE_STUDENT_FN}`,{method:'POST',headers:{'Content-Type':'application/json','Authorization':`Bearer ${session.access_token}`,'apikey':SUPABASE_KEY},body:JSON.stringify(body)});const j=await r.json().catch(()=>({}));if(!r.ok||j.error)throw Error(j.error||'Request failed');return j}
@@ -72,8 +73,6 @@ async function init(){
     const {data:{session},error:sessionError}=await sb.auth.getSession();
     if(sessionError)throw sessionError;
     if(!session)return location.replace('teacher-login.html');
-    teacher={id:session.user.id}; // provisional: lets the dashboard data load while the profile is being checked
-    window.__dashReady=load().catch(e=>{console.warn('Dashboard data load failed:',e)}).then(()=>{dashLoading=false});
     const {data:p,error}=await sb.from('profiles').select('*').eq('id',session.user.id).single();
     if(error)throw error;
     if(p?.role!=='teacher'){await sb.auth.signOut();return location.replace('teacher-login.html')}
@@ -81,8 +80,8 @@ async function init(){
     if(p.is_active===false){await sb.auth.signOut();return location.replace('teacher-login.html')}
     if(p.is_admin===false){return location.replace('/main.html?mode=teacher&portal=JNVST')}
     teacher=p;
-    home(); // shown at once; the counts fill in when the data arrives
-    window.__dashReady.then(()=>{if(document.getElementById('skhHomeMarker'))home()});
+    await load();
+    home();
   }catch(e){
     console.error('Teacher dashboard initialization failed:',e);
     const app=document.getElementById('app');
@@ -90,35 +89,28 @@ async function init(){
   }
 }
 async function load(){
-  // Two stages: the quick database lists first (classes, sub-divisions, assessments, subjects), then the student list,
-  // which comes from an edge function and can be slow to wake up. Screens that do not need students open after stage 1.
-  let _doneBase;window.__baseReady=new Promise(r=>{_doneBase=r});
-  const studentsP=fn({action:'listSchoolStudents'}).then(v=>({status:'fulfilled',value:v}),e=>({status:'rejected',reason:e}));
   const results=await Promise.allSettled([
-    Promise.resolve(null),
+    fn({action:'listSchoolStudents'}),
     sb.from('classes').select('id,name,description,course').eq('teacher_id',teacher.id).eq('course','SCHOOL').order('name'),
     sb.from('school_course_groups').select('*').eq('teacher_id',teacher.id).order('name'),
     sb.from('school_assessments').select('*').eq('created_by',teacher.id).order('created_at',{ascending:false}),
     sb.from('school_subjects').select('*').eq('teacher_id',teacher.id).eq('active',true).order('name')
   ]);
+  const schoolStudents=results[0].status==='fulfilled'?results[0].value:null;
   const c=results[1].status==='fulfilled'?results[1].value.data:null;
   const g=results[2].status==='fulfilled'?results[2].value.data:null;
   const a=results[3].status==='fulfilled'?results[3].value.data:null;
   const ss=results[4].status==='fulfilled'?results[4].value.data:null;
+  students=schoolStudents?.students||[];
   classes=c||[];
   groups=g||[];
   assessments=a||[];
   schoolSubjects=ss||[];
-  _doneBase();
-  const sr=await studentsP;
-  results[0]=sr;
-  const schoolStudents=sr.status==='fulfilled'?sr.value:null;
-  students=schoolStudents?.students||[];
   students.forEach(s=>{s.className=s.className||classes.find(c=>c.id===s.class_id)?.name||'—'});
   window.__schoolDashboardLoadErrors=results.map((r,i)=>r.status==='rejected'?{source:i,error:r.reason?.message||String(r.reason)}:null).filter(Boolean);
 }
 function header(title){return `<div class="top"><div><div class="tag">🏫 SCHOOL COURSE</div><h1 style="margin:7px 0">${title}</h1><div class="muted">Teacher: ${esc(teacher.full_name||'Teacher')}</div></div><div class="actions"><button class="secondary" onclick="home()">🏠 Home</button><button class="secondary" onclick="location.href='main.html?mode=teacher&portal=JNVST'">JNVST Dashboard</button><button onclick="logout()">Logout</button></div></div>`}
-function home(){document.getElementById('app').innerHTML=`${header('School Teacher Dashboard')}<span id="skhHomeMarker" hidden></span><div class="grid"><div class="card"><div class="muted">School Students</div><div class="stat">${dashLoading?'…':students.length}</div></div><div class="card"><div class="muted">School Classes</div><div class="stat">${dashLoading?'…':classes.filter(c=>students.some(s=>s.class_id===c.id)).length}</div></div><div class="card"><div class="muted">Sub-divisions</div><div class="stat">${dashLoading?'…':groups.length}</div></div><div class="card"><div class="muted">Assessments</div><div class="stat">${dashLoading?'…':assessments.length}</div></div></div><div class="esRow"><div class="card esMain">
+function home(){document.getElementById('app').innerHTML=`${header('School Teacher Dashboard')}<div class="grid"><div class="card"><div class="muted">School Students</div><div class="stat">${students.length}</div></div><div class="card"><div class="muted">School Classes</div><div class="stat">${classes.filter(c=>students.some(s=>s.class_id===c.id)).length}</div></div><div class="card"><div class="muted">Sub-divisions</div><div class="stat">${groups.length}</div></div><div class="card"><div class="muted">Assessments</div><div class="stat">${assessments.length}</div></div></div><div class="esRow"><div class="card esMain">
 <h2>👨‍🏫 Teacher Tools</h2>
 <div class="actions">
 <button onclick="newAssessment()">📝 New School Assessment</button>
@@ -144,8 +136,7 @@ function bulkImport(){bulkRows=[];document.getElementById('app').innerHTML=`${he
 function readBulk(ev){const f=ev.target.files?.[0];if(!f)return;const r=new FileReader();r.onload=e=>{try{const wb=XLSX.read(e.target.result,{type:'array'}),ws=wb.Sheets[wb.SheetNames[0]],raw=XLSX.utils.sheet_to_json(ws,{header:1,defval:''});const h=raw[0].map(x=>String(x).trim().toLowerCase().replace(/[_\s]+/g,' ')),idx=(...a)=>a.map(x=>h.indexOf(x)).find(x=>x>=0);const ni=idx('name','student name'),ri=idx('roll no','roll number'),ci=idx('class','class name'),pi=idx('password'),gi=idx('subdivision','school subdivision','school course subdivision'),si=idx('subjects','subject');if([ni,ri,ci,pi].some(x=>x<0))throw Error('Required columns: Name, Roll No, Class, Password.');bulkRows=raw.slice(1).map((row,i)=>({row:i+2,name:String(row[ni]||'').trim(),roll_no:String(row[ri]||'').trim(),className:String(row[ci]||'').trim(),password:String(row[pi]||''),groupName:gi>=0?String(row[gi]||'').trim():'',subjects:si>=0?String(row[si]||'').trim():''})).filter(x=>x.name||x.roll_no||x.className||x.password);const errs=[];bulkRows.forEach(x=>{if(!x.name)errs.push(`Row ${x.row}: Name missing`);if(!x.roll_no)errs.push(`Row ${x.row}: Roll No missing`);if(!x.className)errs.push(`Row ${x.row}: Class missing`);if(!x.password||x.password.length<6)errs.push(`Row ${x.row}: Password must contain at least 6 characters`)});if(errs.length){bulkPreview.innerHTML=msg(errs.join(' | '));return}bulkPreview.innerHTML=`<div class="success">Loaded ${bulkRows.length} rows.</div><div style="overflow:auto"><table><tr><th>Name</th><th>Roll</th><th>Class</th><th>Password</th><th>Subdivision</th><th>Subjects</th></tr>${bulkRows.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.roll_no)}</td><td>${esc(x.className)}</td><td>${esc(x.password)}</td><td>${esc(x.groupName)}</td><td>${esc(x.subjects||'All')}</td></tr>`).join('')}</table></div>`}catch(e){bulkPreview.innerHTML=msg('Could not read Excel: '+e.message)}};r.readAsArrayBuffer(f)}
 async function uploadBulk(){if(!bulkRows.length)return notify('Upload an Excel file first.');const cmap=new Map(classes.map(c=>[c.name.trim().toLowerCase(),c.id])),gmap=new Map(groups.map(g=>[g.name.trim().toLowerCase(),g.id]));const bad=bulkRows.filter(x=>!cmap.has(x.className.toLowerCase())|| (x.groupName&&!gmap.has(x.groupName.toLowerCase())));if(bad.length)return notify('Class or subdivision not found: '+bad.map(x=>x.name).join(', '));const payload=bulkRows.map(x=>({name:x.name,roll_no:x.roll_no,password:x.password,class_id:cmap.get(x.className.toLowerCase()),course:'SCHOOL',school_group_id:x.groupName?gmap.get(x.groupName.toLowerCase()):null}));try{const lists=await SchoolEnrol.checkBulk(bulkRows);const j=await fn({action:'createStudents',students:payload});let notSaved=[];if(lists.some(l=>l.length)){try{await load();notSaved=await SchoolEnrol.saveBulk(j.results||[],lists)}catch(x){notSaved=['Could not save subjects: '+x.message]}}const ok=(j.results||[]).filter(x=>x.success),fail=(j.results||[]).filter(x=>!x.success);document.getElementById('app').innerHTML=`${header('Bulk Import Result')}<div class="card"><div class="success">${ok.length} student(s) created.</div>${fail.length?msg(fail.map(x=>`${x.name||''} — Roll ${x.roll_no||''}: ${x.error}`).join('\n')):''}${notSaved.length?msg('Students were created, but subjects were not saved. Set them in Student Subjects: '+notSaved.join(' | ')):''}<div class="actions"><button onclick="load().then(home)">Dashboard</button><button class="secondary" onclick="bulkImport()">Add More</button></div></div>`}catch(e){notify(e.message)}}
 function manageStudents(){SchoolEnrol.forget();const classOptions=classes.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');document.getElementById('app').innerHTML=`${header('School Students')}<div class="card"><div class="searchgrid"><input id="ss" placeholder="Search name / roll" oninput="renderStudentTable()"><select id="sf" onchange="renderStudentTable()"><option value="all">All Classes</option>${classOptions}</select><select id="sgf" onchange="renderStudentTable()"><option value="all">All Sub-divisions</option>${groups.map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('')}</select></div><div id="studentTable" style="overflow:auto;margin-top:12px"></div><button class="secondary" onclick="home()" style="margin-top:12px">← Dashboard</button></div>`;renderStudentTable()}
-let stuLimit=50,stuKey='';
-function renderStudentTable(){const q=(document.getElementById('ss')?.value||'').toLowerCase(),cf=document.getElementById('sf')?.value||'all',gf=document.getElementById('sgf')?.value||'all';const _k=q+'|'+cf+'|'+gf;if(_k!==stuKey){stuKey=_k;stuLimit=50}const _all=students.filter(s=>(!q||`${s.full_name} ${s.roll_no}`.toLowerCase().includes(q))&&(cf==='all'||s.class_id===cf)&&(gf==='all'||s.school_group_id===gf));const rows=_all.slice(0,stuLimit);document.getElementById('studentTable').innerHTML=`<div class="small muted" style="margin-bottom:6px">Showing ${rows.length} of ${_all.length} student(s)</div><table><thead><tr><th>Student</th><th>Roll No</th><th>Password</th><th>Class</th><th>Subdivision</th><th>Subjects</th><th>Actions</th></tr></thead><tbody>${rows.map(s=>`<tr><td><b>${esc(s.full_name)}</b></td><td>${esc(s.roll_no||'—')}</td><td><code>${esc(s.password||'—')}</code></td><td>${esc(s.className)}</td><td>${esc(groups.find(g=>g.id===s.school_group_id)?.name||'—')}</td><td data-enrol="${s.id}">…</td><td><div class="actions"><button onclick="editStudent('${s.id}')">✎ Edit All</button><button class="secondary" onclick="changeClass('${s.id}')">Change Class</button><button class="secondary" onclick="changeGroup('${s.id}')">Subdivision</button><button class="danger" onclick="deleteStudent('${s.id}')">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="7">No School students found.</td></tr>'}</tbody></table>${_all.length>rows.length?`<div class="actions" style="margin-top:10px"><button class="secondary" onclick="stuLimit+=50;renderStudentTable()">Show 50 more (${_all.length-rows.length} left)</button></div>`:''}`;SchoolEnrol.fillColumn()}
+function renderStudentTable(){const q=(document.getElementById('ss')?.value||'').toLowerCase(),cf=document.getElementById('sf')?.value||'all',gf=document.getElementById('sgf')?.value||'all';const rows=students.filter(s=>(!q||`${s.full_name} ${s.roll_no}`.toLowerCase().includes(q))&&(cf==='all'||s.class_id===cf)&&(gf==='all'||s.school_group_id===gf));document.getElementById('studentTable').innerHTML=`<table><thead><tr><th>Student</th><th>Roll No</th><th>Password</th><th>Class</th><th>Subdivision</th><th>Subjects</th><th>Actions</th></tr></thead><tbody>${rows.map(s=>`<tr><td><b>${esc(s.full_name)}</b></td><td>${esc(s.roll_no||'—')}</td><td><code>${esc(s.password||'—')}</code></td><td>${esc(s.className)}</td><td>${esc(groups.find(g=>g.id===s.school_group_id)?.name||'—')}</td><td data-enrol="${s.id}">…</td><td><div class="actions"><button onclick="editStudent('${s.id}')">✎ Edit All</button><button class="secondary" onclick="changeClass('${s.id}')">Change Class</button><button class="secondary" onclick="changeGroup('${s.id}')">Subdivision</button><button class="danger" onclick="deleteStudent('${s.id}')">Delete</button></div></td></tr>`).join('')||'<tr><td colspan="7">No School students found.</td></tr>'}</tbody></table>`;SchoolEnrol.fillColumn()}
 function studentEditForm(s){const classOptions=classes.map(c=>`<option value="${c.id}" ${c.id===s.class_id?'selected':''}>${esc(c.name)}</option>`).join('');const classGroups=groups.filter(g=>g.class_id===s.class_id);const groupOptions=`<option value="">No subdivision</option>${classGroups.map(g=>`<option value="${g.id}" ${g.id===s.school_group_id?'selected':''}>${esc(g.name)}</option>`).join('')}`;document.getElementById('app').innerHTML=`${header('Edit School Student')}<div class="card"><div class="notice">You can edit <b>Name, Roll No, Password, Class and Subdivision</b>. Leave Password blank to keep the current password.</div><div class="grid"><div><label>Student Name</label><input id="esName" value="${esc(s.full_name||'')}"></div><div><label>Roll No</label><input id="esRoll" value="${esc(s.roll_no||'')}"></div><div><label>Password</label><input id="esPassword" value="" placeholder="Leave blank to keep current"></div><div><label>Class</label><select id="esClass" onchange="refreshEditStudentGroups()">${classOptions}</select></div><div><label>Subdivision</label><select id="esGroup">${groupOptions}</select></div></div><div id="esSubjects" style="margin-top:12px"></div><div id="esMsg"></div><div class="actions"><button onclick="saveStudentEdit('${s.id}')">💾 Save All Changes</button><button class="secondary" onclick="manageStudents()">Cancel</button></div></div>`}
 function refreshEditStudentGroups(){const classId=document.getElementById('esClass')?.value,sel=document.getElementById('esGroup');if(!sel)return;const opts=groups.filter(g=>g.class_id===classId).map(g=>`<option value="${g.id}">${esc(g.name)}</option>`).join('');sel.innerHTML='<option value="">No subdivision</option>'+opts}
 async function editStudent(id){const s=students.find(x=>x.id===id);if(!s)return;studentEditForm(s);SchoolEnrol.fillForm('esSubjects',id)}
@@ -157,12 +148,8 @@ async function deleteStudent(id){const s=students.find(x=>x.id===id);if(!s)retur
 function schoolSubjectOptions(selected='',includeBlank=true){const out=[];if(includeBlank)out.push('<option value="">Select Subject</option>');(schoolSubjects||[]).forEach(x=>out.push(`<option value="${esc(x.id)}" ${String(selected)===String(x.id)?'selected':''}>${esc(x.name)}</option>`));return out.join('')}
 function schoolSubjectName(id){return (schoolSubjects||[]).find(x=>String(x.id)===String(id))?.name||''}
 async function manageSchoolSubjects(){
-  const _needCh=qbDirty||!qbChapters.length; // chapters are only used for counts here; reuse the copy already in memory
-  const _subQ=sb.from('school_subjects').select('*').eq('teacher_id',teacher.id).order('active',{ascending:false}).order('name');
-  const _chQ=_needCh?sb.from('school_question_bank_chapters').select('*').eq('teacher_id',teacher.id):Promise.resolve({data:null});
-  const [_subR,_chR]=await Promise.allSettled([_subQ,_chQ]);
-  try{if(_subR.status!=='fulfilled')throw _subR.reason;const {data,error}=_subR.value;if(error)throw error;schoolSubjects=data||[]}catch(e){return notify('Could not load School Subjects: '+e.message)}
-  try{const chs=_chR.status==='fulfilled'?_chR.value.data:null;qbChapters=(chs&&chs.length)?chs:qbChapters}catch(e){console.warn('Chapter count:',e)}
+  try{const {data,error}=await sb.from('school_subjects').select('*').eq('teacher_id',teacher.id).order('active',{ascending:false}).order('name');if(error)throw error;schoolSubjects=data||[]}catch(e){return notify('Could not load School Subjects: '+e.message)}
+  try{const {data:chs}=await sb.from('school_question_bank_chapters').select('*').eq('teacher_id',teacher.id);qbChapters=(chs&&chs.length)?chs:qbChapters}catch(e){console.warn('Chapter count:',e)}
   document.getElementById('app').innerHTML=`${header('📚 School Course — Subjects')}<div class="card"><h2 style="margin-top:0">Add Subject</h2><div class="grid"><div><label>Subject Name</label><input id="schoolSubjectName" placeholder="Mathematics"></div><div><label>Subject Code <span class="small muted">(optional)</span></label><input id="schoolSubjectCode" placeholder="MAT"></div></div><div class="actions" style="margin-top:10px"><button onclick="saveSchoolSubject()">+ Add Subject</button><button class="secondary" onclick="qbBulkChapterUpload()">📚 Bulk Upload Chapters / Subchapters (Excel)</button><button class="secondary" onclick="home()">← Dashboard</button></div><div class="notice small" style="margin-top:10px">Subjects are teacher-specific. School Question Bank, Chapters, Assessments, Assignments and Paper Generator use the same Subject list.</div></div><div class="card"><h2 style="margin-top:0">Existing Subjects</h2>${schoolSubjects.length?schoolSubjects.map(x=>`<div class="student-card"><div style="display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap"><div><b>${esc(x.name)}</b>${x.code?` <span class="tag">${esc(x.code)}</span>`:''}<div class="small muted">${x.active?'Active':'Inactive'} · ${(qbChapters||[]).filter(c=>String(c.subject_id)===String(x.id)&&!c.parent_chapter_id).length||'0'} chapter(s)</div></div><div class="actions"><button onclick="qbChapterManager('${x.id}')">📖 Chapters &amp; Subchapters</button><button class="secondary" onclick="qbBulkChapterUpload('${x.id}')">📚 Bulk Chapters</button><button class="secondary" onclick="renameSchoolSubject('${x.id}')">✎ Edit</button>${x.active?`<button class="secondary" onclick="toggleSchoolSubject('${x.id}',false)">Deactivate</button>`:`<button onclick="toggleSchoolSubject('${x.id}',true)">Activate</button>`}</div></div></div>`).join(''):'<div class="muted">No subjects yet.</div>'}</div>`;
 }
 async function saveSchoolSubject(){const name=document.getElementById('schoolSubjectName')?.value.trim(),code=document.getElementById('schoolSubjectCode')?.value.trim()||null;if(!name)return notify('Enter Subject Name.');const {error}=await sb.from('school_subjects').insert({teacher_id:teacher.id,name,code,active:true});if(error)return notify(error.message);await load();manageSchoolSubjects()}
@@ -569,9 +556,9 @@ async function manageSchoolAssessments(){
    (s||[]).forEach(x=>rCount.set(x.assessment_id,(rCount.get(x.assessment_id)||0)+1));
   }
   window._schoolAssessmentRows=list;window._schoolAssessmentClasses=classesLocal;window._schoolAssessmentGroups=groupsLocal;
-  const cards=list.map((a,_i)=>{
+  const cards=list.map(a=>{
    const c=classesLocal.find(x=>x.id===a.class_id),g=groupsLocal.find(x=>x.id===a.school_group_id);
-   return `<div class="student-card school-assessment-row" ${_i>=30?'data-beyond="1" style="display:none"':''} data-class="${esc(a.class_id||'')}" data-group="${esc(a.school_group_id||'')}" data-group-name="${esc(g?.name||'Entire class')}">
+   return `<div class="student-card school-assessment-row" data-class="${esc(a.class_id||'')}" data-group="${esc(a.school_group_id||'')}" data-group-name="${esc(g?.name||'Entire class')}">
     <div style="display:flex;justify-content:space-between;gap:12px;align-items:flex-start;flex-wrap:wrap">
       <div><h3 style="margin:0 0 5px">${esc(a.title)}</h3><div class="muted">${esc(a.subject||'No subject')} • ${qCount.get(a.id)||0} question(s) • ${rCount.get(a.id)||0} recipient(s)</div></div>
       <div class="actions"><span class="tag">${esc(c?.name||'Class')}</span><span class="tag">${esc(g?.name||'Entire class')}</span></div>
@@ -591,14 +578,13 @@ async function manageSchoolAssessments(){
   document.getElementById('app').innerHTML=`${header('Manage School Assessments')}
    <div class="card" style="border:2px solid #2563eb;background:#eff6ff"><h2 style="margin:0">📝 School Assessment Management</h2><p class="muted" style="margin:7px 0 0">Edit assessments, questions and solutions; manage recipients; review submissions; reopen assessments or make a fresh assignment.</p></div>
    <div class="card"><div class="grid"><div><label>Class</label><select id="saClassFilter" onchange="filterSchoolAssessments()"><option value="all">All Classes</option>${classesLocal.map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></div><div><label>Sub-division</label><select id="saGroupFilter" onchange="filterSchoolAssessments()"><option value="all">All Sub-divisions</option>${groupsLocal.map(g=>`<option value="${esc(g.id)}">${esc(g.name)}</option>`).join('')}</select></div></div></div>
-   <div class="card"><h2>Existing School Assessments</h2><div id="schoolAssessmentsManageList">${cards||'<p class="muted">No School assessments yet.</p>'}</div>${list.length>30?`<div class="actions" id="saMoreBox" style="margin-top:10px"><button class="secondary" onclick="saShowMore()">Show more (${list.length-30} older)</button></div>`:''}</div>
+   <div class="card"><h2>Existing School Assessments</h2><div id="schoolAssessmentsManageList">${cards||'<p class="muted">No School assessments yet.</p>'}</div></div>
    <div class="actions"><button onclick="newAssessment()">+ New School Assessment</button><button class="secondary" onclick="home()">← Dashboard</button></div>`;
  }catch(e){document.getElementById('app').innerHTML=`${header('Manage School Assessments')}<div class="card">${msg('Could not load School Assessments: '+(e.message||e))}</div>`}
 }
-function saShowMore(){document.querySelectorAll('#schoolAssessmentsManageList [data-beyond]').forEach(r=>r.removeAttribute('data-beyond'));document.getElementById('saMoreBox')?.remove();filterSchoolAssessments()}
 function filterSchoolAssessments(){
  const c=document.getElementById('saClassFilter')?.value||'all',g=document.getElementById('saGroupFilter')?.value||'all';
- document.querySelectorAll('#schoolAssessmentsManageList .school-assessment-row').forEach(r=>{r.style.display=r.dataset.beyond==='1'?'none':((c==='all'||r.dataset.class===c)&&(g==='all'||r.dataset.group===g)?'block':'none');});
+ document.querySelectorAll('#schoolAssessmentsManageList .school-assessment-row').forEach(r=>{r.style.display=(c==='all'||r.dataset.class===c)&&(g==='all'||r.dataset.group===g)?'block':'none';});
 }
 async function manageSchoolAssessmentRecipients(id){
  const {data:a,error:ae}=await sb.from('school_assessments').select('*').eq('id',id).eq('created_by',teacher.id).single();if(ae)return notify(ae.message);
@@ -950,7 +936,6 @@ function gpOpenQuestionImage(src){if(!src)return;let m=document.getElementById('
 function gpQuestionPreviewHtml(q){const bs=gpQuestionBlocks(q);const textBlocks=bs.filter(b=>b.block_type==='TEXT').map(b=>b.text_en||b.text_as||'').filter(Boolean);const imageBlocks=(()=>{const all=bs.filter(b=>b.block_type==='IMAGE'&&b.image_url);const f=all.filter(b=>!b.image_lang||b.image_lang==='ALL'||b.image_lang==='EN');return f.length?f:all})();const text=(textBlocks.join('\n\n')||q.question_text_en||q.question_text_as||'').trim();return `<div style="margin-top:8px;padding:9px;border:1px solid #dbe3ee;border-radius:9px;background:#f8fafc">${imageBlocks.length?imageBlocks.map(b=>`<img src="${qbEsc(b.image_url)}" alt="Question image" loading="lazy" onclick="event.stopPropagation();gpOpenQuestionImage(this.src)" style="display:block;max-width:100%;width:${Math.min(100,Math.max(30,Number(b.image_width||70)))}%;max-height:220px;object-fit:contain;margin:5px auto;border:1px solid #cbd5e1;border-radius:7px;padding:3px;background:#fff;cursor:zoom-in" title="Click to enlarge">`).join(''):''}${text?`<div class="gp-fixed-preview-text" style="margin-top:${imageBlocks.length?'7px':'0'}">${qbMathHtml(text)}</div>`:''}${!text&&!imageBlocks.length?'<div class="small muted">Question preview is not available.</div>':''}</div>`}
 async function gpRefreshFixedList(){
   const box=document.getElementById('gpFixedList');if(!box)return;
-  const fd=document.getElementById('gpFixedDetails');if(fd&&!fd.open)return; // drawn only when the section is opened (it is the slowest part of the page)
   const s=(document.getElementById('gpFixedSearch')?.value||'').toLowerCase().trim();
   const lang=document.getElementById('gpLang')?.value||'EN';
   const sid=document.getElementById('gpSubject')?.value||'';
@@ -975,7 +960,7 @@ async function gpRefreshFixedList(){
   const root=document.getElementById('gpFixedList');
   if(root){
     await new Promise(r=>requestAnimationFrame(r));
-    try{await qbTypesetLazy(root,'.gp-fixed-item');}catch(e){console.warn('Fixed-question MathJax:',e);}
+    try{await qbTypeset(root);}catch(e){console.warn('Fixed-question MathJax:',e);}
   }
 }
 function gpToggleFixed(id,on){if(on)gpFixedIds.add(id);else gpFixedIds.delete(id);const e=document.getElementById('gpFixedCount');if(e)e.textContent=gpFixedIds.size+' fixed question(s) selected.'}
@@ -1004,27 +989,12 @@ let qbLoadToken=0,qbDetailsPromise=null;
 function qbEnsureDetails(){return qbDetailsPromise||Promise.resolve()}
 // lazy=true: return as soon as chapters + questions are in (enough to show the list);
 // blocks/options (needed only for export, previews and the paper generator) load in the background.
-// Speed: the bank is kept in memory and re-fetched only after a write to school_question_bank_* (see dashboard-speed.js),
-// after 10 minutes, or with loadQuestionBank(false,true). Opening Question Bank / Generate Paper / Class Test is then instant.
-let qbDirty=true,qbLoadedAt=0,qbInflight=null;
-function qbMarkDirty(){qbDirty=true}
-async function loadQuestionBank(lazy=false,force=false){
-  if(qbInflight){try{await qbInflight}catch(_){}}
-  if(!force&&!qbDirty&&qbLoadedAt&&Date.now()-qbLoadedAt<600000){
-    try{if(!lazy)await qbEnsureDetails();return}catch(_){}
-  }
-  const p=qbLoadCore(lazy);
-  qbInflight=p;
-  try{await p}finally{if(qbInflight===p)qbInflight=null}
-}
-async function qbLoadCore(lazy=false){
-  const token=++qbLoadToken;qbDirty=false;
-  let ch,q;
-  try{[ch,q]=await Promise.all([
+async function loadQuestionBank(lazy=false){
+  const token=++qbLoadToken;
+  const [ch,q]=await Promise.all([
     qbFetchAll(()=>sb.from('school_question_bank_chapters').select('*').eq('teacher_id',teacher.id).order('chapter_code').order('chapter_name').order('id')),
     qbFetchAll(()=>sb.from('school_question_bank_questions').select('*').eq('teacher_id',teacher.id).eq('course_type','SCHOOL').order('created_at',{ascending:false}).order('id'))
-  ])}catch(e){qbDirty=true;throw e}
-  qbLoadedAt=Date.now();
+  ]);
   qbChapters=ch||[];qbQuestions=q||[];qbJnvstSubjects=[];qbJnvstLessons=[];qbBlocks=[];qbOptions=[];
   const ids=qbQuestions.map(x=>x.id).filter(Boolean);
   const loadDetails=async()=>{
@@ -1186,7 +1156,7 @@ function qbRenderTable(keepPage){
     // Render the dynamic table first, then typeset its LaTeX. The explicit
     // delay prevents the browser from displaying raw \( ... \) source when
     // MathJax scans the DOM before the table has been committed.
-    qbTypesetLazy(table).catch(e=>{
+    qbTypeset(table).catch(e=>{
       console.warn('School Question-bank MathJax:',e);
       // One delayed retry handles pages where the MathJax fallback script is
       // still initializing when the first question-bank render occurs.
@@ -1724,22 +1694,6 @@ function qbMathHtml(text){
   const safe=qbEsc(s).replace(/\n/g,'<br>');
   return safe.replace(/\\\((.*?)\\\)/gs,'\\($1\\)').replace(/\\\[(.*?)\\\]/gs,'\\[$1\\]');
 }
-// Speed: typeset only the rows that are on (or near) the screen; the rest are drawn as they scroll into view.
-let _qbIO=null,_qbLazyChain=Promise.resolve();
-async function qbTypesetLazy(root,selector){
-  const items=[...root.querySelectorAll(selector||'.qb-math-cell')];
-  if(items.length<=12||!('IntersectionObserver' in window))return qbTypeset(root);
-  let tries=0;while(!window.MathJax?.typesetPromise&&tries<200){await new Promise(r=>setTimeout(r,50));tries++}
-  if(!window.MathJax?.typesetPromise)throw new Error('MathJax did not load. Check the MathJax CDN/network connection.');
-  if(window.MathJax.startup?.promise)await window.MathJax.startup.promise;
-  if(_qbIO)_qbIO.disconnect();
-  const io=_qbIO=new IntersectionObserver(ents=>{
-    const vis=ents.filter(e=>e.isIntersecting).map(e=>e.target);
-    if(!vis.length)return;vis.forEach(t=>io.unobserve(t));
-    _qbLazyChain=_qbLazyChain.then(()=>window.MathJax.typesetPromise(vis.filter(t=>t.isConnected))).catch(e=>console.warn('Lazy MathJax:',e));
-  },{rootMargin:'700px 0px'});
-  items.forEach(t=>io.observe(t));
-}
 async function qbTypeset(root){
   let tries=0;
   while(!window.MathJax?.typesetPromise && tries<200){
@@ -1952,7 +1906,6 @@ function qbQuestionForPaper(q,blocks,opts,lang){
 async function generateBankPaper(){
   await loadQuestionBank().catch(e=>{notify(e.message)});
   if(!qbQuestions.length)return notify('Add questions to the Question Bank first.');
-  window._spHistLimit=15;
   gpFixedIds=new Set();
   gpSelectedChapterIds=new Set();
   gpChapterRangeValues={};
@@ -1968,7 +1921,7 @@ async function generateBankPaper(){
   </div></div>
   <div class="card"><h3>Cognitive Distribution</h3><p class="small muted">Default schema: <b>Knowledge 30% · Understanding 30% · Application 20% · HOTS 20%</b>. The generator treats these as mark targets and reports any unavoidable rounding caused by the available question marks.</p><div class="grid">${QB_LEVELS.map((x,i)=>`<div><label>${x} %</label><input id="gpPct${i}" type="number" min="0" max="100" value="${[30,30,20,20][i]}" oninput="gpRecalc()"><div class="small muted" id="gpMark${i}">30 marks</div></div>`).join('')}</div><div id="gpDistMsg" class="small muted"></div></div>
   <div class="card"><div class="actions" style="justify-content:space-between;align-items:center"><div><h3 style="margin:0">Chapter-wise Marks Range</h3><p class="small muted" style="margin:6px 0 0">Set the <b>minimum</b> and <b>maximum</b> marks to be selected from each chapter. Questions in subchapters are counted under their main chapter. Leave maximum blank for no upper limit.</p></div><div class="actions"><button class="secondary" onclick="gpDownloadChapterRangeTemplate()">⬇ Excel Template</button><button class="secondary" onclick="gpBulkChapterRangeUpload()">📥 Bulk Upload Excel</button></div></div><div id="gpChapterRangeBulkBox" style="margin-top:12px"></div><div style="overflow:auto"><table><thead><tr><th>Chapter</th><th>Minimum Marks</th><th>Maximum Marks</th></tr></thead><tbody id="gpChapterRules"></tbody></table></div><div id="gpChapterRuleScope" class="small muted" style="margin-top:8px"></div><div id="gpChapterMsg" class="small muted" style="margin-top:8px"></div></div>
-  <details id="gpFixedDetails" class="card" ontoggle="if(this.open)gpRefreshFixedList()"><summary style="cursor:pointer;font-weight:700;font-size:18px">Fixed Questions — Must Be Included <span class="small muted" style="font-weight:400">(optional — click to open)</span></summary><p class="small muted">Select any questions that must appear in the paper. Their marks count toward the total, chapter limits and cognitive distribution. The generator will reject the blueprint if fixed questions violate a hard constraint.</p><input id="gpFixedSearch" placeholder="Search question / chapter..." oninput="gpRefreshFixedList()"><div id="gpFixedCount" class="small muted" style="margin:7px 0">0 fixed question(s) selected.</div><div id="gpFixedList" style="max-height:420px;overflow:auto"></div></details>
+  <div class="card"><h3>Fixed Questions — Must Be Included</h3><p class="small muted">Select any questions that must appear in the paper. Their marks count toward the total, chapter limits and cognitive distribution. The generator will reject the blueprint if fixed questions violate a hard constraint.</p><input id="gpFixedSearch" placeholder="Search question / chapter..." oninput="gpRefreshFixedList()"><div id="gpFixedCount" class="small muted" style="margin:7px 0">0 fixed question(s) selected.</div><div id="gpFixedList" style="max-height:420px;overflow:auto"></div></div>
   <div class="card"><h3>Optional Chapter Filter</h3><p class="small muted">Select <b>multiple chapters and/or subchapters</b>. If a main chapter is selected, all of its subchapters are included. If a subchapter is selected by itself, only that subchapter is eligible. When nothing is selected, all chapters are eligible.</p><div class="actions" style="margin:8px 0"><button class="secondary" onclick="gpSelectAllChapters()">☑ Select All Chapters</button><button class="secondary" onclick="gpClearChapterFilter()">Clear Filter</button></div><div id="gpChapterFilterSummary" class="notice small" style="margin-bottom:8px">No chapter filter selected — all chapters are eligible.</div><div id="gpChapterFilterList" style="max-height:360px;overflow:auto;padding:2px"></div><div style="margin-top:14px"><h3>Optional Question-Type Distribution</h3><div class="grid">${QB_TYPES.map((x,i)=>`<div><label>${qbTypeLabel(x)} %</label><input id="gpTypePct${i}" type="number" min="0" max="100" value="${i===0?100:0}" oninput="gpTypeMsg()"></div>`).join('')}</div><div id="gpTypeMsg" class="small muted"></div></div></div>
   <div class="card"><h3>Generate</h3><p class="small muted">The generator enforces fixed questions, chapter minimum/maximum marks, variation groups (at most one question from each group), total marks, and the cognitive-level schema as closely as the available question marks permit.</p><div class="actions"><button onclick="gpGenerate()">⚙ Generate Paper</button><button class="secondary" onclick="questionBankHome()">← Question Bank</button></div><div id="gpResult" style="margin-top:12px"></div></div>
   <div class="card"><div class="actions" style="justify-content:space-between;align-items:center"><div><h3 style="margin:0">📚 Previously Generated Question Papers</h3><p class="small muted" style="margin:6px 0 0">View, duplicate or delete papers generated earlier. Deleting a paper does <b>not</b> delete questions from the School Question Bank.</p></div><button class="secondary" onclick="loadPreviousSchoolGeneratedPapers()">🔄 Refresh</button></div><div id="previousSchoolGeneratedPapers" style="margin-top:12px"><div class="school-paper-history-empty muted">Loading previous papers…</div></div></div>`;
@@ -2183,7 +2136,7 @@ async function loadPreviousSchoolGeneratedPapers(){
   const box=document.getElementById('previousSchoolGeneratedPapers');
   if(!box||!teacher?.id)return;
   box.innerHTML='<div class="school-paper-history-empty muted">Loading previous papers…</div>';
-  const {data,error}=await sb.from('school_generated_question_papers').select('id,title,subject,class_name,medium,total_questions,total_marks,created_at').eq('teacher_id',teacher.id).eq('course_type','SCHOOL').order('created_at',{ascending:false});
+  const {data,error}=await sb.from('school_generated_question_papers').select('*').eq('teacher_id',teacher.id).eq('course_type','SCHOOL').order('created_at',{ascending:false});
   if(error){
     box.innerHTML=`<div class="notice"><b>Could not load previous papers.</b><div class="small" style="margin-top:5px">${qbEsc(error.message)}</div><div class="small" style="margin-top:5px">Run the supplied School generated-paper migration in Supabase once.</div></div>`;
     return;
@@ -2192,9 +2145,7 @@ async function loadPreviousSchoolGeneratedPapers(){
     box.innerHTML='<div class="school-paper-history-empty muted">No question papers have been generated yet.</div>';
     return;
   }
-  window._spHist=data;
-  const _lim=window._spHistLimit||15;
-  box.innerHTML=data.slice(0,_lim).map(p=>{
+  box.innerHTML=data.map(p=>{
     const d=p.created_at?new Date(p.created_at).toLocaleString('en-IN'):'—';
     return `<div class="school-paper-history-row">
       <div style="min-width:0;flex:1">
@@ -2213,7 +2164,7 @@ async function loadPreviousSchoolGeneratedPapers(){
         <button class="danger" onclick="deletePreviousSchoolPaper('${p.id}')">🗑 Delete</button>
       </div>
     </div>`;
-  }).join('')+(data.length>_lim?`<div class="actions" style="margin-top:10px"><button class="secondary" onclick="window._spHistLimit=(window._spHistLimit||15)+15;loadPreviousSchoolGeneratedPapers()">Show 15 more (${data.length-_lim} older)</button></div>`:'');
+  }).join('');
 }
 async function getPreviousSchoolPaper(id){
   const {data,error}=await sb.from('school_generated_question_papers').select('*').eq('id',id).eq('teacher_id',teacher.id).eq('course_type','SCHOOL').single();
@@ -3175,5 +3126,5 @@ async function ddCreate0(){
   await qbOpenPrintWindow('Discussion PDF',body,DD_CSS);
 }
 
-</script><script src="end-session.js?v=2"></script><script src="school-enrolment.js?v=3"></script>
-<script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script><script src="class-test.js?v=4"></script><script src="dashboard-speed.js?v=3"></script></body></html>
+</script><script src="end-session.js?v=2"></script><script src="school-enrolment.js?v=2"></script>
+<script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script><script src="school-previous-knowledge.js?v=9"></script><script src="class-test.js?v=1"></script></body></html>
