@@ -81,7 +81,8 @@ async function schoolHome(){
  const answered=new Set((subs||[]).map(x=>x.assessment_id));
  render(`<div class="wrap">${header('🏫 School Dashboard')}
    <div class="card"><h2>Welcome, ${esc(profile.full_name||'Student')}</h2><p class="muted">Roll No: <b>${esc(profile.roll_no||'')}</b> &nbsp; | &nbsp; School Course${schoolGroupName?` &nbsp; | &nbsp; Sub-division: <b>${esc(schoolGroupName)}</b>`:''}</p></div>
-   <div class="grid"><section class="card"><h2>📚 Assignments</h2><p class="muted">Your regular MCQ/video assignments remain in the familiar student format.</p><button onclick="location.href='/main.html?mode=student&portal=SCHOOL_ASSIGNMENTS'">Open Assignments</button></section>
+   <div class="grid"><section class="card"><h2>📖 Textbook Solutions</h2><p class="muted">Step-by-step solutions of your textbook exercises: Strategy, then Why, then the full solution.</p><button onclick="TBS.studentHome()">Open Textbook Solutions</button></section>
+   <section class="card"><h2>📚 Assignments</h2><p class="muted">Your regular MCQ/video assignments remain in the familiar student format.</p><button onclick="location.href='/main.html?mode=student&portal=SCHOOL_ASSIGNMENTS'">Open Assignments</button></section>
    <section class="card"><h2>📝 School Assessments</h2><p class="muted">Teacher-created questions, marks and answer uploads.</p>${cards||'<div class="success"><b>No assessments available.</b></div>'}</section></div>
  </div>`);
 }
@@ -251,4 +252,4 @@ function sanitizeFilePart(s){return String(s||'Assessment').replace(/[\\/:*?"<>|
 
 async function logout(){await sb.auth.signOut();localStorage.removeItem('skh_school_student');localStorage.removeItem('skh_school_roll');location.replace('/school-login.html')}
 init();
-</script></body></html>
+</script><script src="textbook-solutions.js?v=1"></script></body></html>
