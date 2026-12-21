@@ -96,6 +96,43 @@ async function create(){
   }finally{if($('aiOCreate'))$('aiOCreate').disabled=false;}
 }
 
+/* ---------- 1b. make the OMR exam from a paper kept in Saved Papers ---------- */
+async function fromSaved(id){
+  const r=(window.__savedRows||[]).find(x=>x.id===id);
+  if(!r)return notify('Open Saved Papers again and retry.');
+  const c=r.config||{},subs=c.subs||[];
+  if(!subs.length)return notify('This saved paper has no questions.');
+  // Already made once? Open it instead of creating a second copy.
+  const old=(await must(sb.from('aissee_omr_exams').select('*').eq('teacher_id',current.id).eq('class_level',r.class_level))||[]).find(x=>x.paper&&x.paper.savedId===id);
+  if(old){O.exams=[old,...O.exams.filter(e=>e.id!==old.id)];return open(old.id);}
+  const letters=c.perms?['A','B','C','D']:['A'],medium=c.lang==='AS'?'AS':'EN';
+  if(!confirm(`Create an OMR exam from "${r.title}"?\n\nSets: ${letters.join(', ')} (same question order as the printed paper). You can then upload the OMR result and make the Discussion PDF.`))return;
+  const questions={},sets={};
+  const sections=subs.map(x=>({name:x.name,marks:Number(x.marks_each||1)}));
+  letters.forEach(L=>{
+    const items=[];
+    subs.forEach((sub,si)=>{
+      const order=c.perms&&c.perms[L]?c.perms[L][si]:sub.items.map((_,k)=>k);
+      order.forEach(k=>{
+        const q=sub.items[k];if(!q)return;
+        items.push({id:q.id,lang:medium,s:si});
+        if(!questions[q.id]){
+          const copy={subject:sub.name,marks:Number(sub.marks_each||1),image_url:q.image_url||null,correct_option:q.correct_option,explanation:q.explanation||null};
+          ['en','as'].forEach(l=>{copy['question_'+l]=q['question_'+l]||null;LETTERS.forEach(X=>copy[`option_${X.toLowerCase()}_${l}`]=q[`option_${X.toLowerCase()}_${l}`]||null);});
+          questions[q.id]=copy;
+        }
+      });
+    });
+    sets[L]={medium,items};
+  });
+  const d=new Date(),code=`AQ-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${Math.random().toString(36).slice(2,6).toUpperCase().padEnd(4,'X')}`;
+  const row=await must(sb.from('aissee_omr_exams').insert({teacher_id:current.id,class_level:r.class_level,code,title:r.title,minutes:null,
+    paper:{sections,questions,sets,savedId:id}}).select('*').single());
+  O.exams=[row,...O.exams];
+  await open(row.id);
+  notify('OMR exam created from the saved paper. Upload the OMR result below.','success');
+}
+
 /* ---------- 2. exam list and exam page ---------- */
 async function list(){
   O.exams=await must(sb.from('aissee_omr_exams').select('*').eq('teacher_id',current.id).eq('class_level',S.level).order('created_at',{ascending:false}))||[];
@@ -541,7 +578,7 @@ async function errorPaper(){
 }
 
 Object.assign(window,{
-  aisseeOmrPanel:panel,aisseeOmrCreate:safe(create),aisseeOmr:safe(list),aisseeOmrOpen:safe(open),aisseeOmrDelete:safe(removeExam),
+  aisseeOmrPanel:panel,aisseeOmrFromSaved:safe(fromSaved),aisseeOmrCreate:safe(create),aisseeOmr:safe(list),aisseeOmrOpen:safe(open),aisseeOmrDelete:safe(removeExam),
   aisseeOmrPrint:printSet,aisseeOmrKey:answerKey,aisseeOmrSetKey:safe(setKey),aisseeOmrFile:readFile,aisseeOmrFix:fix,aisseeOmrSave:safe(saveResults),
   aisseeOmrMarks:exportMarks,aisseeOmrRemove:safe(removeResult),aisseeOmrDiscussion:discussionOptions,aisseeOmrDiscussionGo:safe(discussion),
   aisseeDiscussPick:safe(discussPick),aisseeDiscussFilter:discussFilter,aisseeDiscussSet:discussSet,aisseeDiscussTick:discussTick,
