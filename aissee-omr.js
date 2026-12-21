@@ -351,7 +351,7 @@ function discussionData(medium){
     if(!item){
       const q=x.paper.questions[it.id];
       const media=[...new Set(sets.filter(s=>x.paper.sets[s].items.some(y=>y.id===it.id)).map(s=>x.paper.sets[s].medium))];
-      const text=textFor(q,media.length>1&&hasLang(q,'BOTH')?'BOTH':it.lang);
+      const text=discussText(q,cfg().assamese?'BOTH':it.lang);   // English, then Assamese in ( ); numbers once
       item={key:it.id,correct:q.correct_option,where:new Map(),wrong:[],skip:[],right:[],pick:{A:0,B:0,C:0,D:0},first:it.s*10000+i+1,papers:0,
         row:{id:it.id,question_text:text.question,option_a:text.A,option_b:text.B,option_c:text.C,option_d:text.D,image_url:q.image_url,explanation:q.explanation}};
       items.set(it.id,item);
@@ -413,10 +413,14 @@ function discussShown(){
   return S.questions.filter(q=>q.subject_id===D2.subject&&A.inLesson(q,D2.lesson)&&(!needle||Object.values(q).join(' ').toLowerCase().includes(needle)));
 }
 // The English text, then the Assamese in ( ). Whatever exists is shown if one language is missing.
+// Numbers, units-free values (25, 3.5, 40%, ₹120 …) are the same in both languages: show them once.
+const asDigits=v=>String(v).replace(/[\u09E6-\u09EF]/g,d=>String(d.charCodeAt(0)-0x09E6));
+const numericOnly=v=>{const x=asDigits(v).trim();return /\d/.test(x)&&/^[\d\s.,+\-−×÷%/:=₹°()]+$/.test(x);};
+const sameValue=(en,as)=>en===as||asDigits(en).replace(/\s+/g,'')===asDigits(as).replace(/\s+/g,'')||(numericOnly(en)&&numericOnly(as)&&asDigits(en).replace(/\s+/g,'')===asDigits(as).replace(/\s+/g,''));
 function discussText(q,lang){
   const field=(en,as)=>{en=t(en);as=t(as);
     if(lang==='AS')return as||en;
-    if(lang==='BOTH')return en&&as&&en!==as?[en,as]:[en||as];
+    if(lang==='BOTH')return en&&as&&!sameValue(en,as)&&!(numericOnly(en)&&numericOnly(as))?[en,as]:[en||as];
     return en||as;};
   const question=field(q.question_en,q.question_as),out={};
   out.question=(Array.isArray(question)?(question[1]?`${question[0]}\n(${question[1]})`:question[0]):question)||'[IMAGE QUESTION]';
