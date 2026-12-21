@@ -103,7 +103,7 @@ async function fromSaved(id){
   const c=r.config||{},subs=c.subs||[];
   if(!subs.length)return notify('This saved paper has no questions.');
   // Already made once? Open it instead of creating a second copy.
-  const old=(await must(sb.from('aissee_omr_exams').select('*').eq('teacher_id',current.id).eq('class_level',r.class_level))||[]).find(x=>x.paper&&x.paper.savedId===id);
+  const old=(await must(sb.from('aissee_omr_exams').select('*').eq('teacher_id',current.id).eq('class_level',S.level))||[]).find(x=>x.paper&&x.paper.savedId===id);
   if(old){O.exams=[old,...O.exams.filter(e=>e.id!==old.id)];return open(old.id);}
   const letters=c.perms?['A','B','C','D']:['A'],medium=c.lang==='AS'?'AS':'EN';
   if(!confirm(`Create an OMR exam from "${r.title}"?\n\nSets: ${letters.join(', ')} (same question order as the printed paper). You can then upload the OMR result and make the Discussion PDF.`))return;
@@ -126,7 +126,7 @@ async function fromSaved(id){
     sets[L]={medium,items};
   });
   const d=new Date(),code=`AQ-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${Math.random().toString(36).slice(2,6).toUpperCase().padEnd(4,'X')}`;
-  const row=await must(sb.from('aissee_omr_exams').insert({teacher_id:current.id,class_level:r.class_level,code,title:r.title,minutes:null,
+  const row=await must(sb.from('aissee_omr_exams').insert({teacher_id:current.id,class_level:S.level,code,title:r.title,minutes:null,
     paper:{sections,questions,sets,savedId:id}}).select('*').single());
   O.exams=[row,...O.exams];
   await open(row.id);
