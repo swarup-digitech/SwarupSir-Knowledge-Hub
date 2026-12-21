@@ -2250,11 +2250,58 @@ async function createJnvstStudent(){
 }
 function bulkImportStudents(){
   bulkStudents=[];
-  render(`<div class="wrap">${header("Bulk JNVST Students — Excel")}
+  render(`<div class="wrap">${header("Bulk JNVST / AISSEE Students — Excel")}
     <div class="card" style="border:2px solid #f59e0b;background:#fffbeb"><h3>⚠ Bulk Student Account Creation</h3><p class="small" style="margin:0">Check the Excel preview carefully. Each row creates a real student login account. Existing Roll Nos. cannot be duplicated.</p></div>
-    <div class="card"><p><b>Required Excel columns:</b></p><div class="tag" style="font-size:15px">Name | Roll No | Class | Password</div><p class="muted small">For JNVST, <b>Class</b> should be the exact existing JNVST main group or sub-group name. No email is required.</p>
+    <div class="card"><p><b>Required Excel columns:</b></p><div class="tag" style="font-size:15px">Name | Roll No | Class | Sub Group | Password</div><p class="muted small"><b>Class</b> = the main group: <b>JNVST-VI</b>, <b>JNVST-IX</b>, <b>AISSEE-VI</b> or <b>AISSEE-IX</b> (the full name, e.g. "AISSEE-VI (Class VI)", also works). <b>Sub Group</b> = the exact sub-group name under that main group; it is required when the main group has sub-groups. No email is required.</p>
+    <div id="bulkGroupGuide" class="small muted">Loading your groups…</div>
+    <div class="actions" style="margin:10px 0"><button type="button" class="secondary" onclick="downloadJnvstStudentTemplate()">⬇ Download Excel Template</button></div>
     <label>Excel file</label><input id="studentExcel" type="file" accept=".xlsx,.xls" onchange="readJnvstStudentExcel(event)"><div id="bulkPreview"></div>
     <div class="actions"><button onclick="uploadJnvstBulkStudents()">Create All Students</button><button class="secondary" onclick="teacherHome()">← Dashboard</button><button class="secondary" onclick="manageStudentAccounts()">Student Accounts</button></div></div></div>`);
+  jnvstBulkLoadGroups().then(cl=>{const box=document.getElementById("bulkGroupGuide");if(!box)return;const mains=jnvstMainGroups(cl);box.innerHTML=mains.length?`<b>Your groups (use these exact names):</b>`+mains.map(m=>{const subs=jnvstSubgroupsForMain(cl,m);return `<div>• <b>${esc(m.name)}</b>${subs.length?` → Sub Group: ${subs.map(c=>`<span class="tag">${esc(c.name)}</span>`).join(" ")}`:' <span class="muted">(no sub-groups)</span>'}</div>`}).join(""):"No JNVST / AISSEE groups found yet."}).catch(e=>{const box=document.getElementById("bulkGroupGuide");if(box)box.innerHTML=message(e.message||String(e))});
+}
+async function jnvstBulkLoadGroups(){
+  const {data,error}=await sb.from("classes").select("id,name,course,description,jnvst_group_type,jnvst_parent_id").eq("teacher_id",current.id).order("name");
+  if(error)throw error;
+  return (data||[]).filter(c=>isExamClassCourse(c.course));
+}
+async function downloadJnvstStudentTemplate(){
+  try{
+    const cl=await jnvstBulkLoadGroups(),mains=jnvstMainGroups(cl);
+    const rows=[["Name","Roll No","Class","Sub Group","Password"]];
+    const aissee=mains.find(m=>jnvstBaseKey(m)==="AISSEE-VI")||mains[0];
+    const subs=aissee?jnvstSubgroupsForMain(cl,aissee):[];
+    const mainName=aissee?aissee.name:"AISSEE-VI (Class VI)";
+    rows.push(["Sample Student 1","A001",mainName,subs[0]?subs[0].name:"",  "pass1234"]);
+    rows.push(["Sample Student 2","A002",mainName,(subs[1]||subs[0])?(subs[1]||subs[0]).name:"","pass1234"]);
+    const guide=[["Main Group (Class column)","Sub Group column (exact names)"]];
+    mains.forEach(m=>{const ss=jnvstSubgroupsForMain(cl,m);if(ss.length)ss.forEach(c=>guide.push([m.name,c.name]));else guide.push([m.name,"(no sub-groups — leave blank)"])});
+    const wb=XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(rows),"Students");
+    XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(guide),"Groups Guide");
+    XLSX.writeFile(wb,"JNVST_AISSEE_Students_Bulk_Template.xlsx");
+  }catch(e){notify(e.message||String(e))}
+}
+function jnvstBulkResolve(cl,mainText,subText){
+  const lc=v=>String(v||"").trim().toLowerCase(),loose=v=>lc(v).replace(/[\s\-_()]+/g,"");
+  const mains=jnvstMainGroups(cl);
+  let main=mains.find(m=>lc(m.name)===lc(mainText));
+  if(!main){const key=jnvstBaseKey({name:mainText});if(key)main=mains.find(m=>jnvstBaseKey(m)===key)}
+  if(!main)main=mains.find(m=>loose(m.name)===loose(mainText));
+  if(!main){
+    // Older sheets: Class column holds a sub-group name directly.
+    const hit=cl.filter(c=>!mains.includes(c)&&lc(c.name)===lc(mainText));
+    if(hit.length===1)return {id:hit[0].id,label:hit[0].name};
+    if(hit.length>1)return {error:`"${mainText}" exists under more than one main group — use the Class + Sub Group columns`};
+    return {error:`Class/main group "${mainText}" not found`};
+  }
+  const subs=jnvstSubgroupsForMain(cl,main);
+  if(subText){
+    const sub=subs.find(c=>lc(c.name)===lc(subText))||subs.find(c=>loose(c.name)===loose(subText));
+    if(!sub)return {error:`Sub Group "${subText}" not found under ${main.name}`+(subs.length?` (available: ${subs.map(c=>c.name).join(", ")})`:" (this group has no sub-groups)")};
+    return {id:sub.id,label:sub.name,main:main.name};
+  }
+  if(subs.length)return {error:`Sub Group is required for ${main.name} (available: ${subs.map(c=>c.name).join(", ")})`};
+  return {id:main.id,label:main.name,main:main.name};
 }
 function readJnvstStudentExcel(ev){
   const file=ev.target.files?.[0];if(!file)return;
@@ -2264,28 +2311,27 @@ function readJnvstStudentExcel(ev){
     const norm=v=>String(v??"").trim();
     const headers=raw[0].map(v=>norm(v).toLowerCase().replace(/[_\s]+/g," "));
     const col=(...names)=>{for(const x of names){const i=headers.indexOf(x);if(i>=0)return i}return -1};
-    const ni=col("name","student name"),ri=col("roll no","roll number"),ci=col("class","class name","group","group name"),pi=col("password");
-    if([ni,ri,ci,pi].some(x=>x<0))throw new Error("Required columns: Name, Roll No, Class, Password.");
-    bulkStudents=raw.slice(1).map((row,i)=>({row:i+2,name:norm(row[ni]),roll_no:norm(row[ri]),className:norm(row[ci]),password:norm(row[pi])})).filter(x=>x.name||x.roll_no||x.className||x.password);
+    const ni=col("name","student name"),ri=col("roll no","roll number"),ci=col("class","class name","main group","group","group name"),si=col("sub group","sub-group","subgroup","sub group name"),pi=col("password");
+    if([ni,ri,ci,pi].some(x=>x<0))throw new Error("Required columns: Name, Roll No, Class, Password (and Sub Group).");
+    bulkStudents=raw.slice(1).map((row,i)=>({row:i+2,name:norm(row[ni]),roll_no:norm(row[ri]),className:norm(row[ci]),subGroup:si>=0?norm(row[si]):"",password:norm(row[pi])})).filter(x=>x.name||x.roll_no||x.className||x.password);
     if(!bulkStudents.length)throw new Error("No student rows found.");
     const errors=[],seen=new Set();
-    bulkStudents.forEach(x=>{const k=x.className.toLowerCase()+"|"+x.roll_no.toLowerCase();if(!x.name)errors.push(`Row ${x.row}: Name missing`);if(!x.roll_no)errors.push(`Row ${x.row}: Roll No missing`);if(!x.className)errors.push(`Row ${x.row}: Class/Group missing`);if(!x.password)errors.push(`Row ${x.row}: Password missing`);if(x.password&&x.password.length<6)errors.push(`Row ${x.row}: Password must be at least 6 characters`);if(seen.has(k))errors.push(`Row ${x.row}: duplicate Roll No ${x.roll_no} in ${x.className}`);seen.add(k)});
+    bulkStudents.forEach(x=>{const k=x.roll_no.toLowerCase();if(!x.name)errors.push(`Row ${x.row}: Name missing`);if(!x.roll_no)errors.push(`Row ${x.row}: Roll No missing`);if(!x.className)errors.push(`Row ${x.row}: Class missing`);if(!x.password)errors.push(`Row ${x.row}: Password missing`);if(x.password&&x.password.length<6)errors.push(`Row ${x.row}: Password must be at least 6 characters`);if(x.roll_no&&seen.has(k))errors.push(`Row ${x.row}: duplicate Roll No ${x.roll_no} in this file`);seen.add(k)});
     if(errors.length){document.getElementById("bulkPreview").innerHTML=message(errors.join(" | "));return;}
-    document.getElementById("bulkPreview").innerHTML=`<div class="success">Loaded ${bulkStudents.length} student rows. Review before creating accounts.</div><div style="overflow:auto"><table><thead><tr><th>#</th><th>Name</th><th>Roll No</th><th>JNVST Group</th><th>Password</th></tr></thead><tbody>${bulkStudents.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.name)}</td><td>${esc(x.roll_no)}</td><td>${esc(x.className)}</td><td>${esc(x.password)}</td></tr>`).join("")}</tbody></table></div>`;
+    document.getElementById("bulkPreview").innerHTML=`<div class="success">Loaded ${bulkStudents.length} student rows. Review before creating accounts.</div><div style="overflow:auto"><table><thead><tr><th>#</th><th>Name</th><th>Roll No</th><th>Class</th><th>Sub Group</th><th>Password</th></tr></thead><tbody>${bulkStudents.map((x,i)=>`<tr><td>${i+1}</td><td>${esc(x.name)}</td><td>${esc(x.roll_no)}</td><td>${esc(x.className)}</td><td>${esc(x.subGroup||"—")}</td><td>${esc(x.password)}</td></tr>`).join("")}</tbody></table></div>`;
   }catch(err){document.getElementById("bulkPreview").innerHTML=message("Could not read Excel: "+err.message)}};r.readAsArrayBuffer(file);
 }
 async function uploadJnvstBulkStudents(){
   if(!bulkStudents.length)return notify("Upload an Excel file first.");
-  if(!confirm(`You are about to create ${bulkStudents.length} JNVST student account(s).\n\nPlease confirm that the Excel data has been checked carefully.`))return;
   try{
-    const {data:classes,error}=await sb.from("classes").select("id,name,course").eq("teacher_id",current.id);
-    if(error)throw error;
-    const cmap=new Map((classes||[]).filter(c=>isExamClassCourse(c.course)).map(c=>[String(c.name).trim().toLowerCase(),c.id]));
-    const missing=[...new Set(bulkStudents.filter(x=>!cmap.has(x.className.toLowerCase())).map(x=>x.className))];
-    if(missing.length)throw new Error("JNVST Class/Group not found: "+missing.join(", "));
-    const j=await callTeacherFn({action:"createStudents",students:bulkStudents.map(x=>({name:x.name,roll_no:x.roll_no,password:x.password,class_id:cmap.get(x.className.toLowerCase())}))});
-    const results=j.results||[],ok=results.filter(x=>x.success),bad=results.filter(x=>!x.success);
-    render(`<div class="wrap">${header("Bulk JNVST Student Import Result")}<div class="card"><div class="success">Successfully created: ${ok.length}</div>${bad.length?`<div class="notice">Failed: ${bad.length}<br>${bad.map(x=>esc(`${x.name||""}: ${x.error||"Unknown error"}`)).join("<br>")}</div>`:""}<div class="actions"><button onclick="manageStudentAccounts()">Student Accounts</button><button class="secondary" onclick="teacherHome()">← Dashboard</button></div></div></div>`);
+    const cl=await jnvstBulkLoadGroups();
+    const resolved=bulkStudents.map(x=>({x,t:jnvstBulkResolve(cl,x.className,x.subGroup)}));
+    const bad=resolved.filter(r=>r.t.error);
+    if(bad.length){document.getElementById("bulkPreview").innerHTML=message(bad.map(r=>`Row ${r.x.row} (${r.x.name}): ${r.t.error}`).join(" | "));return}
+    if(!confirm(`You are about to create ${bulkStudents.length} JNVST / AISSEE student account(s).\n\nPlease confirm that the Excel data has been checked carefully.`))return;
+    const j=await callTeacherFn({action:"createStudents",students:resolved.map(({x,t})=>({name:x.name,roll_no:x.roll_no,password:x.password,class_id:t.id}))});
+    const results=j.results||[],ok=results.filter(x=>x.success),failed=results.filter(x=>!x.success);
+    render(`<div class="wrap">${header("Bulk JNVST / AISSEE Student Import Result")}<div class="card"><div class="success">Successfully created: ${ok.length}</div>${failed.length?`<div class="notice">Failed: ${failed.length}<br>${failed.map(x=>esc(`${x.name||""}${x.roll_no?" — Roll "+x.roll_no:""}: ${x.error||"Unknown error"}`)).join("<br>")}</div>`:""}<div class="actions"><button onclick="manageStudentAccounts()">Student Accounts</button><button class="secondary" onclick="bulkImportStudents()">Add More</button><button class="secondary" onclick="teacherHome()">← Dashboard</button></div></div></div>`);
   }catch(e){notify(e.message||String(e))}
 }
 async function manageStudentAccounts(){
