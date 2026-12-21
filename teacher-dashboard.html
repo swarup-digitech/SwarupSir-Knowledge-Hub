@@ -2193,7 +2193,8 @@ async function saveSchoolGeneratedPaper(paper){
         subject:paper.subject||'',
         duration:paper.duration||'',
         sets:paper.sets||null,
-        setsLocked:!!paper.setsLocked
+        setsLocked:!!paper.setsLocked,
+        classTest:paper.classTest||null
       }
     };
     const {data,error}=await sb.from('school_generated_question_papers').insert(payload).select().single();
@@ -2205,7 +2206,9 @@ async function loadPreviousSchoolGeneratedPapers(){
   const box=document.getElementById('previousSchoolGeneratedPapers');
   if(!box||!teacher?.id)return;
   box.innerHTML='<div class="school-paper-history-empty muted">Loading previous papers…</div>';
-  const {data,error}=await sb.from('school_generated_question_papers').select('id,title,subject,class_name,medium,total_questions,total_marks,created_at').eq('teacher_id',teacher.id).eq('course_type','SCHOOL').order('created_at',{ascending:false});
+  const _histQ=cols=>sb.from('school_generated_question_papers').select(cols).eq('teacher_id',teacher.id).eq('course_type','SCHOOL').order('created_at',{ascending:false});
+  let {data,error}=await _histQ('id,title,subject,class_name,medium,total_questions,total_marks,created_at,ct:paper_config->classTest');
+  if(error)({data,error}=await _histQ('id,title,subject,class_name,medium,total_questions,total_marks,created_at'));
   if(error){
     box.innerHTML=`<div class="notice"><b>Could not load previous papers.</b><div class="small" style="margin-top:5px">${qbEsc(error.message)}</div><div class="small" style="margin-top:5px">Run the supplied School generated-paper migration in Supabase once.</div></div>`;
     return;
@@ -2218,17 +2221,18 @@ async function loadPreviousSchoolGeneratedPapers(){
   const _lim=window._spHistLimit||15;
   box.innerHTML=data.slice(0,_lim).map(p=>{
     const d=p.created_at?new Date(p.created_at).toLocaleString('en-IN'):'—';
+    const isCt=!!p.ct;
     return `<div class="school-paper-history-row">
       <div style="min-width:0;flex:1">
-        <div class="school-paper-history-title">${qbEsc(p.title||'School Question Paper')}</div>
+        <div class="school-paper-history-title">${isCt?'<span class="tag" style="background:#e0e7ff;color:#3730a3;margin-right:6px">📝 Class Test</span>':''}${qbEsc(p.title||'School Question Paper')}</div>
         <div class="small muted" style="margin-top:5px">${qbEsc(p.subject||'')} ${p.class_name?`· Class ${qbEsc(p.class_name)}`:''} · ${qbEsc(p.medium||'')} · ${Number(p.total_questions||0)} questions · ${Number(p.total_marks||0)} marks</div>
         <div class="small muted" style="margin-top:3px">Generated: ${qbEsc(d)}</div>
       </div>
       <div class="actions school-paper-history-actions">
-        <button class="secondary" onclick="spOpenSets('${p.id}')">🔀 4 Sets (A–D)</button>
+        ${isCt?`<button class="secondary" onclick="ctOpenSaved('${p.id}')">🖨 Open / Print</button>`:`<button class="secondary" onclick="spOpenSets('${p.id}')">🔀 4 Sets (A–D)</button>`}
         <button class="secondary" onclick="spReport('${p.id}')">📈 Results & Report</button>
-        <button class="secondary" onclick="reviewPreviousSchoolPaper('${p.id}')">✏ Review/Edit</button>
-        <button class="secondary" onclick="schoolPaperMcqKeyExcel('${p.id}')">📊 MCQ Answer Key (Excel)</button>
+        ${isCt?'':`<button class="secondary" onclick="reviewPreviousSchoolPaper('${p.id}')">✏ Review/Edit</button>`}
+        <button class="secondary" onclick="schoolPaperMcqKeyExcel('${p.id}')">📊 MCQ Answer Key — all sets (Excel)</button>
         <button class="secondary" onclick="schoolPaperAnswerKeyPdf('${p.id}','EN')">🔑 Key — English</button>
         <button class="secondary" onclick="schoolPaperAnswerKeyPdf('${p.id}','AS')">🔑 Key — Assamese</button>
         <button class="secondary" onclick="duplicatePreviousSchoolPaper('${p.id}')">📋 Duplicate</button>
@@ -2261,6 +2265,7 @@ function restoreSchoolPaperSnapshot(p){
     duration:cfg.duration||'',
     sets:cfg.sets||null,
     setsLocked:!!cfg.setsLocked,
+    classTest:cfg.classTest||null,
     historyId:p.id||null
   };
 }
@@ -2693,18 +2698,39 @@ function gpMcqKeyExcel(p){
   if(!mcqs.length)return notify('This paper has no MCQ questions.');
   const lang=p.lang||'EN';
   const pick=(en,as)=>{en=String(en||'').trim();as=String(as||'').trim();return lang==='AS'?(as||en):lang==='BOTH'?(en&&as&&en!==as?en+' / '+as:(en||as)):(en||as)};
-  const rows=mcqs.map((q,i)=>{
+  const keyOf=q=>{const o=(p.opts||[]).find(x=>x.question_id===q.id&&x.is_correct);return String(o?.option_label||q.correct_answer||'').trim().toUpperCase()};
+  // Keys for ALL sets (A–D): Set A is the printed order; B–D are the saved shuffled orders.
+  const SETS=['A','B','C','D'];
+  let orders;
+  if(window.spOrderFor&&window.spEnsureSets){
+    spEnsureSets(p,true);
+    orders=SETS.map(c=>[c,spOrderFor({selected:p.selected,sets:p.sets,opts:p.opts},c)||mcqs]);
+  }else orders=[['A',mcqs]];
+  const posA=new Map(orders[0][1].map((q,i)=>[q.id,i+1]));
+  const detail=(mc)=>mc.map((q,i)=>{
     const o=(p.opts||[]).find(x=>x.question_id===q.id&&x.is_correct);
     const ch=qbChapters.find(c=>c.id===q.chapter_id);
-    return [i+1,o?.option_label||q.correct_answer||'',o?pick(o.option_text_en,o.option_text_as):'',Number(q.marks||0),ch?qbChapterCode(ch):'',q.cognitive_level||'',pick(q.question_text_en,q.question_text_as).replace(/\s+/g,' ').slice(0,200)];
+    return [i+1,keyOf(q),o?pick(o.option_text_en,o.option_text_as):'',Number(q.marks||0),ch?qbChapterCode(ch):'',q.cognitive_level||'',posA.get(q.id)||'',pick(q.question_text_en,q.question_text_as).replace(/\s+/g,' ').slice(0,200)];
   });
-  const head=['Q.No','Correct Option','Correct Answer','Marks','Chapter','Cognitive Level','Question'];
-  const meta=[[p.title||'School Question Paper'],['Subject: '+(p.subject||'')+'   Class: '+(p.className||'')+'   Medium: '+qbPaperMedium(lang)],['MCQ Answer Key — '+mcqs.length+' questions, '+rows.reduce((a,r)=>a+r[3],0)+' marks'],[]];
-  const ws=XLSX.utils.aoa_to_sheet(meta.concat([head],rows));
-  ws['!cols']=[{wch:7},{wch:15},{wch:34},{wch:8},{wch:9},{wch:16},{wch:80}];
-  const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'MCQ Answer Key');
+  const totalMarks=mcqs.reduce((a,q)=>a+Number(q.marks||0),0);
+  const wb=XLSX.utils.book_new();
+  const head=['Q.No','Correct Option','Correct Answer','Marks','Chapter','Cognitive Level','Set A Q.No','Question'];
+  // Sheet 1: all keys side by side (compare with the OMR software)
+  const comb=[[p.title||'School Question Paper'],['Subject: '+(p.subject||'')+'   Class: '+(p.className||'')+'   Medium: '+qbPaperMedium(lang)],['MCQ Answer Keys — '+mcqs.length+' questions, '+totalMarks+' marks'+(orders.length>1?' — Sets A to D':'')],[],['Q.No',...orders.map(([c])=>'Set '+c+' Key')]];
+  mcqs.forEach((_,i)=>comb.push([i+1,...orders.map(([c,mc])=>keyOf(mc[i]))]));
+  const w1=XLSX.utils.aoa_to_sheet(comb);w1['!cols']=[{wch:7},...orders.map(()=>({wch:12}))];
+  XLSX.utils.book_append_sheet(wb,w1,orders.length>1?'Keys A-D':'MCQ Answer Key');
+  // One detailed sheet per set
+  orders.forEach(([c,mc])=>{
+    const meta=[[p.title||'School Question Paper'],['Subject: '+(p.subject||'')+'   Class: '+(p.className||'')+'   Medium: '+qbPaperMedium(lang)],['MCQ Answer Key — SET '+c+' — '+mc.length+' questions, '+totalMarks+' marks'],[]];
+    const ws=XLSX.utils.aoa_to_sheet(meta.concat([head],detail(mc)));
+    ws['!cols']=[{wch:7},{wch:15},{wch:34},{wch:8},{wch:9},{wch:16},{wch:11},{wch:80}];
+    XLSX.utils.book_append_sheet(wb,ws,'Set '+c);
+  });
   const nm=String(p.title||'Question_Paper').replace(/[^A-Za-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,60)||'Question_Paper';
-  XLSX.writeFile(wb,nm+'_MCQ_Answer_Key.xlsx');
+  XLSX.writeFile(wb,nm+(orders.length>1?'_MCQ_Answer_Keys_All_Sets.xlsx':'_MCQ_Answer_Key.xlsx'));
+  // keys of sets B–D are now in use, so the set order must not change any more
+  if(orders.length>1&&window.spAutoLock)spAutoLock(p);
 }
 async function schoolPaperMcqKeyExcel(id){
   try{if(!qbChapters.length)await loadQuestionBank(true);const p=await getPreviousSchoolPaper(id);restoreSchoolPaperSnapshot(p);gpMcqKeyExcel(window._generatedBankPaper)}
@@ -2756,7 +2782,7 @@ function gpRvRecalc(){
 }
 async function gpPersistPaper(){
   const p=window._generatedBankPaper;if(!p||!teacher?.id)return false;
-  const cfg={selected:p.selected,blocks:p.blocks,opts:p.opts,lang:p.lang,total:p.total,report:p.report,chapterRules:p.chapterRules,chapterMarks:p.chapterMarks,fixedIds:p.fixedIds,title:p.title,className:p.className,subject:p.subject,duration:p.duration||'',sets:p.sets||null,setsLocked:!!p.setsLocked};
+  const cfg={selected:p.selected,blocks:p.blocks,opts:p.opts,lang:p.lang,total:p.total,report:p.report,chapterRules:p.chapterRules,chapterMarks:p.chapterMarks,fixedIds:p.fixedIds,title:p.title,className:p.className,subject:p.subject,duration:p.duration||'',sets:p.sets||null,setsLocked:!!p.setsLocked,classTest:p.classTest||null};
   const upd={total_questions:p.selected.length,total_marks:Number(p.total||0),question_ids:p.selected.map(q=>q.id),paper_config:cfg};
   try{
     if(p.historyId){const {error}=await sb.from('school_generated_question_papers').update(upd).eq('id',p.historyId).eq('teacher_id',teacher.id);if(error)throw error;return true}
@@ -3198,4 +3224,4 @@ async function ddCreate0(){
 }
 
 </script><script src="end-session.js?v=2"></script><script src="school-enrolment.js?v=3"></script>
-<script src="school-performance.js?v=4"></script><script src="school-blueprint.js?v=3"></script><script src="class-test.js?v=4"></script><script src="textbook-solutions.js?v=1"></script><script src="dashboard-speed.js?v=3"></script></body></html>
+<script src="school-performance.js?v=5"></script><script src="school-blueprint.js?v=3"></script><script src="class-test.js?v=5"></script><script src="textbook-solutions.js?v=1"></script><script src="dashboard-speed.js?v=3"></script></body></html>

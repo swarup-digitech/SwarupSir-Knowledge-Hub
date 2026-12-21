@@ -2,7 +2,10 @@
  * A short test (a few Short / Long questions from one or a few topics) printed two papers to an A4
  * landscape sheet, both sides, with narrow margins and a two-line heading.
  * Loaded by teacher-dashboard.html. Uses the School Question Bank globals (qbQuestions, qbChapters, qbBlocks ...).
- * No database change needed; a Class Test is not saved to "Previously Generated Question Papers". */
+ * V2: a Class Test may also contain MCQs. Every Class Test is saved to "Previously Generated Question Papers"
+ * (table school_generated_question_papers, paper_config.classTest) so that OMR results can be uploaded and the
+ * Discussion PDF made exactly as for a full paper. MCQ tests have Sets A-D (MCQ order differs, keys saved).
+ * No database change needed. */
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
@@ -12,7 +15,8 @@ const MM=96/25.4;            // CSS pixels per millimetre
 const PAGE_W=297,PAGE_H=209; // A4 landscape (1 mm less in height so that a sheet never spills onto a 2nd page)
 const MARGIN=6;              // mm, all four sides of each paper
 const FOOT='© Swarup Sir. Ph: 98643-90279';
-const ct={topics:new Set(),items:[],token:0,mode:'auto',sel:[]};
+const ct={topics:new Set(),items:[],token:0,mode:'auto',sel:[],historyId:null,snap:null,sig:'',saveT:0,saveMsg:''};
+const HT='school_generated_question_papers';
 
 /* ---------- tab bar shared with the Full Paper screen ---------- */
 window.gpTabsHtml=function(active){
@@ -42,6 +46,8 @@ function ensureStyle(){
 .ct-t{overflow-wrap:anywhere}
 .ct-t mjx-container{max-width:100%}
 .ct-img{display:block;margin:3px 0;max-width:100%;max-height:4.2cm;width:auto;height:auto;object-fit:contain}
+.ct-opts{display:grid;grid-template-columns:1fr 1fr;gap:1px 12px;margin-top:2px;font-size:.96em}
+.ct-opt{overflow-wrap:anywhere}
 .ct-f{display:flex;justify-content:space-between;font-size:.74em;color:#444;padding-top:2px;min-height:1.2em}
 #ctMeasure{position:absolute;left:-99999px;top:0;visibility:hidden}
 .ct-ch{display:grid;grid-template-columns:230px minmax(0,1fr) 310px;gap:14px;align-items:start;margin-top:12px}
@@ -129,8 +135,8 @@ function ctRefreshCounts(){
   ctChooserSync();
   const el=$('ctAvail');if(!el)return;
   if(!ct.topics.size){el.textContent='';return}
-  const s=eligible('Short').length,l=eligible('Long').length;
-  el.innerHTML=`Available in the question bank for these choices: <b>${s}</b> Short · <b>${l}</b> Long.`;
+  const m=eligible('MCQ').length,s=eligible('Short').length,l=eligible('Long').length;
+  el.innerHTML=`Available in the question bank for these choices: <b>${m}</b> MCQ · <b>${s}</b> Short · <b>${l}</b> Long.`;
 }
 
 /* ---------- screen ---------- */
@@ -139,10 +145,10 @@ window.classTestHome=async function(){
   try{await loadQuestionBank()}catch(e){say(e.message||e)}
   if(!qbQuestions.length)return say('Add questions to the Question Bank first.');
   ensureStyle();
-  ct.topics=new Set();ct.items=[];ct.sel=[];ct.mode='auto';CH.types.clear();CH.levels.clear();CH.diffs.clear();CH.pyq=false;CH.tb=false;CH.year='';CH.q='';
+  ct.topics=new Set();ct.items=[];ct.sel=[];ct.mode='auto';ct.historyId=null;ct.snap=null;ct.sig='';ct.saveMsg='';clearTimeout(ct.saveT);CH.types.clear();CH.levels.clear();CH.diffs.clear();CH.pyq=false;CH.tb=false;CH.year='';CH.q='';
   const mathId=schoolSubjects.find(x=>x.name==='Mathematics')?.id||'';
   $('app').innerHTML=`${header('📄 Generate Question Paper')}${gpTabsHtml('class')}
-  <div class="card"><h3 style="margin-top:0">Class Test</h3><p class="small muted">A short test of a few Short / Long questions from one or a few topics. Prints <b>two papers on one A4 landscape sheet</b>, both sides, with narrow margins and a two-line heading.</p>
+  <div class="card"><h3 style="margin-top:0">Class Test</h3><p class="small muted">A short test of a few MCQ / Short / Long questions from one or a few topics. Prints <b>two papers on one A4 landscape sheet</b>, both sides, with narrow margins and a two-line heading. Every test is <b>saved to Previous Papers</b>, where you can upload the OMR result and make the Discussion PDF. Tests with MCQs get Sets A–D.</p>
    <div class="grid">
     <div><label>Test Title</label><input id="ctTitle" value="Class Test"></div>
     <div><label>Class</label><input id="ctClass" placeholder="e.g. X"></div>
@@ -156,6 +162,7 @@ window.classTestHome=async function(){
    <div class="tabs" style="margin-bottom:6px"><button type="button" id="ctModeAuto" class="active" onclick="ctSetMode('auto')">⚡ Auto-pick</button><button type="button" id="ctModeManual" class="secondary" onclick="ctSetMode('manual')">🎯 Choose myself</button></div>
    <p id="ctModeHint" class="small muted" style="margin:0 0 8px">The system picks random questions from the topics above, one per variation group.</p>
    <div class="grid">
+    <div><label>MCQ questions (OMR)</label><input id="ctMcq" type="number" min="0" max="50" value="0" oninput="ctChGoal()"></div>
     <div><label>Short answer questions</label><input id="ctShort" type="number" min="0" max="30" value="5" oninput="ctChGoal()"></div>
     <div><label>Long answer questions</label><input id="ctLong" type="number" min="0" max="20" value="2" oninput="ctChGoal()"></div>
    </div>
@@ -163,18 +170,22 @@ window.classTestHome=async function(){
    <div id="ctAutoBox" class="actions" style="margin-top:12px"><button onclick="ctGenerate()">⚙ Generate Test</button></div>
    <div id="ctManualBox" style="display:none"></div>
   </div>
-  <div id="ctResult"></div>`;
+  <div id="ctResult"></div>
+  <div class="card"><div class="actions" style="justify-content:space-between;align-items:center"><div><h3 style="margin:0">📚 Previously Generated Question Papers</h3><p class="small muted" style="margin:6px 0 0">Class Tests are saved here too. Open a Class Test to print it again, upload its OMR result, or make the Discussion PDF.</p></div><button class="secondary" onclick="loadPreviousSchoolGeneratedPapers()">🔄 Refresh</button></div><div id="previousSchoolGeneratedPapers" style="margin-top:12px"><div class="school-paper-history-empty muted">Loading previous papers…</div></div></div>`;
   renderTopics();ctRefreshCounts();
+  try{loadPreviousSchoolGeneratedPapers()}catch(_){}
 };
 
 window.ctGenerate=function(){
   if(!ct.topics.size)return say('Select at least one topic.');
-  const ns=Math.max(0,parseInt($('ctShort').value,10)||0),nl=Math.max(0,parseInt($('ctLong').value,10)||0);
-  if(ns+nl===0)return say('Enter how many Short and Long questions you want.');
+  const nm=Math.max(0,parseInt($('ctMcq').value,10)||0),ns=Math.max(0,parseInt($('ctShort').value,10)||0),nl=Math.max(0,parseInt($('ctLong').value,10)||0);
+  if(nm+ns+nl===0)return say('Enter how many MCQ, Short and Long questions you want.');
   const taken={items:new Set(),keys:new Set()};
-  const sh=pick('Short',ns,taken),lg=pick('Long',nl,taken);
-  ct.items=sh.concat(lg);
+  const mc=pick('MCQ',nm,taken),sh=pick('Short',ns,taken),lg=pick('Long',nl,taken);
+  ct.items=ordered(mc.concat(sh,lg));
+  ct.historyId=null;ct.snap=null;ct.sig='';ct.saveMsg='';
   ct.msg=[];
+  if(mc.length<nm)ct.msg.push(`Only ${mc.length} MCQ question(s) available (asked ${nm}).`);
   if(sh.length<ns)ct.msg.push(`Only ${sh.length} Short question(s) available (asked ${ns}).`);
   if(lg.length<nl)ct.msg.push(`Only ${lg.length} Long question(s) available (asked ${nl}).`);
   if(!ct.items.length){ct.msg.push('No questions found for these topics, medium and source.')}
@@ -191,9 +202,18 @@ window.ctSwap=function(i){
 };
 window.ctRemove=function(i){ct.items.splice(i,1);ct.msg=[];ctRenderResult()};
 window.ctShuffleOrder=function(){
+  // MCQs keep the standard paper order (Set A); only Short / Long are shuffled
   const by=t=>shuffle(ct.items.filter(q=>qbTypeKey(q.question_type)===t));
-  ct.items=by('Short').concat(by('Long'));ctRenderResult();
+  ct.items=ordered(ct.items.filter(isMcqQ).concat(by('Short'),by('Long')));ctRenderResult();
 };
+const isMcqQ=q=>qbTypeKey(q.question_type)==='MCQ';
+// MCQ first (in the standard paper order = Set A), then Short, then Long
+function ordered(items){
+  const mc=items.filter(isMcqQ),sh=items.filter(q=>qbTypeKey(q.question_type)==='Short'),lg=items.filter(q=>qbTypeKey(q.question_type)==='Long');
+  const other=items.filter(q=>!isMcqQ(q)&&!['Short','Long'].includes(qbTypeKey(q.question_type)));
+  const sorted=(mc.length>1&&typeof window.qbPaperSortQuestions==='function')?window.qbPaperSortQuestions(mc):mc;
+  return sorted.concat(sh,lg,other);
+}
 
 /* ---------- Choose myself: pick the questions by hand, with filters ---------- */
 const CH={types:new Set(),levels:new Set(),diffs:new Set(),pyq:false,tb:false,year:'',q:'',limit:60,searchT:0,fitT:0,fitTok:0};
@@ -205,7 +225,7 @@ const qLang=q=>{const l=$('ctLang')?.value||'EN';return l==='AS'?(q.question_tex
 const yearsOf=q=>String(q.pyq_year||'').split(/[,;\/\s]+/).filter(Boolean);
 function chBuildPool(){
   const sid=subjectId(),lang=$('ctLang')?.value||'EN',src=$('ctSource')?.value||'',allowed=allowedIds();
-  chPool=allowed?qbQuestions.filter(q=>{const t=qbTypeKey(q.question_type);return (t==='Short'||t==='Long')&&(!sid||!q.subject_id||String(q.subject_id)===String(sid))&&qbLanguageAvailable(q,lang)&&gpSourceMatches(q,src)&&allowed.has(q.chapter_id)}):[];
+  chPool=allowed?qbQuestions.filter(q=>{const t=qbTypeKey(q.question_type);return (t==='MCQ'||t==='Short'||t==='Long')&&(!sid||!q.subject_id||String(q.subject_id)===String(sid))&&qbLanguageAvailable(q,lang)&&gpSourceMatches(q,src)&&allowed.has(q.chapter_id)}):[];
   const code=new Map(chPool.map(q=>[q.id,qbChapterCode(chapterById(q.chapter_id))||'']));
   chPool.sort((a,b)=>String(code.get(a.id)).localeCompare(String(code.get(b.id)),undefined,{numeric:true})||(Number(a.marks||0)-Number(b.marks||0)));
   chById=new Map(chPool.map(q=>[String(q.id),q]));
@@ -224,7 +244,7 @@ function chMatches(q){
 const chShown=()=>chPool.filter(chMatches);
 const chSelQs=()=>ct.sel.map(id=>chById.get(id)).filter(Boolean);
 const chSelKeys=()=>{const k=new Set();chSelQs().forEach(q=>dupKeys(q).forEach(x=>k.add(x)));return k};
-const chOrdered=()=>{const qs=chSelQs();return qs.filter(isShort).concat(qs.filter(q=>!isShort(q)))};
+const chOrdered=()=>{const qs=chSelQs(),t=q=>qbTypeKey(q.question_type);return qs.filter(q=>t(q)==='MCQ').concat(qs.filter(isShort),qs.filter(q=>t(q)==='Long'))};
 
 function chRenderFilters(){
   const box=$('ctFilters');if(!box)return;
@@ -232,7 +252,7 @@ function chRenderFilters(){
   const chip=(g,v,label,n,on)=>`<button type="button" class="ct-chip${on?' on':''}" data-f="${g}:${E(v)}"><span>${E(label)}</span><span>${n}</span></button>`;
   const years=[...new Set(chPool.flatMap(yearsOf))].sort().reverse();
   box.innerHTML=`<div style="display:flex;justify-content:space-between;align-items:center"><b>Filters</b><button type="button" class="secondary" data-f="reset" style="padding:5px 10px;font-size:12px">Reset all</button></div>
-  <div class="ct-fh">Question type</div>${['Short','Long'].map(t=>chip('type',t,t==='Short'?'Short answer':'Long answer',cnt(q=>qbTypeKey(q.question_type)===t),CH.types.has(t))).join('')}
+  <div class="ct-fh">Question type</div>${['MCQ','Short','Long'].map(t=>chip('type',t,t==='MCQ'?'Multiple choice (MCQ)':t==='Short'?'Short answer':'Long answer',cnt(q=>qbTypeKey(q.question_type)===t),CH.types.has(t))).join('')}
   <div class="ct-fh">Cognitive level</div>${LEVELS.map(l=>chip('level',l,l,cnt(q=>q.cognitive_level===l),CH.levels.has(l))).join('')}
   <div class="ct-fh">Difficulty</div>${DIFFS.map(d=>chip('diff',d,d,cnt(q=>(q.difficulty||'Medium')===d),CH.diffs.has(d))).join('')}
   <div class="ct-fh">Source</div>${chip('pyq','1','Previous year only',cnt(q=>yearsOf(q).length>0),CH.pyq)}${chip('tb','1','From textbook only',cnt(q=>!!q.text_book),CH.tb)}
@@ -241,7 +261,7 @@ function chRenderFilters(){
 function chRowHtml(q,sel,keys){
   const on=sel.has(String(q.id)),bl=!on&&dupKeys(q).some(k=>keys.has(k));
   const ch=chapterById(q.chapter_id),ys=yearsOf(q),lv=q.cognitive_level||'';
-  return `<div class="ct-pq${on?' on':''}${bl?' blocked':''}" role="checkbox" aria-checked="${on}" data-qid="${E(q.id)}"><div class="ct-box">${on?'✓':''}</div><div class="ct-pb"><div class="qb-math-cell">${qbMathHtml(String(qLang(q)).slice(0,320))}${q.has_images?' 🖼️':''}</div><div class="ct-tags"><span class="tag">${isShort(q)?'Short':'Long'} · ${Number(q.marks||0)}</span><span class="ct-lv ct-lv-${E(lv)}">${E(lv||'—')}</span><span class="ct-lv">${E(q.difficulty||'Medium')}</span><span class="muted">${E(qbChapterCode(ch))} ${E(ch?.chapter_name||'')}</span>${ys.length?`<span class="tag" style="background:#fef3c7;color:#92400e">PYQ ${E(ys.join(', '))}</span>`:''}${q.text_book?'<span class="tag" style="background:#dcfce7;color:#166534">Textbook</span>':''}${q.variation_group?`<span class="muted">Group ${E(q.variation_group)}</span>`:''}<span class="ct-sim">Similar to a selected question</span></div></div></div>`;
+  return `<div class="ct-pq${on?' on':''}${bl?' blocked':''}" role="checkbox" aria-checked="${on}" data-qid="${E(q.id)}"><div class="ct-box">${on?'✓':''}</div><div class="ct-pb"><div class="qb-math-cell">${qbMathHtml(String(qLang(q)).slice(0,320))}${q.has_images?' 🖼️':''}</div><div class="ct-tags"><span class="tag">${E(qbTypeKey(q.question_type))} · ${Number(q.marks||0)}</span><span class="ct-lv ct-lv-${E(lv)}">${E(lv||'—')}</span><span class="ct-lv">${E(q.difficulty||'Medium')}</span><span class="muted">${E(qbChapterCode(ch))} ${E(ch?.chapter_name||'')}</span>${ys.length?`<span class="tag" style="background:#fef3c7;color:#92400e">PYQ ${E(ys.join(', '))}</span>`:''}${q.text_book?'<span class="tag" style="background:#dcfce7;color:#166534">Textbook</span>':''}${q.variation_group?`<span class="muted">Group ${E(q.variation_group)}</span>`:''}<span class="ct-sim">Similar to a selected question</span></div></div></div>`;
 }
 function chTypeset(box){try{Promise.resolve(qbTypesetLazy(box,'.ct-pq .qb-math-cell')).catch(()=>{})}catch(_){}}
 function chRenderList(reset=true){
@@ -266,13 +286,13 @@ function chRefreshRows(){
 }
 function chRenderTray(){
   const box=$('ctTray');if(!box)return;
-  const items=chOrdered(),ns=items.filter(isShort).length,nl=items.length-ns,marks=totalMarks(items);
-  const gs=Math.max(0,parseInt($('ctShort')?.value,10)||0),gl=Math.max(0,parseInt($('ctLong')?.value,10)||0);
+  const items=chOrdered(),nm=items.filter(isMcqQ).length,ns=items.filter(isShort).length,nl=items.length-nm-ns,marks=totalMarks(items);
+  const gm=Math.max(0,parseInt($('ctMcq')?.value,10)||0),gs=Math.max(0,parseInt($('ctShort')?.value,10)||0),gl=Math.max(0,parseInt($('ctLong')?.value,10)||0);
   const mix=LEVELS.map(l=>{const m=items.filter(q=>q.cognitive_level===l).reduce((a,q)=>a+Number(q.marks||0),0);return `<div style="display:flex;align-items:center;gap:6px;padding:2px 0;font-size:13px"><span style="width:100px;font-weight:700;font-size:12px">${l}</span><span class="ct-bar"><i style="width:${marks?Math.round(m/marks*100):0}%;background:${LCOL[l]}"></i></span><span class="small muted" style="width:26px;text-align:right">${m}</span></div>`}).join('');
   const plain=q=>String(qLang(q)).replace(/\$|\\\(|\\\)|\\\[|\\\]/g,'').replace(/\s+/g,' ').trim();
   const list=items.map((q,i)=>{const id=E(q.id);return `<div class="ct-sl"><b style="width:20px">${i+1}</b><span class="t" title="${E(plain(q))}">${E(plain(q).slice(0,70))}</span><span class="tag">${Number(q.marks||0)}</span><button type="button" title="Move up" data-act="up:${id}">↑</button><button type="button" title="Move down" data-act="down:${id}">↓</button><button type="button" title="Remove" data-act="rm:${id}">✕</button></div>`}).join('');
   box.innerHTML=`<b>Your test</b>
-   <div style="display:flex;gap:8px;margin:10px 0"><div class="ct-cnt"><div class="small muted">Short</div><b>${ns}</b> <span class="small muted">of ${gs}</span></div><div class="ct-cnt"><div class="small muted">Long</div><b>${nl}</b> <span class="small muted">of ${gl}</span></div></div>
+   <div style="display:flex;gap:8px;margin:10px 0"><div class="ct-cnt"><div class="small muted">MCQ</div><b>${nm}</b> <span class="small muted">of ${gm}</span></div><div class="ct-cnt"><div class="small muted">Short</div><b>${ns}</b> <span class="small muted">of ${gs}</span></div><div class="ct-cnt"><div class="small muted">Long</div><b>${nl}</b> <span class="small muted">of ${gl}</span></div></div>
    <div style="display:flex;justify-content:space-between;align-items:baseline"><span class="small muted"><b>Full marks</b></span><span style="font-size:24px;font-weight:800;color:#2563eb">${marks}</span></div>
    <div id="ctChFit" class="small" style="margin:6px 0 10px;min-height:1.3em"></div>
    <div class="ct-fh" style="margin-top:4px">Marks by cognitive level</div>${mix}
@@ -302,8 +322,8 @@ function chToggle(id){
 }
 function chMove(id,dir){
   const q=chById.get(id);if(!q)return;
-  const t=isShort(q),i=ct.sel.indexOf(id);let j=i+dir;
-  while(j>=0&&j<ct.sel.length){const o=chById.get(ct.sel[j]);if(o&&isShort(o)===t)break;j+=dir}
+  const t=qbTypeKey(q.question_type),i=ct.sel.indexOf(id);let j=i+dir;
+  while(j>=0&&j<ct.sel.length){const o=chById.get(ct.sel[j]);if(o&&qbTypeKey(o.question_type)===t)break;j+=dir}
   if(i<0||j<0||j>=ct.sel.length)return;
   [ct.sel[i],ct.sel[j]]=[ct.sel[j],ct.sel[i]];chRenderTray();
 }
@@ -364,13 +384,13 @@ window.ctChSelectShown=function(){
   say(`${add} question(s) added.${skip?` ${skip} skipped because a similar question is already selected.`:''}`);
 };
 window.ctChFill=function(){
-  const items=chOrdered(),gs=Math.max(0,parseInt($('ctShort').value,10)||0),gl=Math.max(0,parseInt($('ctLong').value,10)||0);
-  const needS=Math.max(0,gs-items.filter(isShort).length),needL=Math.max(0,gl-items.filter(q=>!isShort(q)).length);
-  if(!needS&&!needL)return say('You already have the number of Short and Long questions you asked for. Raise the numbers above to add more.');
-  const taken=takenFrom(items),sh=pick('Short',needS,taken,chMatches),lg=pick('Long',needL,taken,chMatches);
-  sh.concat(lg).forEach(q=>ct.sel.push(String(q.id)));
+  const items=chOrdered(),gm=Math.max(0,parseInt($('ctMcq').value,10)||0),gs=Math.max(0,parseInt($('ctShort').value,10)||0),gl=Math.max(0,parseInt($('ctLong').value,10)||0);
+  const needM=Math.max(0,gm-items.filter(isMcqQ).length),needS=Math.max(0,gs-items.filter(isShort).length),needL=Math.max(0,gl-items.filter(q=>qbTypeKey(q.question_type)==='Long').length);
+  if(!needM&&!needS&&!needL)return say('You already have the number of MCQ, Short and Long questions you asked for. Raise the numbers above to add more.');
+  const taken=takenFrom(items),mc=pick('MCQ',needM,taken,chMatches),sh=pick('Short',needS,taken,chMatches),lg=pick('Long',needL,taken,chMatches);
+  mc.concat(sh,lg).forEach(q=>ct.sel.push(String(q.id)));
   chRefreshRows();chRenderTray();
-  if(sh.length<needS||lg.length<needL)say(`Added ${sh.length} Short and ${lg.length} Long. No more matching questions are available for the filters you set.`);
+  if(mc.length<needM||sh.length<needS||lg.length<needL)say(`Added ${mc.length} MCQ, ${sh.length} Short and ${lg.length} Long. No more matching questions are available for the filters you set.`);
 };
 function fillTime(){const ti=$('ctTime');if(ti&&!ti.value.trim()){const m=ct.items.reduce((a,q)=>a+Number(q.marks||0),0);if(m)ti.value=Math.max(10,Math.round(m*1.5))+' min'}}
 window.ctChUse=function(){
@@ -384,6 +404,7 @@ function totalMarks(items){return items.reduce((a,q)=>a+Number(q.marks||0),0)}
 function sizePt(){return Number($('ctSize')?.value||10.5)}
 async function ctRenderResult(){
   const box=$('ctResult');if(!box)return;
+  ct.items=ordered(ct.items);
   if(ct.mode==='manual'&&$('ctTray')){ct.sel=ct.items.map(q=>String(q.id)).filter(id=>chById.has(id));chRefreshRows();chRenderTray()}
   if(!ct.items.length){box.innerHTML=(ct.msg&&ct.msg.length)?`<div class="card"><div class="notice">${ct.msg.map(E).join('<br>')}</div></div>`:'';return}
   const lang=$('ctLang').value;
@@ -398,14 +419,16 @@ async function ctRenderResult(){
    <div style="overflow:auto"><table><tbody>${rows}</tbody></table></div></div>
   <div class="card"><h3 style="margin-top:0">Print</h3>
    <div class="grid">
-    <div><label>Two papers on each sheet</label><select id="ctCopies" onchange="ctRenderResult()"><option value="same">Same test twice</option><option value="ab">Set A + Set B (question order differs)</option></select></div>
+    <div><label>Two papers on each sheet</label><select id="ctCopies" onchange="ctRenderResult()"><option value="same">Same test twice</option><option value="ab">Set A + Set B (MCQ order differs)</option><option value="cd">Set C + Set D (MCQ order differs)</option></select></div>
     <div><label>Text size</label><select id="ctSize" onchange="ctRenderResult()"><option value="10.5">Normal (10.5 pt)</option><option value="9.5">Small (9.5 pt)</option><option value="11.5">Large (11.5 pt)</option></select></div>
    </div>
    <div class="small muted" style="margin:10px 0">Prints on <b>A4 landscape</b>. Cut the sheet on the dashed line to get two papers. In the print dialog choose <b>Two-sided → flip on the short edge</b>, <b>Margins: None</b>, <b>Scale: 100%</b>.</div>
-   <div class="actions"><button onclick="ctPrint()">🖨 Print / Save as PDF</button></div></div>`;
+   ${ct.items.some(isMcqQ)?`<div class="small muted" style="margin-bottom:10px">This test has MCQs: <b>Sets A–D</b> have the same questions with the MCQs in a different order, and the OMR key of each set is saved. After printing, the sets are <b>locked</b> so the keys always match the printed copies. Upload the OMR result from <b>Previous Papers → Results &amp; Report</b>.</div>`:''}
+   <div class="actions" style="align-items:center"><button onclick="ctPrint()">🖨 Print / Save as PDF</button><button class="secondary" onclick="ctSaveNow()">💾 Save to Previous Papers</button><span id="ctSaveMsg" class="small muted">${ct.saveMsg||''}</span></div></div>`;
   // keep the chosen print options after re-render
   const cp=$('ctCopies');if(cp&&ct.copies)cp.value=ct.copies;const sz=$('ctSize');if(sz&&ct.size)sz.value=ct.size;
   if(cp)cp.onchange=()=>{ct.copies=cp.value;ctRenderResult()};if(sz)sz.onchange=()=>{ct.size=sz.value;ctRenderResult()};
+  ctQueueSave();
   try{await qbTypeset(box)}catch(_){}
   const my=++ct.token;
   try{
@@ -421,7 +444,7 @@ window.ctRenderResult=ctRenderResult;
 
 /* ---------- paper markup ---------- */
 function paperText(q,lang){
-  const bs=(qbBlocks||[]).filter(b=>b.question_id===q.id).sort((a,b)=>Number(a.block_order||0)-Number(b.block_order||0));
+  const bs=blocksOf(q).sort((a,b)=>Number(a.block_order||0)-Number(b.block_order||0));
   const m=v=>qbMathHtml(String(v??''));
   let html;
   const en=q.question_text_en||'',as=q.question_text_as||'';
@@ -432,13 +455,22 @@ function paperText(q,lang){
   const imgs=qbPickPaperImages(bs,lang);
   return html+imgs.map(b=>`<img class="ct-img" src="${E(b.image_url)}" alt="${E(b.alt_text||'')}">`).join('');
 }
+const blocksOf=q=>{const sn=ct.snap?ct.snap.blocks.filter(b=>b.question_id===q.id):[];return sn.length?sn.slice():(qbBlocks||[]).filter(b=>b.question_id===q.id)};
+const optsOf=q=>{const sn=ct.snap?ct.snap.opts.filter(o=>o.question_id===q.id):[];const r=sn.length?sn:(qbOptions||[]).filter(o=>o.question_id===q.id);return r.slice().sort((a,b)=>Number(a.display_order||0)-Number(b.display_order||0))};
+function optsHtml(q,lang){
+  if(!isMcqQ(q))return '';
+  const os=optsOf(q);if(!os.length)return '';
+  const m=v=>qbMathHtml(String(v??''));
+  const txt=o=>{const en=o.option_text_en||'',as=o.option_text_as||'';return lang==='AS'?m(as||en):lang==='BOTH'?((en&&as&&!qbSameBilingualText(en,as))?m(en)+' / '+m(as):m(en||as)):m(en||as)};
+  return `<div class="ct-opts">${os.map((o,i)=>`<div class="ct-opt"><b>${E(o.option_label||String.fromCharCode(65+i))}.</b> ${txt(o)}${o.image_url?`<img class="ct-img" style="max-height:1.8cm" src="${E(o.image_url)}" alt="">`:''}</div>`).join('')}</div>`;
+}
 function itemHtml(q,num,secLabel,lang){
-  return `<div class="ct-item">${secLabel?`<div class="ct-sec">${E(secLabel)}</div>`:''}<div class="ct-q"><div class="ct-n">${num}.</div><div class="ct-t">${paperText(q,lang)}</div><div class="ct-m">[${Number(q.marks||0)}]</div></div></div>`;
+  return `<div class="ct-item">${secLabel?`<div class="ct-sec">${E(secLabel)}</div>`:''}<div class="ct-q"><div class="ct-n">${num}.</div><div class="ct-t">${paperText(q,lang)}${optsHtml(q,lang)}</div><div class="ct-m">[${Number(q.marks||0)}]</div></div></div>`;
 }
 function itemsHtml(items,lang){
   let prev='';
   return items.map((q,i)=>{
-    const t=qbTypeKey(q.question_type),lab=t!==prev?(t==='Long'?'Long answer questions':'Short answer questions'):'';prev=t;
+    const t=qbTypeKey(q.question_type),lab=t!==prev?(t==='MCQ'?'Multiple choice questions — choose the correct answer':t==='Long'?'Long answer questions':'Short answer questions'):'';prev=t;
     return itemHtml(q,i+1,lab,lang);
   });
 }
@@ -460,10 +492,10 @@ function headerHtml(first,marks,meta){
 
 /* ---------- layout: which questions go on the front, which on the back ---------- */
 let lpChain=Promise.resolve();
-function layoutPaper(items){const r=lpChain.then(()=>layoutPaperRaw(items));lpChain=r.catch(()=>{});return r}
-async function layoutPaperRaw(items){
+function layoutPaper(items,meta){const r=lpChain.then(()=>layoutPaperRaw(items,meta));lpChain=r.catch(()=>{});return r}
+async function layoutPaperRaw(items,metaIn){
   ensureStyle();
-  const lang=$('ctLang').value,meta=headerMeta(),marks=totalMarks(items),pt=sizePt();
+  const lang=$('ctLang').value,meta=metaIn||headerMeta(),marks=totalMarks(items),pt=sizePt();
   const parts=itemsHtml(items,lang);
   const old=$('ctMeasure');if(old)old.remove();
   const m=document.createElement('div');m.id='ctMeasure';
@@ -495,26 +527,102 @@ function halfHtml(partsAll,idx,pageNo,totalPages,marks,meta,pt){
   return `<div class="ct-half" style="font-size:${pt}pt">${headerHtml(pageNo===1,marks,meta)}<div class="ct-body">${body}</div><div class="ct-f"><span>${totalPages>1?`Page ${pageNo} of ${totalPages}`:''}</span><span>${FOOT}</span></div></div>`;
 }
 
+/* ---------- save to Previous Papers ---------- */
+function sigOf(){return JSON.stringify([ct.items.map(q=>q.id),$('ctTitle')?.value,$('ctClass')?.value,$('ctSubject')?.value,$('ctLang')?.value,$('ctSource')?.value,$('ctTime')?.value,[...ct.topics]])}
+function setMsg(t,ok){ct.saveMsg=t?`<span style="color:${ok===false?'#b91c1c':'#15803d'}">${t}</span>`:'';const el=$('ctSaveMsg');if(el)el.innerHTML=ct.saveMsg}
+let saveChain=Promise.resolve();
+function ctSave(){const r=saveChain.then(ctSaveRaw);saveChain=r.catch(()=>{});return r}
+const sameIds=(a,b)=>{const x=a.map(q=>q.id).sort().join('|'),y=b.map(q=>q.id).sort().join('|');return x===y};
+async function ctSaveRaw(){
+  const items=ordered(ct.items.slice());
+  if(!items.length||!teacher?.id)return null;
+  const sig=sigOf();
+  try{await qbEnsureDetails()}catch(_){}
+  const lang=$('ctLang').value,meta=headerMeta(),source=$('ctSource')?.value||'';
+  const blocks=[],opts=[];items.forEach(q=>{blocksOf(q).forEach(b=>blocks.push(b));optsOf(q).forEach(o=>opts.push(o))});
+  const paper={selected:items,blocks,opts,lang,source,total:totalMarks(items),report:[],chapterRules:[],chapterMarks:{},fixedIds:[],title:meta.title,className:meta.cls,subject:meta.subj||'Mathematics',duration:meta.time,sets:null,setsLocked:false,
+    classTest:{topics:[...ct.topics],source,time:meta.time,subjectId:subjectId()}};
+  let id=ct.historyId,old=null,newCopy=false;
+  if(id){const {data}=await sb.from(HT).select('paper_config').eq('id',id).eq('teacher_id',teacher.id).maybeSingle();old=data?data.paper_config||{}:null;if(!data)id=null}
+  if(old){
+    if(old.setsLocked){
+      if(sameIds(old.selected||[],items)){paper.sets=old.sets||null;paper.setsLocked=true;paper.historyId=id;ct.sig=sig;return {id,paper,unchanged:true}}
+      id=null;newCopy=true;                       // printed / results imported: never change it, save a new paper instead
+    }else paper.sets=old.sets||null;
+  }
+  if(items.some(isMcqQ)&&typeof window.spEnsureSets==='function')spEnsureSets(paper,false);
+  const cfg={selected:items,blocks,opts,lang,source,total:paper.total,report:[],chapterRules:[],chapterMarks:{},fixedIds:[],title:paper.title,className:paper.className,subject:paper.subject,duration:paper.duration,sets:paper.sets||null,setsLocked:false,classTest:paper.classTest};
+  const row={title:paper.title,subject:paper.subject,class_name:paper.className||null,medium:lang,total_questions:items.length,total_marks:paper.total,question_ids:items.map(q=>q.id),paper_config:cfg};
+  if(id){const {error}=await sb.from(HT).update(row).eq('id',id).eq('teacher_id',teacher.id);if(error)throw error}
+  else{const {data,error}=await sb.from(HT).insert(Object.assign({teacher_id:teacher.id,course_type:'SCHOOL'},row)).select('id').single();if(error)throw error;id=data.id}
+  ct.historyId=id;ct.sig=sig;paper.historyId=id;
+  try{if(typeof loadPreviousSchoolGeneratedPapers==='function'&&$('previousSchoolGeneratedPapers'))loadPreviousSchoolGeneratedPapers()}catch(_){}
+  return {id,paper,newCopy};
+}
+function ctQueueSave(){
+  clearTimeout(ct.saveT);if(!ct.items.length)return;if(sigOf()===ct.sig)return;
+  ct.saveT=setTimeout(()=>{ctSave().then(r=>{if(r)setMsg(r.newCopy?'✔ Saved as a NEW paper (the earlier one was already printed / has results, so it was left unchanged).':'✔ Saved to Previous Papers.')}).catch(e=>{console.error(e);setMsg('Could not save to Previous Papers: '+E(e.message||e)+' (run the generated-paper migration once).',false)})},900);
+}
+window.ctSaveNow=async function(){
+  clearTimeout(ct.saveT);
+  try{const r=await ctSave();if(!r)return say('Generate the test first.');setMsg(r.newCopy?'✔ Saved as a NEW paper (the earlier one was already printed / has results, so it was left unchanged).':'✔ Saved to Previous Papers.')}
+  catch(e){console.error(e);setMsg('Could not save to Previous Papers: '+E(e.message||e),false);say('Could not save: '+(e.message||e))}
+};
+// reopen a saved Class Test (from Previous Papers) to print it again or change it
+window.ctOpenSaved=async function(id){
+  try{
+    const {data,error}=await sb.from(HT).select('*').eq('id',id).eq('teacher_id',teacher.id).single();if(error)throw error;
+    const cfg=data.paper_config||{},m=cfg.classTest||{};
+    await classTestHome();
+    const subj=m.subjectId||(schoolSubjects||[]).find(x=>x.name===(cfg.subject||data.subject))?.id||'';
+    $('ctTitle').value=cfg.title||data.title||'Class Test';$('ctClass').value=cfg.className||data.class_name||'';
+    if(subj)$('ctSubject').value=subj;
+    $('ctLang').value=cfg.lang||data.medium||'EN';$('ctSource').value=m.source||cfg.source||'';$('ctTime').value=m.time||cfg.duration||'';
+    ct.topics=new Set((m.topics||[]).filter(t=>chapterById(t)));
+    ct.snap={blocks:cfg.blocks||[],opts:cfg.opts||[]};
+    ct.items=ordered((cfg.selected||[]).slice());
+    ct.historyId=id;
+    renderTopics();ctRefreshCounts();
+    ct.sig=sigOf();
+    ct.saveMsg=cfg.setsLocked?'<span style="color:#475569">🔒 Sets locked — change the questions and a new paper is saved; this one stays as printed.</span>':'';
+    await ctRenderResult();
+    setTimeout(()=>$('ctResult')?.scrollIntoView({behavior:'smooth',block:'start'}),80);
+  }catch(e){console.error(e);say('Could not open the Class Test: '+(e.message||e))}
+};
+
 window.ctPrint=async function(){
   try{
     if(!ct.items.length)return say('Generate the test first.');
     const lang=$('ctLang').value,meta=headerMeta(),pt=sizePt(),mode=$('ctCopies')?.value||'same';
-    const A=ct.items.slice();
-    let B=A;
-    if(mode==='ab'){const by=t=>shuffle(A.filter(q=>qbTypeKey(q.question_type)===t));B=by('Short').concat(by('Long'))}
+    ct.items=ordered(ct.items);clearTimeout(ct.saveT);
+    let saved=null;
+    try{saved=await ctSave();if(saved)setMsg(saved.newCopy?'✔ Saved as a NEW paper (the earlier one was already printed / has results, so it was left unchanged).':'✔ Saved to Previous Papers.')}
+    catch(e){console.error(e);setMsg('Could not save to Previous Papers: '+E(e.message||e),false)}
+    const items=ct.items.slice(),hasMcq=items.some(isMcqQ),desc=items.filter(q=>!isMcqQ(q));
+    let cA='A',cB='A',A=items,B=items;
+    if(hasMcq){
+      const P=saved&&saved.paper;
+      if(!P||!P.sets||typeof window.spOrderFor!=='function'){say('This test could not be saved to Previous Papers, so Sets B–D are not available. Both copies are printed as Set A (no OMR key is saved).')}
+      else if(mode==='ab'){cA='A';cB='B'}else if(mode==='cd'){cA='C';cB='D'}
+      const forSet=c=>{const P2=saved&&saved.paper;if(!P2||!P2.sets||typeof window.spOrderFor!=='function')return items;return (spOrderFor({selected:items,sets:P2.sets,opts:P2.opts},c)||items.filter(isMcqQ)).concat(desc)};
+      A=forSet(cA);B=forSet(cB);
+    }else if(mode==='ab'||mode==='cd'){const by=t=>shuffle(items.filter(q=>qbTypeKey(q.question_type)===t));B=by('Short').concat(by('Long'))}
+    const metaFor=c=>hasMcq?Object.assign({},meta,{title:meta.title+' — SET '+c}):meta;
     const marks=totalMarks(A);
-    const la=await layoutPaper(A),lb=mode==='ab'?await layoutPaper(B):la;
+    const la=await layoutPaper(A,metaFor(cA)),lb=(B===A&&cA===cB)?la:await layoutPaper(B,metaFor(cB));
     if(la.overflow||lb.overflow)return say('The test is too long for one sheet (front and back). Remove a question or choose Small text.');
     const pa=la.parts,pb=lb.parts;
     const totA=la.pages[1].length?2:1,totB=lb.pages[1].length?2:1;
-    const front=`<div class="ct-sheet">${halfHtml(pa,la.pages[0],1,totA,marks,meta,pt)}${halfHtml(pb,lb.pages[0],1,totB,marks,meta,pt)}</div>`;
+    const front=`<div class="ct-sheet">${halfHtml(pa,la.pages[0],1,totA,marks,metaFor(cA),pt)}${halfHtml(pb,lb.pages[0],1,totB,marks,metaFor(cB),pt)}</div>`;
     const hasBack=la.pages[1].length||lb.pages[1].length;
     // Back of the sheet is mirrored for "flip on the short edge": paper 2's back is on the left, paper 1's on the right.
-    const back=hasBack?`<div class="ct-sheet">${halfHtml(pb,lb.pages[1].length?lb.pages[1]:null,2,totB,marks,meta,pt)}${halfHtml(pa,la.pages[1].length?la.pages[1]:null,2,totA,marks,meta,pt)}</div>`:'';
+    const back=hasBack?`<div class="ct-sheet">${halfHtml(pb,lb.pages[1].length?lb.pages[1]:null,2,totB,marks,metaFor(cB),pt)}${halfHtml(pa,la.pages[1].length?la.pages[1]:null,2,totA,marks,metaFor(cA),pt)}</div>`:'';
     const css=`@page{size:A4 landscape;margin:0;@bottom-center{content:none}}
 @media screen{#qbPrintStage{width:auto!important;max-width:none!important;overflow:auto}#qbPrintStage .ct-sheet{margin:0 auto 14px;box-shadow:0 0 0 1px #999}}
 @media print{#qbPrintStage{width:${PAGE_W}mm!important}#qbPrintStage .ct-sheet{margin:0!important;box-shadow:none!important}}`;
     await qbOpenPrintWindow(meta.title||'Class Test',front+back,css);
+    // printed MCQ sets must keep their order: lock them (same rule as a full paper)
+    if(hasMcq&&saved&&saved.paper&&saved.paper.sets&&typeof window.spAutoLock==='function'&&!saved.unchanged){try{await spAutoLock(saved.paper)}catch(_){}}
   }catch(e){say('Could not prepare the Class Test: '+(e.message||e))}
 };
 })();

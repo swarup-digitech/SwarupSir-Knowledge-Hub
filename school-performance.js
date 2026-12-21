@@ -14,7 +14,9 @@ let ACTIVE='A';
 /* ---------- 4 sets: MCQ order differs per set, descriptive questions stay the same ---------- */
 const _sort=window.qbPaperSortQuestions;
 window.qbPaperSortQuestions=function(qs){
-  const r=_sort(qs),p=window._generatedBankPaper;
+  let r=_sort(qs);const p=window._generatedBankPaper;
+  if(p&&p.classTest){const ids=new Set(qs.map(q=>q.id)),rest=(p.selected||[]).filter(q=>!isMcq(q)&&ids.has(q.id));
+    if(rest.length&&rest.length===r.filter(q=>!isMcq(q)).length){const byId=new Map(qs.map(q=>[q.id,q]));r=r.filter(isMcq).concat(rest.map(q=>byId.get(q.id)||q))}}
   if(ACTIVE==='A'||!p||!p.sets||!p.sets[ACTIVE])return r;
   const mc=r.filter(isMcq),rest=r.filter(q=>!isMcq(q)),pos=new Map(p.sets[ACTIVE].map((id,i)=>[id,i]));
   mc.sort((a,b)=>(pos.has(a.id)?pos.get(a.id):1e9)-(pos.has(b.id)?pos.get(b.id):1e9));
@@ -103,6 +105,7 @@ function orderFor(P,code){
   if(!ids)return null;
   const pos=new Map(ids.map((id,i)=>[id,i]));return base.slice().sort((a,b)=>(pos.has(a.id)?pos.get(a.id):1e9)-(pos.has(b.id)?pos.get(b.id):1e9));
 }
+window.spOrderFor=orderFor;window.spAutoLock=autoLock;
 window.spKeyExcelAll=function(){
   const p=window._generatedBankPaper;if(!p)return;if(!window.XLSX){skhLib('xlsx');return say('Excel library is loading — try again.')}
   spEnsureSets(p,true);const wb=XLSX.utils.book_new(),rows=[['Q.No','Correct Option','Marks','Chapter','Cognitive Level']];
@@ -119,12 +122,12 @@ window.spKeyExcelAll=function(){
 async function loadPaper(id){
   if(!qbChapters.length)await loadQuestionBank(true);
   const {data,error}=await sb.from('school_generated_question_papers').select('*').eq('id',id).eq('teacher_id',teacher.id).single();if(error)throw error;
-  const c=data.paper_config||{};return {id,title:c.title||data.title,subject:c.subject||data.subject||'',className:c.className||data.class_name||'',selected:c.selected||[],blocks:c.blocks||[],opts:c.opts||[],sets:c.sets||null,lang:c.lang||'EN',row:data,
+  const c=data.paper_config||{};return {id,title:c.title||data.title,subject:c.subject||data.subject||'',className:c.className||data.class_name||'',selected:c.selected||[],blocks:c.blocks||[],opts:c.opts||[],sets:c.sets||null,lang:c.lang||'EN',row:data,classTest:!!c.classTest,
     mcq:null};
 }
 function qMeta(q){const ch=qbChapters.find(c=>c.id===q.chapter_id);const root=ch&&ch.parent_chapter_id?qbChapters.find(c=>c.id===ch.parent_chapter_id)||ch:ch;
   return {chapter_id:root?.id||q.chapter_id||null,chapter_name:root?`${qbChapterCode(root)}. ${root.chapter_name}`:'',cognitive_level:q.cognitive_level||'',q_text:String(q.question_text_en||q.question_text_as||'').replace(/\s+/g,' ').slice(0,200)}}
-function descQs(P){const all=_sort(P.selected);const m=all.filter(isMcq).length;return all.filter(q=>!isMcq(q)).map((q,i)=>({q,no:m+i+1}))}
+function descQs(P){const all=P.classTest?_sort(P.selected).filter(isMcq).concat((P.selected||[]).filter(q=>!isMcq(q))):_sort(P.selected);const m=all.filter(isMcq).length;return all.filter(q=>!isMcq(q)).map((q,i)=>({q,no:m+i+1}))}
 function studentByRoll(r){r=String(r||'').trim();return (students||[]).find(s=>String(s.roll_no||'').trim()===r)}
 function groupName(id){return (groups||[]).find(g=>g.id===id)?.name||'—'}
 async function fetchAll(q){const out=[];for(let f=0;;f+=1000){const {data,error}=await q().range(f,f+999);if(error)throw error;out.push(...(data||[]));if(!data||data.length<1000)break}return out}
@@ -182,6 +185,7 @@ window.spReportExcel=function(){
 /* ---------- Upload MCQ result (OMR software export) ---------- */
 window.spUploadMcq=async function(pid){
   const P=await loadPaper(pid);const n=orderFor(P,'A').length;
+  if(!n)return say('This paper has no MCQ questions, so there is no OMR sheet to upload. Use “Upload Descriptive Grades” for its Short / Long questions.');
   document.getElementById('app').innerHTML=`${header('📥 Upload OMR Result — '+E(P.title))}<div class="card"><div class="notice"><b>Upload the Excel exported by your OMR software.</b> Required columns: <b>Roll No</b>, <b>Exam Set</b> (A/B/C/D) and <b>Q 1 Options … Q ${n} Options</b>. The answer key is taken from this paper's saved set keys; if the file's <b>Key</b> columns differ, the differing questions are listed. Students are matched by Roll No. Re-uploading replaces the earlier result of the same student for this paper.</div>${P.sets?'':'<div class="notice" style="margin-top:8px">This paper was made before the 4-set feature; only <b>Set A</b> (the printed order) can be matched.</div>'}<input type="file" accept=".xlsx,.xls,.csv" onchange="spReadMcq(event,'${pid}')" style="margin-top:10px"><div id="spMcqPrev" style="margin-top:12px"></div><div class="actions" style="margin-top:10px"><button class="secondary" onclick="spReport('${pid}')">← Report</button></div></div>`;
   window._spMcqP=P;
 };
