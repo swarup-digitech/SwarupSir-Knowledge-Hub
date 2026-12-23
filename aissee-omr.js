@@ -103,7 +103,7 @@ async function fromSaved(id){
   const c=r.config||{},subs=c.subs||[];
   if(!subs.length)return notify('This saved paper has no questions.');
   // Already made once? Open it instead of creating a second copy.
-  const old=(await must(sb.from('aissee_omr_exams').select('*').eq('teacher_id',current.id).eq('class_level',S.level))||[]).find(x=>x.paper&&x.paper.savedId===id);
+  const old=(await must(sb.from('aissee_omr_exams').select('*').eq('teacher_id',current.id).eq('class_level',r.class_level))||[]).find(x=>x.paper&&x.paper.savedId===id);
   if(old){O.exams=[old,...O.exams.filter(e=>e.id!==old.id)];return open(old.id);}
   const letters=c.perms?['A','B','C','D']:['A'],medium=c.lang==='AS'?'AS':'EN';
   if(!confirm(`Create an OMR exam from "${r.title}"?\n\nSets: ${letters.join(', ')} (same question order as the printed paper). You can then upload the OMR result and make the Discussion PDF.`))return;
@@ -126,7 +126,7 @@ async function fromSaved(id){
     sets[L]={medium,items};
   });
   const d=new Date(),code=`AQ-${d.getFullYear()}${String(d.getMonth()+1).padStart(2,'0')}${String(d.getDate()).padStart(2,'0')}-${Math.random().toString(36).slice(2,6).toUpperCase().padEnd(4,'X')}`;
-  const row=await must(sb.from('aissee_omr_exams').insert({teacher_id:current.id,class_level:S.level,code,title:r.title,minutes:null,
+  const row=await must(sb.from('aissee_omr_exams').insert({teacher_id:current.id,class_level:r.class_level,code,title:r.title,minutes:null,
     paper:{sections,questions,sets,savedId:id}}).select('*').single());
   O.exams=[row,...O.exams];
   await open(row.id);
@@ -351,7 +351,7 @@ function discussionData(medium){
     if(!item){
       const q=x.paper.questions[it.id];
       const media=[...new Set(sets.filter(s=>x.paper.sets[s].items.some(y=>y.id===it.id)).map(s=>x.paper.sets[s].medium))];
-      const text=discussText(q,cfg().assamese?'BOTH':it.lang);   // English, then Assamese in ( ); numbers once
+      const text=textFor(q,media.length>1&&hasLang(q,'BOTH')?'BOTH':it.lang);
       item={key:it.id,correct:q.correct_option,where:new Map(),wrong:[],skip:[],right:[],pick:{A:0,B:0,C:0,D:0},first:it.s*10000+i+1,papers:0,
         row:{id:it.id,question_text:text.question,option_a:text.A,option_b:text.B,option_c:text.C,option_d:text.D,image_url:q.image_url,explanation:q.explanation}};
       items.set(it.id,item);
@@ -384,18 +384,19 @@ async function discussion(){
 }
 
 /* ---------- Discuss PDF: tick questions from the bank and show them in class ---------- */
-const D2={picked:[],subject:'',lesson:'',find:'',title:'Class discussion',lang:'EN',level:0};
+const D2={picked:[],subject:'',lesson:'',topic:'',find:'',title:'Class discussion',lang:'EN',level:0};
 async function discussPick(){
   page(`${cfg().label} Discuss PDF`,'<div class="card"><p class="muted">Loading…</p></div>');
   await A.load();
-  if(D2.level!==S.level)Object.assign(D2,{level:S.level,picked:[],subject:'',lesson:'',find:'',title:'Class discussion',lang:cfg().assamese?'BOTH':'EN'});
+  if(D2.level!==S.level)Object.assign(D2,{level:S.level,picked:[],subject:'',lesson:'',topic:'',find:'',title:'Class discussion',lang:cfg().assamese?'BOTH':'EN'});
   D2.picked=D2.picked.filter(id=>S.questions.some(q=>q.id===id));
   if(!S.subjects.some(s=>s.id===D2.subject))D2.subject=S.subjects[0]?.id||'';
   const tick=(id,text,on)=>`<label style="display:flex;gap:8px;align-items:center"><input id="${id}" type="checkbox" style="width:auto" ${on?'checked':''}>${text}</label>`;
   page(`${cfg().label} Discuss PDF`,`<div class="card"><div class="actions">${back()}<button class="secondary" onclick="aisseeDiscuss()">📊 Discuss test results (OMR / online)</button></div></div>
     <div class="card"><h2>1. Tick the questions</h2>
       <div class="grid"><div><label>Subject</label><select id="adSubject" onchange="aisseeDiscussFilter('subject',this.value)">${S.subjects.map(s=>`<option value="${s.id}" ${s.id===D2.subject?'selected':''}>${E(s.name)}</option>`).join('')}</select></div>
-        <div><label>Lesson / year</label><select id="adLesson" onchange="aisseeDiscussFilter('lesson',this.value)"></select></div></div>
+        <div><label>Lesson / year</label><select id="adLesson" onchange="aisseeDiscussFilter('lesson',this.value)"></select></div>
+        <div><label>Group / Topic (chapter)</label><select id="adTopic" onchange="aisseeDiscussFilter('topic',this.value)"></select></div></div>
       <input id="adFind" placeholder="Search questions, then press Enter" value="${E(D2.find)}" onchange="aisseeDiscussFilter('find',this.value)">
       <div class="actions"><button class="secondary" onclick="aisseeDiscussAll(true)">Tick all shown</button><button class="secondary" onclick="aisseeDiscussAll(false)">Clear all</button><b id="adCount"></b></div>
       <div id="adList" style="max-height:420px;overflow:auto"></div></div>
@@ -408,19 +409,24 @@ async function discussPick(){
       <div class="actions"><button onclick="aisseeDiscussMake()">📽 Create PDF</button></div></div>`);
   drawDiscussList();
 }
+// Group / Topic list for the chosen subject: "All topics", "No topic yet", then each group (all) with its topics.
+function topicChoices(){
+  const sid=D2.subject,n=id=>S.questions.filter(q=>q.subject_id===sid&&A.inTopics(q,[id])).length;
+  const o=(v,label)=>`<option value="${E(v)}" ${D2.topic===v?'selected':''}>${label}</option>`;
+  return o('','All topics')+o('__none',`No topic yet (${n('__none')})`)
+    +A.groupsOf(sid).map(g=>o(g.id,`${E(g.name)} (all) (${n(g.id)})`)
+      +A.topicsOf(sid).filter(x=>x.parent_id===g.id).sort((a,b)=>a.name.localeCompare(b.name,undefined,{numeric:true}))
+        .map(k=>o(k.id,`&nbsp;&nbsp;${E(k.name)} (${n(k.id)})`)).join('')).join('');
+}
 function discussShown(){
   const needle=D2.find.toLowerCase();
-  return S.questions.filter(q=>q.subject_id===D2.subject&&A.inLesson(q,D2.lesson)&&(!needle||Object.values(q).join(' ').toLowerCase().includes(needle)));
+  return S.questions.filter(q=>q.subject_id===D2.subject&&A.inLesson(q,D2.lesson)&&A.inTopics(q,D2.topic?[D2.topic]:[])&&(!needle||Object.values(q).join(' ').toLowerCase().includes(needle)));
 }
 // The English text, then the Assamese in ( ). Whatever exists is shown if one language is missing.
-// Numbers, units-free values (25, 3.5, 40%, ₹120 …) are the same in both languages: show them once.
-const asDigits=v=>String(v).replace(/[\u09E6-\u09EF]/g,d=>String(d.charCodeAt(0)-0x09E6));
-const numericOnly=v=>{const x=asDigits(v).trim();return /\d/.test(x)&&/^[\d\s.,+\-−×÷%/:=₹°()]+$/.test(x);};
-const sameValue=(en,as)=>en===as||asDigits(en).replace(/\s+/g,'')===asDigits(as).replace(/\s+/g,'')||(numericOnly(en)&&numericOnly(as)&&asDigits(en).replace(/\s+/g,'')===asDigits(as).replace(/\s+/g,''));
 function discussText(q,lang){
   const field=(en,as)=>{en=t(en);as=t(as);
     if(lang==='AS')return as||en;
-    if(lang==='BOTH')return en&&as&&!sameValue(en,as)&&!(numericOnly(en)&&numericOnly(as))?[en,as]:[en||as];
+    if(lang==='BOTH')return en&&as&&en!==as?[en,as]:[en||as];
     return en||as;};
   const question=field(q.question_en,q.question_as),out={};
   out.question=(Array.isArray(question)?(question[1]?`${question[0]}\n(${question[1]})`:question[0]):question)||'[IMAGE QUESTION]';
@@ -432,17 +438,18 @@ const hasAssamese=q=>!!t(q.question_as)||LETTERS.some(L=>t(q[`option_${L.toLower
 const hasEnglish=q=>!!t(q.question_en)||LETTERS.some(L=>t(q[`option_${L.toLowerCase()}_en`]));
 function drawDiscussList(){
   $('adLesson').innerHTML=A.lessonOptions(D2.subject,D2.lesson,'All lessons');
+  $('adTopic').innerHTML=topicChoices();
   const rows=discussShown(),picked=new Set(D2.picked);
   $('adList').innerHTML=rows.slice(0,200).map(q=>{const x=discussText(q,cfg().assamese&&D2.lang!=='EN'?(D2.lang==='AS'?'AS':'BOTH'):'EN');
     return `<label style="display:block;border-bottom:1px solid #e2e8f0;padding:8px 0"><input type="checkbox" class="adQ" value="${q.id}" ${picked.has(q.id)?'checked':''} style="width:auto;margin-right:8px" onchange="aisseeDiscussTick(this.value,this.checked)">
       <span style="white-space:pre-line">${x.question==='[IMAGE QUESTION]'?'Picture question':math(x.question)}</span>
       ${q.image_url?`<br><img src="${E(q.image_url)}" alt="" style="max-width:100%;max-height:120px">`:''}
-      <span class="small muted">${q.lesson_id?E(A.lessonPath(q.lesson_id)):''}</span></label>`;}).join('')
-    +(rows.length>200?`<p class="small muted">Showing 200 of ${rows.length}. Choose a lesson or search.</p>`:rows.length?'':'<p class="muted">No questions found.</p>');
+      <span class="small muted">${q.lesson_id?E(A.lessonPath(q.lesson_id)):''}${q.topic_id?' · 🏷 '+E(A.topicPath(q.topic_id)):''}</span></label>`;}).join('')
+    +(rows.length>200?`<p class="small muted">Showing 200 of ${rows.length}. Choose a lesson, topic or search.</p>`:rows.length?'':'<p class="muted">No questions found.</p>');
   $('adCount').textContent=`${D2.picked.length} ticked`;
   A.typeset();
 }
-function discussFilter(key,value){D2[key]=value;if(key==='subject')D2.lesson='';drawDiscussList();}
+function discussFilter(key,value){D2[key]=value;if(key==='subject'){D2.lesson='';D2.topic='';}drawDiscussList();}
 function discussSet(key,value){D2[key]=value;if(key==='lang')drawDiscussList();}
 function discussTick(id,on){
   D2.picked=D2.picked.filter(x=>x!==id);if(on)D2.picked.push(id);
