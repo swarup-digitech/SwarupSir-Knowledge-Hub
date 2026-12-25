@@ -1047,7 +1047,7 @@ async function qbLoadCore(lazy=false){
     qbFetchAll(()=>sb.from('school_question_bank_questions').select('*').eq('teacher_id',teacher.id).eq('course_type','SCHOOL').order('created_at',{ascending:false}).order('id'))
   ])}catch(e){qbDirty=true;throw e}
   qbLoadedAt=Date.now();
-  qbChapters=ch||[];qbQuestions=q||[];qbJnvstSubjects=[];qbJnvstLessons=[];qbBlocks=[];qbOptions=[];
+  qbChapters=ch||[];qbQuestions=qbAlignSubjects(q||[]);qbJnvstSubjects=[];qbJnvstLessons=[];qbBlocks=[];qbOptions=[];
   const ids=qbQuestions.map(x=>x.id).filter(Boolean);
   const loadDetails=async()=>{
     if(!ids.length)return;
@@ -1060,6 +1060,18 @@ async function qbLoadCore(lazy=false){
   qbDetailsPromise=loadDetails();
   if(lazy){qbDetailsPromise.catch(e=>console.warn('Background load of blocks/options failed:',e));return}
   await qbDetailsPromise;
+}
+// A question belongs to the subject of its chapter. If the subject saved on the question is different, the chapter's subject is used,
+// so the Subject filter and the Chapter filter always agree (Question Bank, Generate Paper, Class Test, Blueprint, Discussion PDF).
+function qbChapterSubjectId(c,byId){
+  const find=id=>byId?byId.get(id):qbChapters.find(x=>x.id===id);
+  let guard=0;while(c&&guard++<10){if(c.subject_id)return c.subject_id;c=c.parent_chapter_id?find(c.parent_chapter_id):null}
+  return null;
+}
+function qbAlignSubjects(rows){
+  const byId=new Map(qbChapters.map(c=>[c.id,c]));
+  rows.forEach(q=>{const sid=qbChapterSubjectId(byId.get(q.chapter_id),byId);if(sid&&String(q.subject_id||'')!==String(sid))q.subject_id=sid});
+  return rows;
 }
 function qbChapterCode(c){return String(c?.chapter_code||c?.chapter_number||'').trim()}
 function qbChapterParent(c){return qbChapters.find(x=>x.id===c?.parent_chapter_id)||null}
@@ -1405,7 +1417,7 @@ async function qbReadBulkPdf(ev){const f=ev.target.files?.[0];if(!f)return;const
 function qbFindChapter(row,defaultId){
   const code=String(row.subchapterNo||row.chapterNo||'').trim();const sid=row.subject_id||document.getElementById('qbBulkSubject')?.value||schoolSubjects.find(x=>x.name==='Mathematics')?.id||'';let c=null;
   if(code)c=qbChapters.find(x=>qbChapterCode(x)===code&&(!x.subject_id||String(x.subject_id)===String(sid)));
-  if(!c&&row.chapterName)c=qbChapters.find(x=>x.chapter_name.trim().toLowerCase()===row.chapterName.trim().toLowerCase());
+  if(!c&&row.chapterName){const same=qbChapters.filter(x=>x.chapter_name.trim().toLowerCase()===row.chapterName.trim().toLowerCase());c=same.find(x=>String(qbChapterSubjectId(x)||'')===String(sid))||same[0]||null}
   if(c)return c;if(!code&&!row.chapterName&&defaultId)return qbChapters.find(c=>c.id===defaultId)||null;return null;
 }
 async function qbEnsureChapter(row,defaultId,cache){
@@ -1420,7 +1432,7 @@ function qbBulkOptionObjects(r){return ['A','B','C','D'].map(L=>({label:L,en:r['
 async function qbInsertBulkRow(r,chapter,blocksToUpload=[],sourceFingerprint=null){
   qbBulkResolveSubject(r);
   const imgs=[];for(const x of (r._imgs||[]))imgs.push({url:await qbBulkImgUpload(x.e),name:x.e.name,lang:x.lang});
-  const sid=r.subject_id||document.getElementById('qbBulkSubject')?.value||schoolSubjects.find(x=>x.name==='Mathematics')?.id||null; const sname=schoolSubjectName(sid)||'Mathematics'; r.subject_id=sid; r.subject=sname;
+  const sid=qbChapterSubjectId(chapter)||r.subject_id||document.getElementById('qbBulkSubject')?.value||schoolSubjects.find(x=>x.name==='Mathematics')?.id||null; const sname=schoolSubjectName(sid)||'Mathematics'; r.subject_id=sid; r.subject=sname;
   const q={teacher_id:teacher.id,course_type:'SCHOOL',subject_id:r.subject_id,chapter_id:chapter.id,medium:(r.english&&r.assamese?'BOTH':r.english?'ENGLISH':r.assamese?'ASSAMESE':null),question_text_en:r.english||'',question_text_as:r.assamese||'',question_type:r.questionType,marks:r.marks,cognitive_level:r.cognitiveLevel,difficulty:r.difficulty,variation_group:r.variationGroup||null,topic:r.topic||null,pyq_year:r.pyqYear||null,explanation:r.explanation||'',correct_answer:r.correctAnswer||null,text_book:!!r.textBook,textbook_reference:r.textbookReference||null,image_required:!!r.imageRequired||imgs.length>0,image_description:r.imageDescription||null,has_images:!!r.image||imgs.length>0,source_fingerprint:sourceFingerprint||null};
   const {data,error}=await sb.from('school_question_bank_questions').insert(q).select().single();
   if(error){if(error.code==='23505'&&sourceFingerprint)return {duplicate:true};throw error;}
@@ -1473,7 +1485,7 @@ async function qbUpdateBulkRow(r,ex,def,cache,allOpts){
   let chapterId=ex.chapter_id;
   if(r.subchapterNo||r.chapterNo){const c=await qbEnsureChapter(rr,def,cache);chapterId=c.id}
   const med=(r.english&&r.assamese?'BOTH':r.english?'ENGLISH':r.assamese?'ASSAMESE':ex.medium||null);
-  const payload={subject_id:sid,chapter_id:chapterId,medium:med,question_text_en:r.english||'',question_text_as:r.assamese||'',question_type:r.questionType,marks:r.marks,cognitive_level:r.cognitiveLevel,difficulty:r.difficulty,variation_group:r.variationGroup||null,topic:r.topic||null,pyq_year:r.pyqYear||null,explanation:r.explanation||null,correct_answer:r.correctAnswer||null,text_book:!!r.textBook,textbook_reference:r.textbookReference||null,image_required:!!r.imageRequired,image_description:r.imageDescription||null};
+  const payload={subject_id:qbChapterSubjectId(qbChapters.find(x=>x.id===chapterId))||sid,chapter_id:chapterId,medium:med,question_text_en:r.english||'',question_text_as:r.assamese||'',question_type:r.questionType,marks:r.marks,cognitive_level:r.cognitiveLevel,difficulty:r.difficulty,variation_group:r.variationGroup||null,topic:r.topic||null,pyq_year:r.pyqYear||null,explanation:r.explanation||null,correct_answer:r.correctAnswer||null,text_book:!!r.textBook,textbook_reference:r.textbookReference||null,image_required:!!r.imageRequired,image_description:r.imageDescription||null};
   const exOpts=(allOpts||[]).filter(o=>o.question_id===ex.id).sort((a,b)=>a.display_order-b.display_order);
   const newOpts=QB_CHOICE_TYPES.includes(r.questionType)?qbBulkOptionObjects(r):[];
   const sameOpts=newOpts.length===exOpts.length&&newOpts.every((o,i)=>String(exOpts[i].option_label)===o.label&&(exOpts[i].option_text_en||'')===(o.en||'')&&(exOpts[i].option_text_as||'')===(o.as||'')&&!!exOpts[i].is_correct===(String(r.correctAnswer||'').trim().toUpperCase()===o.label));
