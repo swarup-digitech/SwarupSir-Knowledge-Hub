@@ -100,12 +100,12 @@ window.bpGenerate=async function(sid,bid){
       <label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input id="bgOther" type="checkbox" style="width:auto"> Still short? Take a question of the same marks from another chapter</label>
       <label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input id="bgVsa" type="checkbox" style="width:auto"> 1-mark questions may also be Short (VSA), not only MCQ</label>
       <label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input id="bgOr" type="checkbox" checked style="width:auto"> Print internal options (<b>OR</b> question, 2–5 marks) as set in the blueprint</label></div>
-      <div class="actions" style="margin-top:10px"><button class="secondary" onclick="bpCheck()">🔍 Check bank availability</button><button onclick="bpRun()">⚙ Generate Paper</button><button class="secondary" onclick="bpManager('${sid}')">📐 Blueprints</button><button class="secondary" onclick="generateBankPaper()">← Normal generator</button></div></div><div class="card" id="gpResult"><div class="muted">Choose a blueprint and press Check or Generate.</div></div>`;
+      <label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input id="bgOld" type="checkbox" style="width:auto"> Include OLD questions (removed from the new book)</label><div class="actions" style="margin-top:10px"><button class="secondary" onclick="bpCheck()">🔍 Check bank availability</button><button onclick="bpRun()">⚙ Generate Paper</button><button class="secondary" onclick="bpManager('${sid}')">📐 Blueprints</button><button class="secondary" onclick="generateBankPaper()">← Normal generator</button></div></div><div class="card" id="gpResult"><div class="muted">Choose a blueprint and press Check or Generate.</div></div>`;
   }catch(e){console.error(e);say(/does not exist|schema cache/i.test(e.message||'')?SQLMSG:'Could not open: '+(e.message||e))}
 };
 function bpCur(){const id=$('bgBp')?.value;return CUR.list.find(b=>b.id===id)}
 function descendants(id){try{return qbDescendantIds(id)}catch(_){return new Set([id])}}
-function candidatesFor(sid,lang){return qbQuestions.filter(q=>String(q.subject_id||'')===String(sid)&&(lang==='BOTH'?qbLanguageAvailable(q,'BOTH'):(qbLanguageAvailable(q,'EN')&&qbLanguageAvailable(q,'AS'))))}  /* same questions in English and Assamese */
+function candidatesFor(sid,lang){return qbQuestions.filter(q=>(!!$('bgOld')?.checked||!qbIsOld(q))&&String(q.subject_id||'')===String(sid)&&(lang==='BOTH'?qbLanguageAvailable(q,'BOTH'):(qbLanguageAvailable(q,'EN')&&qbLanguageAvailable(q,'AS'))))}  /* same questions in English and Assamese */
 window.bpCheck=async function(){
   const b=bpCur();if(!b)return say('Select a blueprint.');await (typeof qbEnsureDetails==='function'?qbEnsureDetails():0);
   VSA=!!$('bgVsa')?.checked;const lang=$('bgLang').value,pool=candidatesFor(CUR.subject,lang);

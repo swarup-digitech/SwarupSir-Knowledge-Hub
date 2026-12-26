@@ -345,7 +345,7 @@ window.spEbPaper=async function(){
     const sim=!!$('ebSim')?.checked,lang=$('ebLang')?.value||'EN',title=$('ebTitle')?.value.trim()||'Error Bank Practice Paper';
     const byId=new Map(qbQuestions.map(q=>[q.id,q])),chosen=[],used=new Set();let swapped=0;
     ids.forEach(id=>{let q=byId.get(id);if(!q)return;
-      if(sim&&q.variation_group){const c=qbQuestions.filter(x=>x.id!==q.id&&x.variation_group===q.variation_group&&x.question_type===q.question_type&&Number(x.marks)===Number(q.marks)&&!ids.includes(x.id)&&!used.has(x.id));if(c.length){q=c[Math.floor(Math.random()*c.length)];swapped++}}
+      if(sim&&q.variation_group){const c=qbQuestions.filter(x=>x.id!==q.id&&!qbIsOld(x)&&x.variation_group===q.variation_group&&x.question_type===q.question_type&&Number(x.marks)===Number(q.marks)&&!ids.includes(x.id)&&!used.has(x.id));if(c.length){q=c[Math.floor(Math.random()*c.length)];swapped++}}
       if(!used.has(q.id)){used.add(q.id);chosen.push(q)}});
     const ok=new Set(chosen.map(q=>q.id)),sub=schoolSubjectName(chosen[0]?.subject_id)||'Mathematics';
     const paper={selected:chosen,blocks:(qbBlocks||[]).filter(b=>ok.has(b.question_id)),opts:(qbOptions||[]).filter(o=>ok.has(o.question_id)),lang,total:chosen.reduce((a,q)=>a+Number(q.marks||0),0),report:[],chapterRules:[],chapterMarks:{},fixedIds:[],title,className:'',subject:sub,duration:''};

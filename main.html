@@ -9,7 +9,7 @@
 <title>Swarup Sir's Knowledge Hub</title>
 <script src="school-enrolment.js?v=2"></script>
 <script src="common-ui.js?v=13"></script><script src="pwa-install.js?v=14" defer></script><script>window.notify=window.notify||function(m){window.alert(m instanceof Error?m.message:m)};</script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.117.2/dist/umd/supabase.js"></script>
-<script>window.MathJax={tex:{macros:{rupee:"\\text{₹}",Rupee:"\\text{₹}",inr:"\\text{₹}"},inlineMath:[["\\(","\\)"],["$","$"]],displayMath:[["\\[","\\]"],["$$","$$"]]},options:{skipHtmlTags:["script","noscript","style","textarea","pre","code"]}};</script>
+<script>window.MathJax={chtml:{mtextInheritFont:true},tex:{macros:{rupee:"\\text{₹}",Rupee:"\\text{₹}",inr:"\\text{₹}"},inlineMath:[["\\(","\\)"],["$","$"]],displayMath:[["\\[","\\]"],["$$","$$"]]},options:{skipHtmlTags:["script","noscript","style","textarea","pre","code"]}};</script>
 <script>
 /* Heavy libraries (Excel, PDF, Word, math keyboard) are not needed to draw the first screen.
    They are fetched just after the page has loaded instead of blocking it. skhLib(name) returns a
@@ -356,7 +356,7 @@ function loadTeacherApp(){
   if(!__teacherAppPromise){
     __teacherAppPromise=new Promise((resolve,reject)=>{
       const s=document.createElement("script");
-      s.src="teacher-app.js?v=98";
+      s.src="teacher-app.js?v=99";
       s.onload=()=>{
         // AISSEE: own subjects, question bank, tests and results (optional)
         const ai=document.createElement("script");ai.src="aissee.js?v=13";
@@ -364,7 +364,7 @@ function loadTeacherApp(){
         document.head.appendChild(ai);
         // V15: Custom Adaptive Assignment module (optional — teacher tools still work without it)
         const c=document.createElement("script");
-        c.src="custom-adaptive.js?v=8";
+        c.src="custom-adaptive.js?v=9";
         c.onload=c.onerror=()=>{
           // V16: Custom Adaptive Question Paper module (needs custom-adaptive.js; optional)
           const p=document.createElement("script");
