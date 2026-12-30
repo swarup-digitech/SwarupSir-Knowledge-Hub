@@ -128,3 +128,12 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - Files: `textbook-solutions.js` (new), `teacher-dashboard.html`, `school-dashboard.html`, `sql/V73_TEXTBOOK_SOLUTIONS.sql` (new), `tools/solution_importer.py` (new).
 - Equations are pictures (the MathType objects in old .doc files cannot be read as text), so equation text is not searchable. Strategy/Why/solution text is stored as text.
 
+
+## V74 - Previous-knowledge Test, version 3
+- FIRST run `sql/Previous_Knowledge_Test_upgrade_v3.sql` once in Supabase > SQL Editor, then upload the program files. It only adds columns; old papers and results are kept.
+- Question bank Excel has new optional columns: Question ID, Use In (Pre-test / Post-test / Practice), Level (Easy / Medium / Hard), Skill, Solution, and the likely mistake behind options A-D. A question with the same Question ID is updated, not added again. A column missing from the Excel keeps its saved value.
+- Generate paper: choose the type of paper; levels are balanced 2 : 2 : 1 in each topic. For a post-test, "Use matching questions" takes one question on the same skill for every pre-test question and links the two papers. Any saved paper can also be linked by hand under "Saved papers".
+- Report cards show the result before and now for each topic, and up to five likely mistakes. "Weak" is now "Needs more practice".
+- Practice sheets: for one student, for all students, or for one topic (Class analysis), with an answer key for the teacher.
+- The bank loads one class at a time, without pictures; a picture is loaded when it is needed.
+- Files: school-previous-knowledge.js (v=10), dashboard-speed.js (v=4), teacher-dashboard.html (version number only), sql/Previous_Knowledge_Test_upgrade_v3.sql (new).
