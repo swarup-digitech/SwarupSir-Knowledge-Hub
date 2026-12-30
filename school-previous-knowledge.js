@@ -1,6 +1,7 @@
 /* Swarup Sir's Knowledge Hub — Previous-knowledge Test (School Course)
- * Question bank (Excel + pictures), paper generation with 4 sets, OMR result import, report cards and class analysis.
- * Needs the pk_... tables (Previous_Knowledge_Test_database.sql, then Previous_Knowledge_Test_upgrade_v3.sql). Loaded by teacher-dashboard.html. */
+ * Question bank (Excel + pictures), paper generation with 4 sets, OMR result import, report cards, class analysis,
+ * student analysis by skill and personal remedial tests.
+ * Needs the pk_... tables (Previous_Knowledge_Test_database.sql, then Previous_Knowledge_Test_upgrade_v4.sql). Loaded by teacher-dashboard.html. */
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
@@ -58,7 +59,7 @@ const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6000
 const fmtDate=s=>s?new Date(s).toLocaleDateString('en-IN'):'';
 const math=t=>typeof qbMathHtml==='function'?qbMathHtml(t):E(t);
 const typeset=el=>{try{qbTypeset(el).catch(()=>{})}catch(_){}};
-const fail=(e,what)=>{console.error(e);say(/does not exist|schema cache|PGRST20[45]|42703/i.test((e&&(e.message||e.code))||'')?'Run sql/Previous_Knowledge_Test_upgrade_v3.sql once in Supabase → SQL Editor, then refresh.':what+': '+(e.message||e))};
+const fail=(e,what)=>{console.error(e);say(/does not exist|schema cache|PGRST20[45]|42703/i.test((e&&(e.message||e.code))||'')?'Run sql/Previous_Knowledge_Test_upgrade_v4.sql once in Supabase → SQL Editor, then refresh.':what+': '+(e.message||e))};
 async function fetchAll(q){const out=[];for(let f=0;;f+=1000){const {data,error}=await q().range(f,f+999);if(error)throw error;out.push(...(data||[]));if(!data||data.length<1000)break}return out}
 const mine=(t,cols='*')=>sb.from(t).select(cols).eq('teacher_id',teacher.id);
 
@@ -128,11 +129,11 @@ window.pkHub=async function(testId,tab){
 };
 const testSelect=tab=>`<label>Paper</label><select onchange="pkHub(this.value,'${tab}')">${S.tests.map(x=>`<option value="${x.id}" ${x.id===S.test.id?'selected':''}>Class ${E(x.class_level)} — ${E(x.set_name)} (${x.full_marks} marks)</option>`).join('')}</select>`;
 function draw(tab){
-  const tabs=[['bank','1. Question bank'],['generate','2. Generate paper'],['upload','3. Upload OMR'],['reports','4. Report cards'],['class','5. Class analysis']];
-  const needs=['upload','reports','class'].includes(tab);
+  const tabs=[['bank','1. Question bank'],['generate','2. Generate paper'],['upload','3. Upload OMR'],['reports','4. Report cards'],['class','5. Class analysis'],['student','6. Student analysis']];
+  const needs=['upload','reports','class','student'].includes(tab);
   $('app').innerHTML=`${header('🧠 Previous-knowledge Test')}<div class="card"><div class="tabs" style="margin:0">${tabs.map(([k,n])=>`<button class="${k===tab?'active':'secondary'}" onclick="pkTab('${k}')">${n}</button>`).join('')}</div>${needs&&S.test?testSelect(tab):''}</div><div id="pkBody"></div>`;
   if(needs&&!S.test){$('pkBody').innerHTML='<div class="card"><div class="notice">No paper is saved yet. Make one in “2. Generate paper”.</div></div>';return}
-  return ({bank:tabBank,generate:tabGenerate,upload:tabUpload,reports:tabReports,class:tabClass})[tab]();
+  return ({bank:tabBank,generate:tabGenerate,upload:tabUpload,reports:tabReports,class:tabClass,student:tabStudent})[tab]();
 }
 window.pkTab=draw;
 const groupSelect=fn=>{const opt=(v,t)=>`<option value="${v}" ${v===S.group?'selected':''}>${E(t)}</option>`;return `<label>Class / Sub-division</label><select onchange="${fn}(this.value)">${opt('','All classes')}${classList().map(c=>`<optgroup label="${E(c.name)}">${opt('c:'+c.id,c.name+' (whole class)')}${(groups||[]).filter(g=>g.class_id===c.id).map(g=>opt(g.id,c.name+' – '+g.name)).join('')}</optgroup>`).join('')}</select>`};
@@ -385,7 +386,7 @@ async function tabBank(){
   <div style="overflow:auto;max-height:420px"><table><thead><tr><th>ID</th><th>Question</th><th>Part / Topic</th><th>Use / Level</th><th>Answer</th><th></th></tr></thead><tbody>${rows.map(q=>`<tr><td>${E(q.question_id||'—')}</td><td>${math(q.question_en||q.question_as)}${q.has_image?`<br><span id="pkPic_${q.id}"><button class="secondary" onclick="pkPic('${q.id}')">🖼 Show figure</button></span>`:''}</td><td>${E(q.part)}<br><span class="muted">${E(q.topic)}${q.skill?' · '+E(q.skill):''}</span></td><td>${E(q.use_in||'—')}<br><span class="muted">${E(q.level||'')}</span></td><td>${q.answer}</td><td><button class="danger" onclick="pkBankDelete('${q.id}')">✕</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">No question yet.</div>'}</div>`;
   typeset($('pkBody'));
 }
-const USES=['Pre-test','Post-test','Practice'];
+const USES=['Pre-test','Post-test','Practice','Remedial'];
 window.pkBankClass=c=>{B.cls=c;B.use='';tabBank()};
 window.pkBankUse=u=>{B.use=u;tabBank()};
 window.pkPic=async function(id){
@@ -440,7 +441,7 @@ window.pkBankCheck=async function(){
       const q={teacher_id:teacher.id,class_level:cls,part,topic,question_en:tex(H['question english']),question_as:tex(H['question assamese']),options_en:L.map(l=>tex(H[`option ${l.toLowerCase()} english`])),options_as:L.map(l=>tex(H[`option ${l.toLowerCase()} assamese`])),answer:ans};
       if(!cls&&!q.question_en&&!q.question_as)continue;
       const use=pick(H['use in'],USES),level=pick(H['level'],Object.keys(LV)),qid=clean(H['question id'])||null;
-      const why=!cls?'no Class':!part?'no Part':!topic?'no Topic':!q.question_en&&!q.question_as?'no question':!L.includes(ans)?'Correct Answer must be A, B, C or D':(q.question_en&&q.options_en.some(o=>!o))||(q.question_as&&q.options_as.some(o=>!o))?'an option is missing':use===undefined?'Use In must be Pre-test, Post-test or Practice':level===undefined?'Level must be Easy, Medium or Hard':'';
+      const why=!cls?'no Class':!part?'no Part':!topic?'no Topic':!q.question_en&&!q.question_as?'no question':!L.includes(ans)?'Correct Answer must be A, B, C or D':(q.question_en&&q.options_en.some(o=>!o))||(q.question_as&&q.options_as.some(o=>!o))?'an option is missing':use===undefined?'Use In must be Pre-test, Post-test, Practice or Remedial':level===undefined?'Level must be Easy, Medium or Hard':'';
       if(why){problems.push(`Row ${i}: ${why}`);continue}
       const ne=clean(H['image file english']||H['image file']),na=clean(H['image file assamese'])||ne;
       const en=await pic(ne||na),as=await pic(na);
@@ -485,9 +486,9 @@ function partsOf(cls){
   const out=[...m.values()].sort((a,b)=>a.part.localeCompare(b.part,undefined,{numeric:true}));
   out.forEach(p=>p.rows.sort((a,b)=>sort(a)-sort(b)));return out;
 }
-const poolOf=p=>p.rows.filter(r=>(!G.use||r.use_in===G.use)&&(!G.skip||!G.used.has(qKey(r))));
+const poolOf=p=>p.rows.filter(r=>(G.use?r.use_in===G.use:r.use_in!=='Remedial')&&(!G.skip||!G.used.has(qKey(r))));
 const preList=()=>S.tests.filter(t=>t.class_level===G.cls&&t.kind!=='Post-test');
-const defUse=()=>{G.use=USES.find(u=>B.rows.some(r=>r.use_in===u))||''};
+const defUse=()=>{G.use=USES.slice(0,3).find(u=>B.rows.some(r=>r.use_in===u))||''};
 async function tabGenerate(){
   try{
     const was=G.cls;G.cls=await loadBank(G.cls);if(G.use===null||was!==G.cls||(G.use&&!B.rows.some(r=>r.use_in===G.use)))defUse();
@@ -502,7 +503,7 @@ function paperName(){
 }
 function drawGenerate(){
   const parts=partsOf(G.cls),pres=preList(),lev=B.rows.some(r=>r.level);if(!pres.some(t=>t.id===G.pre))G.pre=(pres.filter(t=>t.kind==='Pre-test').pop()||{}).id||'';
-  $('pkBody').innerHTML=`<div class="card"><h3 style="margin-top:0">Make a new paper</h3>${parts.length?`<div class="grid"><div><label>Class</label><select onchange="pkGen('cls',this.value)">${bankClasses().map(c=>`<option ${c===G.cls?'selected':''}>${E(c)}</option>`).join('')}</select></div><div><label>Type of paper</label><select onchange="pkGen('use',this.value)">${[...USES,''].map(u=>`<option value="${u}" ${u===G.use?'selected':''}>${u?(u==='Practice'?'Practice test':u):'Any (all questions)'}</option>`).join('')}</select></div>${G.use==='Post-test'?`<div><label>Compare with pre-test</label><select onchange="pkGen('pre',this.value)"><option value="">— none —</option>${pres.map(t=>`<option value="${t.id}" ${t.id===G.pre?'selected':''}>${E(t.set_name)} (${t.full_marks} marks)</option>`).join('')}</select></div>`:''}<div><label>Total questions (up to ${MAXQ})</label><input type="number" id="pkTot" min="1" max="${MAXQ}" value="${G.total}" oninput="pkGen('total',this.value)"></div><div><label>Time (minutes)</label><input type="number" value="${G.min}" oninput="pkGen('min',this.value)"></div><div><label>Paper name</label><input id="pkName" value="${E(paperName())}"></div></div>
+  $('pkBody').innerHTML=`<div class="card"><h3 style="margin-top:0">Make a new paper</h3>${parts.length?`<div class="grid"><div><label>Class</label><select onchange="pkGen('cls',this.value)">${bankClasses().map(c=>`<option ${c===G.cls?'selected':''}>${E(c)}</option>`).join('')}</select></div><div><label>Type of paper</label><select onchange="pkGen('use',this.value)">${[...USES.slice(0,3),''].map(u=>`<option value="${u}" ${u===G.use?'selected':''}>${u?(u==='Practice'?'Practice test':u):'Any (all questions)'}</option>`).join('')}</select></div>${G.use==='Post-test'?`<div><label>Compare with pre-test</label><select onchange="pkGen('pre',this.value)"><option value="">— none —</option>${pres.map(t=>`<option value="${t.id}" ${t.id===G.pre?'selected':''}>${E(t.set_name)} (${t.full_marks} marks)</option>`).join('')}</select></div>`:''}<div><label>Total questions (up to ${MAXQ})</label><input type="number" id="pkTot" min="1" max="${MAXQ}" value="${G.total}" oninput="pkGen('total',this.value)"></div><div><label>Time (minutes)</label><input type="number" value="${G.min}" oninput="pkGen('min',this.value)"></div><div><label>Paper name</label><input id="pkName" value="${E(paperName())}"></div></div>
   ${G.use==='Post-test'&&G.pre?'<div class="success" style="margin-top:10px"><b>Easiest way:</b> take one post-test question on the same skill for every question of the pre-test. <button onclick="pkMatch()">🔗 Use matching questions</button></div>':''}
   <table style="margin-top:10px"><thead><tr><th>Part</th><th>In bank</th><th>Take</th></tr></thead><tbody>${parts.map((p,i)=>`<tr><td>${E(p.part)}</td><td>${poolOf(p).length}</td><td><input type="number" min="0" style="width:90px" id="pkN${i}" value="${G.counts[p.part]??0}" oninput="pkCount(${i},this.value)"></td></tr>`).join('')}</tbody></table>
   <div class="actions" style="align-items:center;margin-top:8px"><button class="secondary" onclick="pkDivide()">Divide automatically</button><b id="pkSum"></b></div>
@@ -683,6 +684,8 @@ window.pkPractice=function(who){
 const PP={en:{t:'Practice Sheet',nm:'Name',rl:'Roll No',cl:'Class',dt:'Date',ins:'Work out each question in your notebook. Then choose the correct answer.',redo:'Solve again (from your test)',o:L},
  as:{t:'অভ্যাস পত্ৰ',nm:'নাম',rl:'ক্ৰমিক নং',cl:'শ্ৰেণী',dt:'তাৰিখ',ins:'প্ৰতিটো প্ৰশ্ন বহীত সমাধান কৰা। তাৰ পিছত শুদ্ধ উত্তৰটো বাছি উলিওৱা।',redo:'পুনৰ সমাধান কৰা (তোমাৰ পৰীক্ষাৰ পৰা)',o:['ক','খ','গ','ঘ']}};
 const PP_CSS='#qbPrintStage .pp{font-size:13.5px;line-height:1.4;break-after:page;page-break-after:always}#qbPrintStage .pp:last-child{break-after:auto;page-break-after:auto}#qbPrintStage .pph{text-align:center;font-weight:700}#qbPrintStage .ppw{display:flex;gap:14px;margin:10px 0 6px}#qbPrintStage .ppw span{flex:1;border-bottom:1px solid #000}#qbPrintStage .ppt{font-weight:700;font-size:15px;border-bottom:1.5px solid #000;margin:12px 0 4px;break-after:avoid;page-break-after:avoid}#qbPrintStage .pps{font-weight:700;margin:6px 0 2px;break-after:avoid;page-break-after:avoid}#qbPrintStage .ppq{display:grid;grid-template-columns:34px minmax(0,1fr);break-inside:avoid;page-break-inside:avoid;margin:0 0 10px}#qbPrintStage .ppo{display:grid;gap:2px 8px;margin-top:2px}#qbPrintStage .ppq img{max-width:60%;max-height:3cm;display:block;margin:4px 0}#qbPrintStage .ppk{width:100%;border-collapse:collapse;margin-bottom:8px}#qbPrintStage .ppk td,#qbPrintStage .ppk th{border:1px solid #888;padding:3px 6px;text-align:left;vertical-align:top}@page{size:A4;margin:12mm}';
+const qHtml=(q,no,lang)=>{const as=lang==='as',P=PP[lang],text=(as?q.question_as:q.question_en)||q.question_en||q.question_as,op=as&&q.options_as?.[0]?q.options_as:(q.options_en?.[0]?q.options_en:q.options_as),img=(as?q.image_as:q.image_en)||q.image_en||q.image_as,len=Math.max(...op.map(o=>flat(o).length));
+      return `<div class="ppq"><b>${no}.</b><div>${math(text)}${img&&String(img).startsWith('data:')?`<img src="${E(img)}" alt="">`:''}<div class="ppo" style="grid-template-columns:repeat(${len<=14?4:len<=32?2:1},minmax(0,1fr))">${op.map((o,k)=>`<div>(${P.o[k]}) ${math(o)}</div>`).join('')}</div></div></div>`};
 window.pkPracticeGo=async function(who){
   const lang0=$('ppLang').value,max=Number($('ppMax')?.value||70),n=Math.min(20,Math.max(1,Math.round(Number($('ppN').value)||5))),top=Number($('ppTop')?.value||99),redo=$('ppRedo')?.checked,easy=$('ppEasy').checked,withKey=$('ppKey').checked,group=who.startsWith('topic:');
   $('ppGo').disabled=true;const stop=m=>{$('ppMsg').textContent=m;$('ppGo').disabled=false};
@@ -702,8 +705,6 @@ window.pkPracticeGo=async function(who){
     });
     if(!sheets.length)return stop(group?'The bank has no practice question on this topic. Upload some with Use In = Practice.':'Nothing to print: no topic is below this mark, or the bank has no practice question on these topics.');
     await pics([...lists.values()].filter(l=>shown.has(l.t.id+'|'+l.low)).flatMap(l=>l.qs));
-    const qHtml=(q,no,lang)=>{const as=lang==='as',P=PP[lang],text=(as?q.question_as:q.question_en)||q.question_en||q.question_as,op=as&&q.options_as?.[0]?q.options_as:(q.options_en?.[0]?q.options_en:q.options_as),img=(as?q.image_as:q.image_en)||q.image_en||q.image_as,len=Math.max(...op.map(o=>flat(o).length));
-      return `<div class="ppq"><b>${no}.</b><div>${math(text)}${img&&String(img).startsWith('data:')?`<img src="${E(img)}" alt="">`:''}<div class="ppo" style="grid-template-columns:repeat(${len<=14?4:len<=32?2:1},minmax(0,1fr))">${op.map((o,k)=>`<div>(${P.o[k]}) ${math(o)}</div>`).join('')}</div></div></div>`};
     const page=({x,lang,blocks})=>{const P=PP[lang],as=lang==='as';return `<div class="pp"><div class="pph"><div style="font-size:20px">Swarup Sir's Knowledge Hub</div><div>${P.t} · ${P.cl} ${E(cls)}</div></div><div class="ppw"><span style="flex:3">${P.nm}: ${x?E(x.s.full_name):''}</span><span>${P.rl}: ${x?E(x.s.roll_no):''}</span><span>${P.dt}:</span></div><i>${P.ins}</i>${blocks.map(b=>{const help=as?b.t.suggestion_as:b.t.suggestion_en;return `<div class="ppt">${E(as&&b.t.name_as||b.t.name_en)}</div>${help?`<div>${E(help)}</div>`:''}${b.redo.length?`<div class="pps">${P.redo}</div>${b.redo.map(w=>qHtml(w.q,'Q'+w.no,lang)).join('')}`:''}${b.list.length&&b.redo.length?'<div style="border-top:1px dashed #888;margin:4px 0 8px"></div>':''}${b.list.map((q,i)=>qHtml(q,i+1,lang)).join('')}`}).join('')}</div>`};
     const keyRows=(a)=>`<table class="ppk"><tr><th>Q</th><th>Answer</th><th>Solution</th></tr>${a.map(([no,q])=>`<tr><td>${no}</td><td><b>${q.answer}</b></td><td>${math(q.solution_en)||'—'}</td></tr>`).join('')}</table>`;
     const key=!withKey?'':`<div class="pp"><div class="pph"><div style="font-size:20px">Practice Sheet: Answer key (teacher only)</div><div>Class ${E(cls)} · ${E(S.test.set_name)}</div></div>${group?(()=>{const h=latest().filter(x=>x.r.topics.some(o=>o.topic.id===T0.id&&o.p<40));return h.length?`<p><b>Remedial group (${h.length}):</b> ${E(h.map(x=>`${x.s.full_name} (${x.s.roll_no})`).join(', '))}</p>`:''})():''}
@@ -712,6 +713,195 @@ window.pkPracticeGo=async function(who){
     $('pkDiscDlg').remove();
     await qbOpenPrintWindow(`PK Practice Class ${cls}${sheets.length===1&&sheets[0].x?' '+sheets[0].x.s.full_name:''}`,sheets.map(page).join('')+key,PP_CSS);
   }catch(e){fail(e,'Could not make the practice sheet');if($('ppGo'))$('ppGo').disabled=false}
+};
+
+/* ---------- 6. Student analysis and personal remedial tests ----------
+ * A skill group = same class + topic + skill. A remedial paper takes questions of the groups in which the student
+ * made a mistake, never one that is in a saved paper of the class or was in an earlier remedial paper of the student. */
+const R={papers:[],given:new Map(),inPapers:new Set(),bank:new Map(),view:'students',stu:'',rows:[]};
+const gk=(topic,skill)=>nk(topic)+'|'+nk(skill);
+const RST={known:['Known','#dcfce7'],need:['Remedial class needed','#fee2e2'],wait:['Test given, result awaited','#e0f2fe'],clear:['Cleared','#dcfce7'],again:['Practise again','#fef3c7'],reteach:['Reteach','#fee2e2']};
+const rTag=k=>`<span style="background:${RST[k][1]};padding:2px 8px;border-radius:8px;white-space:nowrap">${RST[k][0]}</span>`;
+const papersOf=id=>R.papers.filter(p=>p.student_id===id).sort((a,b)=>a.round-b.round);
+async function loadRemedial(){
+  const cls=S.test.class_level,ids=new Set(S.tests.filter(t=>t.class_level===cls).map(t=>t.id));
+  const got=await loadBank(cls);if(got!==cls)B.rows=[];
+  const all=await fetchAll(()=>mine('pk_remedial').order('id'));
+  const pq=await fetchAll(()=>mine('pk_questions','id,test_id,question_id,question_en,question_as,options_en').order('id'));
+  R.papers=all.filter(p=>p.test_id===S.test.id);R.bank=new Map(B.rows.map(q=>[q.id,q]));
+  R.given=new Map();all.forEach(p=>{const s=R.given.get(p.student_id)||new Set();p.items.forEach(i=>s.add(i.id));R.given.set(p.student_id,s)});
+  const mineQ=pq.filter(q=>ids.has(q.test_id));R.inPapers=new Set([...mineQ.map(qKey),...mineQ.filter(q=>q.question_id).map(q=>'#'+nk(q.question_id))]);
+}
+/* every skill of the test for one student */
+function skillsOf(x){
+  const tp=new Map(S.topics.map(t=>[t.id,t])),w=new Map(wrongOf(x,'en').map(o=>[o.q.id,o])),m=new Map();
+  S.qs.forEach(q=>{const t=tp.get(q.topic_id);if(!t)return;const k=gk(t.name_en,q.skill),o=m.get(k)||{k,topic:t,skill:q.skill||'',level:q.level,n:0,ok:0,wrong:[],rounds:[]};
+    o.n++;const e=w.get(q.id);if(e)o.wrong.push(e);else o.ok++;if(lvRank(q)>lvRank(o))o.level=q.level;m.set(k,o)});
+  papersOf(x.s.id).forEach(p=>{const by=new Map();p.items.forEach((it,i)=>{const k=gk(it.topic,it.skill),r=by.get(k)||{p,n:0,ok:0,done:p.marked!=null};r.n++;if(r.done&&p.marked[i]===it.answer)r.ok++;by.set(k,r)});
+    by.forEach((r,k)=>{const o=m.get(k);if(o)o.rounds.push(r)})});
+  m.forEach(o=>{const l=o.rounds[o.rounds.length-1];o.st=!o.wrong.length?'known':!l?'need':!l.done?'wait':l.ok===l.n?'clear':l.ok?'again':'reteach'});
+  return [...m.values()].sort((a,b)=>String(a.topic.code).localeCompare(String(b.topic.code))||lvRank(a)-lvRank(b));
+}
+const TODO=['need','again','reteach'];
+/* unused questions of a skill group for this student: "Remedial" first, then (if allowed) "Practice" */
+function freeOf(o,id,practice){
+  const given=R.given.get(id)||new Set();
+  const list=B.rows.filter(q=>nk(q.topic)===nk(o.topic.name_en)&&(!o.skill||nk(q.skill)===nk(o.skill))&&!given.has(q.id)&&!R.inPapers.has(qKey(q))&&!(q.question_id&&R.inPapers.has('#'+nk(q.question_id))));
+  const mix=a=>a.map(q=>[Math.random(),q]).sort((a,b)=>a[0]-b[0]).map(a=>a[1]);
+  return [...mix(list.filter(q=>q.use_in==='Remedial')),...(practice?mix(list.filter(q=>q.use_in==='Practice'||!q.use_in)):[])];
+}
+async function tabStudent(){
+  $('pkBody').innerHTML='<div class="card muted">Loading…</div>';
+  try{await loadRemedial()}catch(e){$('pkBody').innerHTML='<div class="card"><div class="notice">Student analysis could not be opened. If this is the first time, run sql/Previous_Knowledge_Test_upgrade_v4.sql once in Supabase → SQL Editor, then refresh.</div></div>';return fail(e,'Could not open the student analysis')}
+  drawStudents();
+}
+function drawStudents(){
+  const list=latest().map(x=>{const sk=skillsOf(x),c=k=>sk.filter(o=>o.st===k).length,ps=papersOf(x.s.id);return {x,sk,todo:sk.filter(o=>TODO.includes(o.st)).length,clear:c('clear'),wait:ps.find(p=>p.marked==null),ps}});
+  const waiting=list.filter(o=>o.wait).length,can=list.filter(o=>o.todo&&!o.wait).length,tab=(k,n)=>`<button class="${R.view===k?'active':'secondary'}" onclick="pkRmView('${k}')">${n}</button>`;
+  let body='';
+  if(R.view==='skills'){
+    const m=new Map();list.forEach(({x,sk})=>sk.forEach(o=>{if(!TODO.includes(o.st))return;const g=m.get(o.k)||{o,who:[],mis:new Map()};g.who.push(x);o.wrong.forEach(w=>{const t=w.text||(w.m==='-'?'Left blank':'');if(t)g.mis.set(t,(g.mis.get(t)||0)+1)});m.set(o.k,g)}));
+    const rows=[...m.values()].sort((a,b)=>b.who.length-a.who.length||String(a.o.topic.code).localeCompare(String(b.o.topic.code)));
+    body=`<p class="small muted">Students who need the same skill, for forming a remedial class. The largest group is first.</p><div style="overflow:auto"><table><thead><tr><th>Topic / Skill</th><th>Students who need it</th><th>Likely mistakes</th><th>Questions in the group</th></tr></thead><tbody>${rows.map(g=>{const all=B.rows.filter(q=>gk(q.topic,g.o.skill?q.skill:'')===g.o.k),rem=all.filter(q=>q.use_in==='Remedial').length;return `<tr><td><b>${E(g.o.skill||'All skills')}</b><br><span class="muted">${E(g.o.topic.name_en)}${g.o.level?' · '+g.o.level:''}</span></td><td><b>${g.who.length}:</b> ${E(g.who.map(x=>`${x.s.full_name} (${x.s.roll_no})`).join(', '))}</td><td>${[...g.mis].sort((a,b)=>b[1]-a[1]).slice(0,3).map(([t,n])=>`${math(t)} <b>(${n})</b>`).join('<br>')||'—'}</td><td>${all.length} <span class="muted">(${rem} remedial)</span></td></tr>`}).join('')||'<tr><td colspan="4" class="muted">No student needs a remedial class now.</td></tr>'}</tbody></table></div>`;
+  }else body=`<div style="overflow:auto"><table><thead><tr><th>Roll</th><th>Name</th><th>Class / Sub-division</th><th>Test %</th><th>Skills to learn</th><th>Cleared</th><th>Remedial test</th><th></th></tr></thead><tbody>${list.map(o=>{const l=o.ps[o.ps.length-1];return `<tr><td>${E(o.x.s.roll_no)}</td><td>${E(o.x.s.full_name)}</td><td>${E(classGroup(o.x.s))}</td><td>${o.x.r.percent}</td><td><b>${o.todo}</b></td><td>${o.clear}</td><td>${!l?'—':l.marked==null?`Round ${l.round}: awaited`:`Round ${l.round}: ${l.score}/${l.items.length}`}</td><td><div class="actions"><button onclick="pkRmOpen('${o.x.s.id}')">Analyse</button>${o.todo&&!o.wait?`<button class="secondary" onclick="pkRmMake('${o.x.s.id}')">➕ Make test</button>`:''}${o.wait?`<button class="secondary" onclick="pkRmPrint(['${o.wait.id}'])" title="Print the paper">🖨</button>`:''}</div></td></tr>`}).join('')||'<tr><td colspan="8" class="muted">No result yet. Use “3. Upload OMR”.</td></tr>'}</tbody></table></div>`;
+  $('pkBody').innerHTML=`<div class="card"><div class="grid"><div>${groupSelect('pkRmGroup')}</div></div><div class="tabs" style="margin:10px 0">${tab('students','👤 Students')}${tab('skills','👥 Remedial groups by skill')}</div>
+  <div class="actions" style="margin-bottom:10px"><button onclick="pkRmMake('all')" ${can?'':'disabled'}>➕ Make remedial tests (${can})</button><button class="secondary" onclick="pkRmPrintAll()" ${waiting?'':'disabled'}>🖨 Print awaited papers (${waiting})</button><button class="secondary" onclick="pkRmPrintAll(true)" ${waiting?'':'disabled'}>🔑 Answer keys</button></div>${body}</div>
+  <div class="card"><h3 style="margin-top:0">Upload the OMR result of remedial tests</h3><p class="small muted">Use the same type of Excel as before, with <b>Roll No</b> and <b>Q 1 Options, Q 2 Options …</b> Each student is marked with the key of his or her own paper. Exam Set is not needed, and the marks calculated by the OMR software are not used.</p>
+  <div class="grid"><div><label>Test date</label><input type="date" id="pkRmDate" value="${today()}"></div><div><label>OMR Excel</label><input type="file" id="pkRmFile" accept=".xlsx,.xls,.csv" onchange="pkRmRead(event)"></div></div><div id="pkRmPrev" style="margin-top:10px"></div></div>`;
+  typeset($('pkBody'));
+}
+window.pkRmView=v=>{R.view=v;drawStudents()};
+window.pkRmGroup=g=>{S.group=g;drawStudents()};
+
+/* one student */
+window.pkRmOpen=function(id){
+  const x=latest().find(x=>x.s.id===id);if(!x)return drawStudents();R.stu=id;
+  const sk=skillsOf(x),bad=sk.filter(o=>o.wrong.length),ok=sk.filter(o=>!o.wrong.length),ps=papersOf(id),wait=ps.find(p=>p.marked==null),n=k=>sk.filter(o=>o.st===k).length,todo=bad.filter(o=>TODO.includes(o.st)).length;
+  $('pkBody').innerHTML=`<div class="card" id="pkRmOne"><div class="actions" data-noprint><button class="secondary" onclick="pkTab('student')">← All students</button>${todo&&!wait?`<button onclick="pkRmMake('${id}')">➕ Make remedial test</button>`:''}<button class="secondary" onclick="pkPractice('${x.a.id}')">📝 Practice sheet</button><button class="secondary" onclick="pkRmReport('${id}')">🖨 Print analysis</button></div>
+  <h2 style="margin:12px 0 4px">${E(x.s.full_name)} <span class="muted" style="font-size:16px">Roll ${E(x.s.roll_no)} · ${E(classGroup(x.s))}</span></h2>
+  <p>${E(S.test.set_name)}: <b>${x.r.score}/${S.qs.length} (${x.r.percent}%)</b> · Known: <b>${ok.length}</b> · Cleared: <b>${n('clear')}</b> · Still to learn: <b>${todo}</b>${n('wait')?` · Awaited: <b>${n('wait')}</b>`:''}</p>
+  ${rTable(bad,ps,id)}
+  ${ok.length?`<p class="small"><b>Skills already known:</b> ${E(ok.map(o=>o.skill?`${o.skill} (${o.topic.name_en})`:o.topic.name_en).join(', '))}</p>`:''}</div>
+  ${ps.length?`<div class="card"><h3 style="margin-top:0">Remedial tests of this student</h3><table><thead><tr><th>Round</th><th>Made on</th><th>Questions</th><th>Result</th><th></th></tr></thead><tbody>${ps.map(p=>`<tr><td>${p.round}</td><td>${fmtDate(p.created_at)}</td><td>${p.items.length}</td><td>${p.marked==null?'Awaited':`<b>${p.score}/${p.items.length}</b> (${fmtDate(p.tested_at)})`}</td><td><div class="actions"><button class="secondary" onclick="pkRmPrint(['${p.id}'])">🖨 Paper</button><button class="secondary" onclick="pkRmPrint(['${p.id}'],true)">🔑 Key</button><button class="secondary" onclick="pkRmType('${p.id}')">✎ Type answers</button>${p===ps[ps.length-1]?`<button class="danger" onclick="pkRmDelete('${p.id}')">✕</button>`:''}</div></td></tr>${p.marked!=null?rWrong(p):''}`).join('')}</tbody></table><div id="pkRmTypeBox"></div></div>`:''}`;
+  typeset($('pkBody'));
+};
+function rTable(bad,ps,id){
+  const cell=(o,p)=>{const r=o.rounds.find(r=>r.p===p);return !r?'–':!r.done?'…':`<b>${r.ok}/${r.n}</b>`};
+  return bad.length?`<div style="overflow:auto"><table class="ppk"><thead><tr><th>Topic</th><th>Skill</th><th>In the test</th><th>Likely mistake</th>${ps.map(p=>`<th>Round ${p.round}</th>`).join('')}<th>Status</th>${id?'<th>New questions left</th>':''}</tr></thead><tbody>${bad.map((o,i)=>{const f=freeOf(o,id||R.stu,true),rem=f.filter(q=>q.use_in==='Remedial').length;return `<tr><td>${i&&bad[i-1].topic===o.topic?'':`<b>${E(o.topic.name_en)}</b>`}</td><td>${E(o.skill||'—')}${o.level?` <span class="muted">(${o.level})</span>`:''}</td><td>${o.n===1?(o.wrong[0].m==='-'?'Blank':'✗'):`${o.ok}/${o.n}`} <span class="muted">Q${o.wrong.map(w=>w.no).join(', ')}</span></td><td>${[...new Set(o.wrong.map(w=>w.text||(w.m==='-'?'Left blank: may not have learnt it':w.m==='*'?'Mark not clear':'—')))].map(math).join('<br>')}</td>${ps.map(p=>`<td>${cell(o,p)}</td>`).join('')}<td>${rTag(o.st)}</td>${id?`<td>${f.length} <span class="muted">(${rem} remedial)</span></td>`:''}</tr>`}).join('')}</tbody></table></div>`:'<div class="success">No mistake in this test.</div>';
+}
+/* mistakes made in a remedial test */
+function rWrong(p){
+  const w=p.items.map((it,i)=>({it,i,m:p.marked[i]})).filter(o=>o.m!==o.it.answer);if(!w.length)return '';
+  return `<tr><td></td><td colspan="4"><details><summary>Mistakes in Round ${p.round} (${w.length})</summary><ul>${w.map(o=>{const q=R.bank.get(o.it.id),k=L.indexOf(o.m);return `<li><b>Q${o.i+1}</b> ${E(o.it.skill||o.it.topic)}: ${q?math(q.question_en||q.question_as):'(question deleted from the bank)'} — marked ${o.m==='-'?'nothing':o.m==='*'?'not clear':o.m}, answer ${o.it.answer}${k>=0&&q?.mistakes_en?.[k]?`. <i>${math(q.mistakes_en[k])}</i>`:''}</li>`}).join('')}</ul></details></td></tr>`;
+}
+window.pkRmReport=async function(id){
+  const x=latest().find(x=>x.s.id===id);if(!x)return;const sk=skillsOf(x),bad=sk.filter(o=>o.wrong.length),n=k=>sk.filter(o=>o.st===k).length;R.stu=id;
+  await qbOpenPrintWindow(`PK Student analysis ${x.s.full_name}`,`<div class="pp"><div class="pph"><div style="font-size:20px">Swarup Sir's Knowledge Hub</div><div>Student Analysis · Class ${E(S.test.class_level)} Mathematics</div></div><div class="ppw"><span style="flex:3">Name: ${E(x.s.full_name)}</span><span>Roll No: ${E(x.s.roll_no)}</span><span>Date: ${fmtDate(new Date())}</span></div><p>${E(S.test.set_name)}: <b>${x.r.score}/${S.qs.length} (${x.r.percent}%)</b>. Skills known: <b>${n('known')}</b>. Cleared after remedial class: <b>${n('clear')}</b>. Still to learn: <b>${bad.filter(o=>TODO.includes(o.st)).length}</b>.</p>${rTable(bad,papersOf(id),'')}</div>`,PP_CSS+'#qbPrintStage .ppk{font-size:12px}#qbPrintStage .ppk tr{break-inside:avoid}');
+};
+
+/* make papers */
+window.pkRmMake=function(who){
+  $('pkDiscDlg')?.remove();const d=document.createElement('div'),one=who!=='all'&&latest().find(x=>x.s.id===who);
+  d.id='pkDiscDlg';d.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+  d.innerHTML=`<div class="card" style="max-width:520px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2 style="margin-top:0">➕ Remedial test</h2><p class="small muted" style="margin-top:0">${one?`For <b>${E(one.s.full_name)}</b>.`:'One personal paper for every student who still has a skill to learn. A student whose last remedial test has no result yet is left out.'} Make the test after the remedial class. Basic topics come first and Hard skills last; skills that do not fit go to the next test.</p>
+  <label>Questions for each skill</label><select id="rmN"><option value="1">1</option><option value="2" selected>2 (recommended)</option><option value="3">3</option></select>
+  <label>Skills in one test (up to)</label><input type="number" id="rmMax" min="1" max="30" value="10">
+  <label>Language</label><select id="rmLang"><option value="">Student's medium</option><option value="en">English</option><option value="as">Assamese</option></select>
+  <label style="display:flex;gap:8px;align-items:center;margin-top:8px"><input id="rmPr" type="checkbox" style="width:auto" checked> If Remedial questions are not enough, use Practice questions</label>
+  <div class="actions" style="margin-top:14px"><button id="rmGo" onclick="pkRmMakeGo('${who}')">Make and save</button><button class="secondary" onclick="document.getElementById('pkDiscDlg').remove()">Cancel</button></div><div id="rmMsg" class="small" style="margin-top:8px"></div></div>`;
+  document.body.appendChild(d);
+};
+window.pkRmMakeGo=async function(who){
+  const n=Number($('rmN').value),max=Math.min(30,Math.max(1,Math.round(Number($('rmMax').value)||10))),lang=$('rmLang').value,practice=$('rmPr').checked;$('rmGo').disabled=true;
+  try{
+    await loadRemedial();
+    const rows=[],short=new Map();
+    latest().filter(x=>who==='all'||x.s.id===who).forEach(x=>{
+      const ps=papersOf(x.s.id);if(ps.some(p=>p.marked==null))return;
+      const todo=skillsOf(x).filter(o=>TODO.includes(o.st)).sort((a,b)=>(a.level==='Hard')-(b.level==='Hard')),pick=[];
+      for(const o of todo){if(pick.length>=max)break;const f=freeOf(o,x.s.id,practice);if(f.length<n){const k=`${o.skill||'All skills'} (${o.topic.name_en})`;short.set(k,(short.get(k)||0)+1);continue}pick.push({o,qs:f.slice(0,n)})}
+      if(!pick.length)return;
+      /* topic by topic, but the questions of one skill are not kept together */
+      const items=pick.flatMap(p=>p.qs.map(q=>({r:Math.random(),c:String(p.o.topic.code),it:{id:q.id,question_id:q.question_id||null,topic:p.o.topic.name_en,skill:p.o.skill||'',level:q.level||null,answer:q.answer}}))).sort((a,b)=>a.c.localeCompare(b.c)||a.r-b.r).map(a=>a.it);
+      if(items.length>MAXQ)items.length=MAXQ;
+      rows.push({teacher_id:teacher.id,test_id:S.test.id,student_id:x.s.id,round:(ps[ps.length-1]?.round||0)+1,medium:lang||x.a.medium||'en',items});
+    });
+    const note=short.size?`Not enough new questions in ${short.size} skill group(s), so these were left out: ${[...short].map(([k,c])=>`${k} – ${c} student(s)`).join('; ')}. Add questions with the same Topic and Skill and Use In = Remedial.`:'';
+    if(!rows.length){$('rmMsg').innerHTML=`<div class="notice">No test was made. ${E(note||'No student has a skill to learn, or the last result is awaited.')}</div>`;$('rmGo').disabled=false;return}
+    const {data,error}=await sb.from('pk_remedial').insert(rows).select('id');if(error)throw error;
+    R.last=data.map(d=>d.id);await loadRemedial();drawStudents();if(who!=='all'&&R.stu===who)pkRmOpen(who);
+    const c=rows.map(r=>r.items.length),lo=Math.min(...c),hi=Math.max(...c);
+    $('rmGo').closest('.card').innerHTML=`<h2 style="margin-top:0">✅ ${rows.length} paper(s) saved</h2><p>${lo===hi?lo:lo+' to '+hi} questions in each paper.</p>${note?`<div class="notice small">${E(note)}</div>`:''}<div class="notice small" style="margin-top:8px">Every paper is different. Give each student the paper with his or her own name, and check the Roll No on the OMR sheet.</div><div class="actions" style="margin-top:12px"><button onclick="pkRmPrint(null)">🖨 Print papers</button><button class="secondary" onclick="pkRmPrint(null,true)">🔑 Answer keys</button><button class="secondary" onclick="document.getElementById('pkDiscDlg').remove()">Close</button></div>`;
+  }catch(e){fail(e,'Could not make the remedial tests');if($('rmGo'))$('rmGo').disabled=false}
+};
+window.pkRmPrintAll=function(key){const ok=new Set(latest().map(x=>x.s.id)),ids=R.papers.filter(p=>p.marked==null&&ok.has(p.student_id)).map(p=>p.id);if(ids.length)pkRmPrint(ids,key)};
+const RP={en:{t:'Remedial Test',r:'Round',m:'Mathematics',fm:'Full marks',ins:'Answer all the questions. Each question carries 1 mark. Mark your answers on the OMR sheet and write your own Roll No on it. If you do not know an answer, leave it blank; do not guess.',end:'End'},
+ as:{t:'প্ৰতিকাৰমূলক পৰীক্ষা',r:'পৰ্যায়',m:'গণিত',fm:'পূৰ্ণাংক',ins:'সকলো প্ৰশ্নৰ উত্তৰ দিয়া। প্ৰতিটো প্ৰশ্নৰ মান 1। উত্তৰ OMR পত্ৰত চিহ্নিত কৰা আৰু তাত নিজৰ ক্ৰমিক নং লিখা। উত্তৰ নাজানিলে খালী ৰাখিবা, অনুমান নকৰিবা।',end:'সমাপ্ত'}};
+window.pkRmPrint=async function(ids,key){
+  try{
+    ids=ids||R.last||[];const cmp=(a,b)=>String(a||'').localeCompare(String(b||''),undefined,{numeric:true});
+    const ps=R.papers.filter(p=>ids.includes(p.id)).map(p=>({p,s:S.students.get(p.student_id)})).filter(o=>o.s).sort((a,b)=>cmp(a.s.roll_no,b.s.roll_no));if(!ps.length)return say('No paper to print.');
+    const lost=ps.flatMap(o=>o.p.items).filter(i=>!R.bank.has(i.id)).length;if(lost)return say(`${lost} question(s) of these papers were deleted from the question bank, so they cannot be printed.`);
+    const cls=S.test.class_level;let html;
+    if(key)html=`<div class="pp"><div class="pph"><div style="font-size:20px">Remedial Test: Answer keys (teacher only)</div><div>Class ${E(cls)} · ${E(S.test.set_name)}</div></div><table class="ppk" style="margin-top:10px"><tr><th>Roll</th><th>Name</th><th>Round</th><th>Answers</th></tr>${ps.map(({p,s})=>`<tr><td>${E(s.roll_no)}</td><td>${E(s.full_name)}</td><td>${p.round}</td><td>${p.items.map((it,i)=>`<span style="display:inline-block;min-width:44px">${i+1}. <b>${it.answer}</b></span>`).join('')}</td></tr>`).join('')}</table>${ps.length===1?`<table class="ppk"><tr><th>Q</th><th>Skill</th><th>Answer</th><th>Solution</th></tr>${ps[0].p.items.map((it,i)=>`<tr><td>${i+1}</td><td>${E(it.skill||it.topic)}</td><td><b>${it.answer}</b></td><td>${math(R.bank.get(it.id).solution_en)||'—'}</td></tr>`).join('')}</table>`:''}</div>`;
+    else{
+      await pics([...new Set(ps.flatMap(o=>o.p.items.map(i=>R.bank.get(i.id))))]);
+      html=ps.map(({p,s})=>{const T=RP[p.medium],P=PP[p.medium],as=p.medium==='as';let last='';
+        return `<div class="pp"><table class="rmt"><thead><tr><td><div class="rmh"><span>${P.nm}: <b>${E(s.full_name)}</b></span><span>${P.rl}: <b>${E(s.roll_no)}</b></span><span>${T.t} · ${T.r} ${p.round}</span></div></td></tr></thead><tbody><tr><td><div class="pph"><div style="font-size:20px">Swarup Sir's Knowledge Hub</div><div>${T.t} · ${P.cl} ${E(cls)} · ${T.m}</div></div><div class="ppw"><span>${T.fm}: ${p.items.length}</span><span>${P.dt}:</span></div><i>${T.ins}</i>${p.items.map((it,i)=>{const t=it.topic!==last?S.topics.find(t=>t.name_en===it.topic):null;last=it.topic;return (t?`<div class="ppt">${E(as&&t.name_as||t.name_en)}</div>`:'')+qHtml(R.bank.get(it.id),i+1,p.medium)}).join('')}<div class="pph">— ${T.end} —</div></td></tr></tbody></table></div>`}).join('');
+    }
+    $('pkDiscDlg')?.remove();
+    await qbOpenPrintWindow(`PK Remedial Class ${cls}${key?' keys':''}${ps.length===1?' '+ps[0].s.full_name:''}`,html,PP_CSS+'#qbPrintStage .rmt{width:100%;border-collapse:collapse}#qbPrintStage .rmt>thead>tr>td,#qbPrintStage .rmt>tbody>tr>td{padding:0;border:0}#qbPrintStage .rmh{display:flex;justify-content:space-between;gap:12px;border:1.5px solid #000;padding:4px 8px;margin-bottom:8px}');
+  }catch(e){fail(e,'Could not print')}
+};
+window.pkRmDelete=async function(id){
+  const p=R.papers.find(p=>p.id===id);if(!p||!confirm(p.marked==null?`Delete the Round ${p.round} paper? Do this only if the student has not written it.`:`Delete Round ${p.round} with its result (${p.score}/${p.items.length})?`))return;
+  try{const {error}=await sb.from('pk_remedial').delete().eq('id',id).eq('teacher_id',teacher.id);if(error)throw error;await loadRemedial();pkRmOpen(p.student_id)}catch(e){fail(e,'Could not delete')}
+};
+
+/* results */
+async function saveMarks(list,date){
+  for(const {p,marked} of list){const score=p.items.filter((it,i)=>marked[i]===it.answer).length;
+    const {error}=await sb.from('pk_remedial').update({marked,score,tested_at:(date||today())+'T12:00:00+05:30'}).eq('id',p.id).eq('teacher_id',teacher.id);if(error)throw error}
+  await loadRemedial();
+}
+window.pkRmType=function(id){
+  const p=R.papers.find(p=>p.id===id);
+  $('pkRmTypeBox').innerHTML=`<div class="notice" style="margin-top:10px"><b>Round ${p.round}:</b> type the ${p.items.length} answers in order. Use A, B, C, D and - for blank.<input id="pkRmAns" maxlength="${p.items.length*2}" value="${p.marked||''}" style="letter-spacing:4px;text-transform:uppercase;font-family:monospace" oninput="pkRmCount(${p.items.length})"><div class="actions" style="margin-top:8px"><button onclick="pkRmTypeSave('${id}')">Save result</button><span id="pkRmCnt" class="small muted"></span></div></div>`;pkRmCount(p.items.length);$('pkRmAns').focus();
+};
+const typed=()=>$('pkRmAns').value.toUpperCase().replace(/[\s,]/g,'').replace(/[–—−]/g,'-');
+window.pkRmCount=n=>{$('pkRmCnt').textContent=`${typed().length} of ${n}`};
+window.pkRmTypeSave=async function(id){
+  const p=R.papers.find(p=>p.id===id),v=typed();if(v.length!==p.items.length||/[^ABCD*-]/.test(v))return say(`Please type exactly ${p.items.length} answers using A, B, C, D or -`);
+  try{await saveMarks([{p,marked:v}],p.tested_at?String(p.tested_at).slice(0,10):'');say('Result saved.');pkRmOpen(p.student_id)}catch(e){fail(e,'Could not save the result')}
+};
+window.pkRmRead=async function(ev){
+  const f=ev.target.files?.[0];if(!f)return;R.rows=[];
+  try{
+    if(!window.XLSX)await skhLib('xlsx');
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),raw=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{defval:'',raw:false});
+    const byRoll=new Map();(students||[]).filter(inSel).forEach(s=>{const r=String(s.roll_no||'').trim();if(r)byRoll.set(r,(byRoll.get(r)||[]).concat(s))});
+    const bad={un:[],dbl:[],rep:[],none:[],few:[],more:[]},seen=new Set();
+    raw.forEach(row=>{
+      const H={};Object.keys(row).forEach(k=>H[String(k).trim().toLowerCase().replace(/\s+/g,' ')]=row[k]);
+      const roll=String(H['roll no']||H['roll']||H['roll number']||'').trim();if(!roll)return;
+      let list=byRoll.get(roll);if(!list)return bad.un.push(roll);
+      if(list.length>1){const w=list.filter(s=>papersOf(s.id).length);if(w.length!==1)return bad.dbl.push(roll);list=w}
+      if(seen.has(roll))return bad.rep.push(roll);seen.add(roll);
+      const ps=papersOf(list[0].id),p=ps.find(p=>p.marked==null)||ps[ps.length-1];if(!p)return bad.none.push(roll);
+      const val=i=>H[`q ${i} options`]??H[`q${i} options`],norm=v=>{const m=String(v??'').trim().toUpperCase();return m===''||m==='-'?'-':L.includes(m)?m:'*'};
+      if(p.items.some((_,i)=>val(i+1)===undefined))return bad.few.push(roll);
+      const marked=p.items.map((_,i)=>norm(val(i+1))).join('');
+      for(let i=p.items.length+1;i<=MAXQ;i++)if(val(i)!==undefined&&norm(val(i))!=='-'){bad.more.push(roll);break}
+      R.rows.push({s:list[0],p,marked,score:p.items.filter((it,i)=>marked[i]===it.answer).length});
+    });
+    const warn=(t,v)=>v.length?`<div class="notice" style="margin-top:8px"><b>${t}</b> ${E(v.join(', '))}</div>`:'',again=R.rows.filter(r=>r.p.marked!=null);
+    $('pkRmPrev').innerHTML=`<div class="success"><b>${R.rows.length}</b> student(s) ready.</div>${warn('A result is already saved for the last round; it will be replaced:',again.map(r=>r.s.roll_no))}${warn('Marks were found after the last question. The student may have used another student’s paper; please check:',bad.more)}${warn('No remedial paper was made for (skipped):',bad.none)}${warn('Roll numbers not found (skipped):',bad.un)}${warn('Same Roll No in more than one class; choose the class above (skipped):',[...new Set(bad.dbl)])}${warn('Roll No repeated (only the first row is used):',bad.rep)}${warn('The file has fewer “Q n Options” columns than the paper (skipped):',bad.few)}
+    <div style="overflow:auto;max-height:280px;margin-top:8px"><table><thead><tr><th>Roll</th><th>Name</th><th>Round</th><th>Marks</th></tr></thead><tbody>${R.rows.map(r=>`<tr><td>${E(r.s.roll_no)}</td><td>${E(r.s.full_name)}</td><td>${r.p.round}</td><td>${r.score}/${r.p.items.length}</td></tr>`).join('')}</tbody></table></div><div class="actions" style="margin-top:10px"><button id="pkRmSave" onclick="pkRmSaveAll()" ${R.rows.length?'':'disabled'}>✅ Save ${R.rows.length} result(s)</button></div>`;
+  }catch(e){console.error(e);$('pkRmPrev').innerHTML=`<div class="notice">Could not read the file: ${E(e.message||e)}</div>`}
+};
+window.pkRmSaveAll=async function(){
+  if(!R.rows.length)return;$('pkRmSave').disabled=true;const n=R.rows.length;
+  try{await saveMarks(R.rows,$('pkRmDate').value);R.rows=[];say(`${n} remedial result(s) saved.`);drawStudents()}catch(e){fail(e,'Could not save the results');if($('pkRmSave'))$('pkRmSave').disabled=false}
 };
 
 /* ---------- Class discussion PDF (big pages for projector / smart board / A4) ---------- */

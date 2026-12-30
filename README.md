@@ -137,3 +137,11 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - Practice sheets: for one student, for all students, or for one topic (Class analysis), with an answer key for the teacher.
 - The bank loads one class at a time, without pictures; a picture is loaded when it is needed.
 - Files: school-previous-knowledge.js (v=10), dashboard-speed.js (v=4), teacher-dashboard.html (version number only), sql/Previous_Knowledge_Test_upgrade_v3.sql (new).
+
+## V75 - Previous-knowledge Test, version 4 (Student analysis and remedial tests)
+- FIRST run `sql/Previous_Knowledge_Test_upgrade_v4.sql` once in Supabase > SQL Editor, then upload the program files. It includes version 3, only adds columns and the table `pk_remedial`, and is safe to run again.
+- New tab "6. Student analysis": every skill of the test for one student (test result, likely mistake, each remedial round, status), and "Remedial groups by skill" for forming classes.
+- "Make remedial tests": a personal paper for each student from the skill groups (same class + topic + skill) in which he or she made a mistake. Default 2 questions for each skill, up to 10 skills. A question that is in a saved paper of the class, or was in an earlier remedial test of the student, is never used. Post-test questions are never used.
+- Question bank: new value "Remedial" for Use In. Remedial questions are not used in ordinary papers or practice sheets.
+- Remedial OMR results are matched by Roll No and marked with the student's own key. Answers can also be typed.
+- Files: school-previous-knowledge.js (v=11), dashboard-speed.js (v=5), teacher-dashboard.html (version number only), sql/Previous_Knowledge_Test_upgrade_v4.sql (new; replaces v3).
