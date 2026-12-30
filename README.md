@@ -152,3 +152,12 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - Question bank Excel has a new optional column "Test Type" (Previous knowledge / Calculation skills). Empty means Previous knowledge. Old papers stay under Previous knowledge.
 - Calculation skills: report cards and analysis also show Attempted and Accuracy; the remedial test prints a time at the same speed as the first test.
 - Files: school-previous-knowledge.js (v=12), dashboard-speed.js (v=6), teacher-dashboard.html (version number only), sql/Previous_Knowledge_Test_upgrade_v5.sql (new; replaces v4).
+
+## V77 - Previous-knowledge Test: download, edit and upload the question bank
+- No new SQL. `sql/Previous_Knowledge_Test_upgrade_v5.sql` must have been run once.
+- 1. Question bank > "Download ... questions with pictures (.zip)" or "Excel only". The Excel is in the upload format, with "Topics" and "How to edit" sheets. The Class, Use and test type chosen on the screen are downloaded.
+- The last column "Bank ID" finds the saved question, so any text (also the Question ID) can be changed. A row without a Bank ID is a new question, unless its Question ID or text is already saved.
+- Pictures already saved need not be uploaded again; the picture name in the Excel is enough. The downloaded .zip can also be chosen in the Excel box.
+- Before saving, the screen shows how many questions are new, changed and unchanged. Only new and changed questions are saved. A row deleted in the Excel is not deleted from the bank.
+- "Skip questions used in earlier papers" now also recognises an edited question by its Question ID.
+- Files: school-previous-knowledge.js (v=13), dashboard-speed.js (v=7), teacher-dashboard.html (version number only).

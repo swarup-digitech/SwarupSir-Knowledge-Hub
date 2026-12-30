@@ -369,7 +369,7 @@ const nk=v=>clean(v).toLowerCase().replace(/\s+/g,' ');
 const qKey=q=>nk(q.question_en||q.question_as)+'|'+(q.options_en||[]).map(nk).join('|');
 const bankKey=q=>q.class_level+'|'+qKey(q)+'|'+(q.image_en||'');
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const HEAD=['Class','Part','Topic','Question English','Question Assamese','Option A English','Option A Assamese','Option B English','Option B Assamese','Option C English','Option C Assamese','Option D English','Option D Assamese','Correct Answer','Image File English','Image File Assamese','Question ID','Use In','Level','Skill','Solution English','Solution Assamese',...L.flatMap(l=>[`Mistake ${l} English`,`Mistake ${l} Assamese`]),'Test Type'];
+const HEAD=['Class','Part','Topic','Question English','Question Assamese','Option A English','Option A Assamese','Option B English','Option B Assamese','Option C English','Option C Assamese','Option D English','Option D Assamese','Correct Answer','Image File English','Image File Assamese','Question ID','Use In','Level','Skill','Solution English','Solution Assamese',...L.flatMap(l=>[`Mistake ${l} English`,`Mistake ${l} Assamese`]),'Test Type'],BANKID='Bank ID';
 const THEAD=['Class','Part','Part Assamese','Topic','Topic Assamese','Needed For Chapter','Help Line English','Help Line Assamese'];
 const B={rows:[],topics:[],cls:'',use:'',up:null};
 /* one class at a time and without pictures; a picture is fetched only when it is needed */
@@ -391,11 +391,12 @@ async function tabBank(){
   B.up=null;const cl=bankClasses(),all=B.rows,n=u=>all.filter(r=>(r.use_in||'')===u).length;
   const rows=all.filter(r=>!B.use||(B.use==='none'?!r.use_in:r.use_in===B.use)),parts=partsOf(B.cls);
   const opt=(v,t)=>`<option value="${v}" ${v===B.use?'selected':''}>${t}</option>`;
-  $('pkBody').innerHTML=`<div class="card"><h3 style="margin-top:0">Upload questions</h3><p class="small muted">One question in each row. Picture names in the Excel must be the same as the files in the images zip. A question with the same <b>Question ID</b> is updated, not added again.</p>
+  $('pkBody').innerHTML=`<div class="card"><h3 style="margin-top:0">Upload questions</h3><p class="small muted">One question in each row. Picture names in the Excel must be the same as the files in the images zip. A question that is already saved is updated, not added again. A question without a saved copy is added as new.</p>
   <div class="actions"><button class="secondary" onclick="pkTemplate()">⬇ Excel template</button></div>
-  <label>Images first (one .zip, or select many pictures)</label><input type="file" id="pkBi" accept=".zip,image/*" multiple onchange="pkBankCheck()"><label>Questions (Excel)</label><input type="file" id="pkBx" accept=".xlsx,.xls" onchange="pkBankCheck()"><div id="pkBp" style="margin-top:10px"></div></div>
+  <label>New or changed pictures (one .zip, or select many pictures). Not needed for pictures that are already saved.</label><input type="file" id="pkBi" accept=".zip,image/*" multiple onchange="pkBankCheck()"><label>Questions (Excel)</label><input type="file" id="pkBx" accept=".xlsx,.xls,.zip" onchange="pkBankCheck()"><div id="pkBp" style="margin-top:10px"></div></div>
   <div class="card"><h3 style="margin-top:0">Saved questions</h3>${cl.length?`<div class="grid"><div><label>Class</label><select onchange="pkBankClass(this.value)">${cl.map(c=>`<option ${c===B.cls?'selected':''}>${E(c)}</option>`).join('')}</select></div><div><label>Use</label><select onchange="pkBankUse(this.value)">${opt('','All')}${USES.map(u=>opt(u,`${u} (${n(u)})`)).join('')}${n('')?opt('none',`Not marked (${n('')})`):''}</select></div></div>
   <p><b>${all.length}</b> questions — ${parts.map(p=>`${E(p.part)}: ${p.rows.length}`).join(' · ')}</p>
+  ${rows.length?`<div class="success" style="margin-bottom:10px"><b>Edit in Excel:</b> download, change or add rows, save, and upload the Excel above.<div class="actions" style="margin-top:6px"><button id="pkDz" onclick="pkBankDownload(true)">⬇ Download ${rows.length} questions with pictures (.zip)</button><button class="secondary" onclick="pkBankDownload(false)">⬇ Excel only</button><span id="pkDm" class="small"></span></div></div>`:''}
   <div style="overflow:auto;max-height:420px"><table><thead><tr><th>ID</th><th>Question</th><th>Part / Topic</th><th>Use / Level</th><th>Answer</th><th></th></tr></thead><tbody>${rows.map(q=>`<tr><td>${E(q.question_id||'—')}</td><td>${math(q.question_en||q.question_as)}${q.has_image?`<br><span id="pkPic_${q.id}"><button class="secondary" onclick="pkPic('${q.id}')">🖼 Show figure</button></span>`:''}</td><td>${E(q.part)}<br><span class="muted">${E(q.topic)}${q.skill?' · '+E(q.skill):''}</span></td><td>${E(q.use_in||'—')}<br><span class="muted">${E(q.level||'')}</span></td><td>${q.answer}</td><td><button class="danger" onclick="pkBankDelete('${q.id}')">✕</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">No question yet.</div>'}</div>`;
   typeset($('pkBody'));
 }
@@ -415,6 +416,52 @@ window.pkTemplate=async function(){
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([THEAD,['IX','A. Numbers and arithmetic','ক-শাখা: সংখ্যা আৰু পাটীগণিত','Roots and exponents','মূল আৰু ঘাত','Number Systems','Finding squares, cubes and roots.','২০ লৈকে বৰ্গ আৰু ঘন মনত ৰাখা।']]),'Topics');
   XLSX.writeFile(wb,'PK_Question_Template.xlsx');
 };
+/* ---------- download, edit and upload again ---------- */
+/* \\( … \\) is shown as $ … $ in Excel, as in the upload format */
+const untex=v=>{const s=String(v??'');return s.includes('$')?s:s.replace(/\\\(([\s\S]+?)\\\)/g,(_,m)=>'$'+m+'$')};
+/* fixed name of a saved picture without its ending; the Assamese picture has _as */
+const picStem=r=>{const id=nk(r.question_id),s=id.replace(/[^a-z0-9_-]+/g,'-');return s&&s===id?s:(s||'q')+'-'+String(r.id)};
+const stemOf=n=>n.replace(/\.[a-z0-9]+$/i,'');
+const zipLib=async()=>{if(!window.JSZip)await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js')};
+window.pkBankDownload=async function(withPics){
+  const msg=t=>{if($('pkDm'))$('pkDm').textContent=t},btn=$('pkDz');if(btn)btn.disabled=true;
+  try{
+    if(!window.XLSX)await skhLib('xlsx');if(withPics)await zipLib();
+    const at=r=>topicOf(r.class_level,r.topic,r.part)?.sort??1e9,rows=B.rows.filter(r=>!B.use||(B.use==='none'?!r.use_in:r.use_in===B.use)).sort((a,b)=>at(a)-at(b)||nk(a.question_id||'~').localeCompare(nk(b.question_id||'~'),undefined,{numeric:true}));
+    const withP=rows.filter(r=>r.has_image);
+    for(let i=0;i<withP.length;i+=20){msg(`Getting pictures ${Math.min(i+20,withP.length)} of ${withP.length}…`);await pics(withP.slice(i,i+20))}
+    msg('Making the file…');const files=new Map(),lost=[];
+    const file=async(r,src,as)=>{if(!src)return '';let ext=(/^data:image\/([a-z0-9]+)/i.exec(src)?.[1]||'png').toLowerCase().replace('jpeg','jpg'),name=picStem(r)+(as?'_as':'')+'.'+ext;
+      if(withPics)try{const m=/^data:[^,]*;base64,(.*)$/s.exec(src);files.set(name,m?Uint8Array.from(atob(m[1]),c=>c.charCodeAt(0)):new Uint8Array(await (await fetch(src)).arrayBuffer()))}catch(_){lost.push(name)}return name};
+    const data=[];for(const r of rows){
+      const en=await file(r,r.image_en,false),as=r.image_as&&r.image_as!==r.image_en?await file(r,r.image_as,true):'';
+      data.push([r.class_level,r.part,r.topic,untex(r.question_en),untex(r.question_as),...L.flatMap((_,i)=>[untex(r.options_en?.[i]),untex(r.options_as?.[i])]),r.answer,en,as,r.question_id||'',r.use_in||'',r.level||'',r.skill||'',untex(r.solution_en),untex(r.solution_as),...L.flatMap((_,i)=>[untex(r.mistakes_en?.[i]),untex(r.mistakes_as?.[i])]),secOf(r),r.id]);
+    }
+    const used=new Set(rows.map(r=>nk(r.part)+'|'+nk(r.topic))),tp=B.topics.filter(t=>t.class_level===B.cls&&used.has(nk(t.part)+'|'+nk(t.name_en))).map(t=>[t.class_level,t.part,t.part_as,t.name_en,t.name_as,t.prepares_for,t.suggestion_en,t.suggestion_as].map(v=>v||''));
+    const text=(head,list,wide)=>{const ws=XLSX.utils.aoa_to_sheet([head,...list]);Object.keys(ws).forEach(k=>{if(k[0]!=='!')ws[k].z='@'});ws['!cols']=head.map(h=>({wch:/Question (Eng|Ass)|Solution|Help/.test(h)?45:/Option|Mistake/.test(h)?18:/Part|Topic|Skill/.test(h)?26:/Bank/.test(h)?38:wide}));ws['!autofilter']={ref:XLSX.utils.encode_range({s:{c:0,r:0},e:{c:head.length-1,r:list.length}})};return ws};
+    /* 100 empty rows are kept as text cells, so that 1/2 typed in a new row does not become a date */
+    const cols=HEAD.length+1,wb=XLSX.utils.book_new(),ws=text([...HEAD,BANKID],data,14);
+    for(let r=data.length+1;r<=data.length+100;r++)for(let c=0;c<cols;c++)ws[XLSX.utils.encode_cell({r,c})]={t:'s',v:'',z:'@'};
+    ws['!ref']=XLSX.utils.encode_range({s:{c:0,r:0},e:{c:cols-1,r:data.length+100}});
+    XLSX.utils.book_append_sheet(wb,ws,'Questions');XLSX.utils.book_append_sheet(wb,text(THEAD,tp,20),'Topics');
+    XLSX.utils.book_append_sheet(wb,text(['How to edit and upload again'],[
+      ['1. To change a question, change its cells. Do not change "Bank ID" (last column); the program finds the saved question by it.'],
+      ['2. To add a question, write it in an empty row below the last question. Leave "Bank ID" empty and give a new Question ID.'],
+      ['3. You can also copy a row and change it. Give the copy a new Question ID and empty its "Bank ID".'],
+      ['4. Write fractions and powers between dollar signs, for example $\\dfrac{3}{4}$.'],
+      ['5. Pictures already saved need not be uploaded again. Keep the picture name in the row.'],
+      ['6. To change a picture or add one, write its file name in "Image File English" and upload that picture with the Excel. Use "Image File Assamese" only if the Assamese picture is different.'],
+      ['7. To remove a picture from a question, empty its two image cells.'],
+      ['8. A row that you delete here is NOT deleted from the question bank. Delete it on the screen with ✕.'],
+      ['9. A new topic also needs a row in the "Topics" sheet for its Assamese name and help line.'],
+      ['10. Papers that you have already saved do not change.']],110),'How to edit');
+    const base=`${isCalc()?'Calculation_Skills':'PK'}_Class_${B.cls.replace(/[^A-Za-z0-9]+/g,'_')}${B.use?'_'+(B.use==='none'?'Not_marked':B.use.replace('-','_')):''}`,xl=XLSX.write(wb,{bookType:'xlsx',type:'array',compression:true});let blob,name;
+    if(withPics){const z=new JSZip();z.file(base+'_Questions.xlsx',xl);files.forEach((v,k)=>z.file('images/'+k,v,{compression:'STORE'}));blob=await z.generateAsync({type:'blob',compression:'DEFLATE'});name=`${base}_${today()}.zip`}
+    else{blob=new Blob([xl],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});name=base+'_Questions.xlsx'}
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000);
+    msg(`${rows.length} questions${withPics?` and ${files.size} pictures`:''} downloaded.${lost.length?` ${lost.length} picture(s) could not be copied: ${lost.slice(0,5).join(', ')}`:''}`);
+  }catch(e){msg('');fail(e,'Could not download the questions')}finally{if(btn)btn.disabled=false}
+};
 function loadScript(src){return new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(Error('Could not load a helper file. Check the internet connection.'));document.head.appendChild(s)})}
 /* picture -> small data URL, so no storage bucket is needed */
 async function dataUrl(blob){
@@ -428,7 +475,7 @@ async function readImages(files){
   const m=new Map(),base=n=>n.split(/[\\/]/).pop().toLowerCase();
   for(const f of files){
     if(/\.zip$/i.test(f.name)){
-      if(!window.JSZip)await loadScript('https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js');
+      await zipLib();
       const z=await JSZip.loadAsync(await f.arrayBuffer());
       for(const e of Object.values(z.files))if(!e.dir&&/\.(png|jpe?g|gif|webp)$/i.test(e.name)&&!e.name.includes('__MACOSX')){
         const ext=e.name.split('.').pop().toLowerCase().replace('jpg','jpeg');m.set(base(e.name),new Blob([await e.async('uint8array')],{type:'image/'+ext}))}
@@ -436,38 +483,55 @@ async function readImages(files){
   }
   return m;
 }
-const sheetRows=ws=>ws?XLSX.utils.sheet_to_json(ws,{defval:'',raw:false}).map(r=>{const H={};Object.keys(r).forEach(k=>H[nk(k)]=r[k]);return H}):[];
+const sheetRows=ws=>ws?XLSX.utils.sheet_to_json(ws,{defval:'',raw:false}).map(r=>{const H={};Object.keys(r).forEach(k=>H[nk(k)]=r[k]);Object.defineProperty(H,'__row',{value:(r.__rowNum__??0)+1});return H}):[];
 window.pkBankCheck=async function(){
-  const f=$('pkBx').files?.[0];B.up=null;if(!f)return;const out=$('pkBp');out.innerHTML='Checking…';
+  let f=$('pkBx').files?.[0];B.up=null;if(!f)return;const out=$('pkBp');out.innerHTML='Checking…';
   try{
     if(!window.XLSX)await skhLib('xlsx');await loadTopics();
-    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),imgs=await readImages([...($('pkBi').files||[])]),cache=new Map();
-    const pic=async name=>{const n=clean(name).split(/[\\/]/).pop().toLowerCase();if(!n)return null;if(!imgs.has(n))return undefined;if(!cache.has(n))cache.set(n,await dataUrl(imgs.get(n)));return cache.get(n)};
+    const given=[...($('pkBi').files||[])];
+    if(/\.zip$/i.test(f.name)){ // the downloaded zip can be uploaded as it is
+      await zipLib();const z=await JSZip.loadAsync(await f.arrayBuffer()),x=Object.values(z.files).filter(e=>!e.dir&&/\.xlsx?$/i.test(e.name)&&!/(^|\/)(~\$|\._)|__MACOSX/.test(e.name));
+      if(x.length!==1)throw Error(x.length?'the zip has more than one Excel file':'there is no Excel file in this zip');given.unshift(f);f=await x[0].async('blob')}
+    const wb=XLSX.read(await f.arrayBuffer(),{type:'array'}),imgs=await readImages(given),cache=new Map(),saved=new Map();
+    /* a picture in the uploaded files comes first; then a picture already saved in the bank under this name */
+    const base=name=>clean(name).split(/[\\/]/).pop().toLowerCase(),savedRow=n=>saved.get(stemOf(n))||saved.get(stemOf(n).replace(/_as$/,''));
+    const pic=async name=>{const n=base(name);if(!n)return null;if(imgs.has(n)){if(!cache.has(n))cache.set(n,await dataUrl(imgs.get(n)));return cache.get(n)}
+      const s=stemOf(n);return saved.get(s)?.image_en||(/_as$/.test(s)&&saved.get(s.replace(/_as$/,''))?.image_as)||undefined};
     const qsheet=wb.Sheets[wb.SheetNames.find(n=>nk(n)==='questions')||wb.SheetNames[0]],tsheet=wb.Sheets[wb.SheetNames.find(n=>nk(n)==='topics')];
     const problems=[],rows=new Map(),topics=new Map(),sheet=sheetRows(qsheet);let i=1;
     const oldRows=[];for(const c of new Set(sheet.map(H=>clean(H['class']).toUpperCase()).filter(Boolean)))oldRows.push(...await bankRows(c));
+    oldRows.forEach(r=>{if(r.has_image)saved.set(picStem(r),r)});
+    {const need=new Set(sheet.flatMap(H=>[H['image file english']||H['image file'],H['image file assamese']]).map(base).filter(Boolean).map(savedRow).filter(Boolean));out.innerHTML='Checking the pictures…';await pics([...need])}
     await pics(oldRows.filter(r=>!r.question_id)); // questions without an ID are recognised by their text and picture
     const idKey=r=>r.class_level+'|'+nk(r.question_id),byId=new Map(oldRows.filter(r=>r.question_id).map(r=>[idKey(r),r])),byText=new Map(oldRows.filter(r=>!r.question_id).map(r=>[bankKey(r),r])),byPlain=new Map(oldRows.map(r=>[r.class_level+'|'+qKey(r)+'|'+!!r.has_image,r]));
+    /* Bank ID: if a row was copied with its Bank ID, only one row keeps it; the copies are read as new questions */
+    const bk=nk(BANKID),byBank=new Map(oldRows.map(r=>[r.id,r])),owner=new Map();
+    {const same=(H,r)=>r.question_id?nk(H['question id'])===nk(r.question_id):nk(tex(H['question english'])||tex(H['question assamese']))===nk(r.question_en||r.question_as);
+      sheet.forEach(H=>{const r=byBank.get(clean(H[bk]));if(!r)return;const o=owner.get(r.id);if(!o||(!same(o,r)&&same(H,r)))owner.set(r.id,H)})}
+    const kept=new Set([...owner.keys()]);
     const pick=(v,list)=>{const k=nk(v).replace(/[^a-z]/g,'');return k?list.find(x=>nk(x).replace(/[^a-z]/g,'')===k)||(k==='pre'?'Pre-test':k==='post'?'Post-test':undefined):null};
     for(const H of sheet){
-      i++;const cls=clean(H['class']).toUpperCase(),part=clean(H['part']),topic=clean(H['topic']),ans=clean(H['correct answer']).toUpperCase().replace(/[()]/g,'');
+      i=H.__row||i+1;const cls=clean(H['class']).toUpperCase(),part=clean(H['part']),topic=clean(H['topic']),ans=clean(H['correct answer']).toUpperCase().replace(/[()]/g,'');
       const q={teacher_id:teacher.id,class_level:cls,part,topic,question_en:tex(H['question english']),question_as:tex(H['question assamese']),options_en:L.map(l=>tex(H[`option ${l.toLowerCase()} english`])),options_as:L.map(l=>tex(H[`option ${l.toLowerCase()} assamese`])),answer:ans};
       if(!cls&&!q.question_en&&!q.question_as)continue;
       const use=pick(H['use in'],USES),level=pick(H['level'],Object.keys(LV)),sec=pick(H['test type'],SECS),qid=clean(H['question id'])||null;
       const why=!cls?'no Class':!part?'no Part':!topic?'no Topic':!q.question_en&&!q.question_as?'no question':!L.includes(ans)?'Correct Answer must be A, B, C or D':(q.question_en&&q.options_en.some(o=>!o))||(q.question_as&&q.options_as.some(o=>!o))?'an option is missing':use===undefined?'Use In must be Pre-test, Post-test, Practice or Remedial':level===undefined?'Level must be Easy, Medium or Hard':sec===undefined?'Test Type must be Previous knowledge or Calculation skills':'';
       if(why){problems.push(`Row ${i}: ${why}`);continue}
       const ne=clean(H['image file english']||H['image file']),na=clean(H['image file assamese'])||ne;
-      const en=await pic(ne||na),as=await pic(na);
-      if(en===undefined||as===undefined){problems.push(`Row ${i}: picture ${en===undefined?(ne||na):na} is not in the images`);continue}
+      let en=await pic(ne||na),as=await pic(na);const own=byBank.get(clean(H[bk])),mineRow=own&&owner.get(own.id)===H?own:null;
+      if(en===undefined||as===undefined){problems.push(`Row ${i}: picture ${en===undefined?(ne||na):na} is not in the images and not in the question bank`);continue}
       q.image_en=en;q.image_as=as;
-      const old=qid?byId.get(cls+'|'+nk(qid))||byText.get(bankKey(q)):byText.get(bankKey(q))||byPlain.get(cls+'|'+qKey(q)+'|'+!!(en||as));
+      const free=r=>r&&(!kept.has(r.id)||r===mineRow)?r:undefined; // a saved question that belongs to another row is not taken
+      const old=mineRow||free(qid?byId.get(cls+'|'+nk(qid))||byText.get(bankKey(q)):byText.get(bankKey(q))||byPlain.get(cls+'|'+qKey(q)+'|'+!!(en||as)));
+      if(old&&!('image file english' in H)&&!('image file' in H)&&!('image file assamese' in H)&&old.has_image){await pics([old]);q.image_en=old.image_en;q.image_as=old.image_as}
+      if(!old&&qid){const o=byId.get(cls+'|'+nk(qid));if(o){problems.push(`Row ${i}: Question ID ${qid} already belongs to another saved question. Give a new Question ID`);continue}}
       /* a column that is not in the Excel keeps its saved value */
       const keep=(head,field,v)=>head in H?v:old?.[field]??null;
       const mis=g=>L.map(l=>{const v=tex(H[`mistake ${l.toLowerCase()} ${g}`]);return l===ans||/^correct\.?$/i.test(v)?'':v});
-      q.question_id=qid||old?.question_id||null;q.use_in=keep('use in','use_in',use);q.level=keep('level','level',level);q.section=keep('test type','section',sec);q.skill=keep('skill','skill',clean(H['skill'])||null);
+      q.question_id=qid||(mineRow?null:old?.question_id)||null;q.use_in=keep('use in','use_in',use);q.level=keep('level','level',level);q.section=keep('test type','section',sec);q.skill=keep('skill','skill',clean(H['skill'])||null);
       q.solution_en=keep('solution english','solution_en',tex(H['solution english'])||null);q.solution_as=keep('solution assamese','solution_as',tex(H['solution assamese'])||null);
       q.mistakes_en=keep('mistake a english','mistakes_en',mis('english'));q.mistakes_as=keep('mistake a assamese','mistakes_as',mis('assamese'));
-      if(old)q.id=old.id;const k=q.question_id?'id|'+idKey(q):'text|'+bankKey(q);
+      if(old){q.id=old.id;q._old=old}const k=q.question_id?'id|'+idKey(q):'text|'+bankKey(q);
       if(rows.has(k)&&q.question_id){problems.push(`Row ${i}: Question ID ${q.question_id} is used twice in this file`);continue}
       rows.set(k,q);
     }
@@ -476,8 +540,17 @@ window.pkBankCheck=async function(){
       topics.set(cls+'|'+nk(H['part'])+'|'+nk(name),{teacher_id:teacher.id,class_level:cls,part:clean(H['part']),part_as:clean(H['part assamese']),name_en:name,name_as:clean(H['topic assamese'])||name,prepares_for:clean(H['needed for chapter']),suggestion_en:clean(H['help line english']||H['suggestion english']),suggestion_as:clean(H['help line assamese']||H['suggestion assamese'])})});
     let noInfo=0;rows.forEach(q=>{const k=q.class_level+'|'+nk(q.part)+'|'+nk(q.topic);if(!topics.has(k)&&!topicOf(q.class_level,q.topic)){noInfo++;topics.set(k,{teacher_id:teacher.id,class_level:q.class_level,part:q.part,part_as:'',name_en:q.topic,name_as:q.topic,prepares_for:'',suggestion_en:'',suggestion_as:''})}});
     let s=B.topics.length;const tp=[...topics.values()].map(t=>{const o=B.topics.find(x=>x.class_level===t.class_level&&nk(x.part)===nk(t.part)&&nk(x.name_en)===nk(t.name_en));return Object.assign(t,o?{sort:o.sort}:{sort:++s})});
-    B.up={rows:[...rows.values()],topics:tp};const old=B.up.rows.filter(r=>r.id).length;
-    out.innerHTML=`<div class="success"><b>${B.up.rows.length}</b> question(s) ready. ${old?`<b>${old}</b> are already in the bank and will be updated.`:''}</div>${problems.length?`<div class="notice" style="margin-top:8px"><b>${problems.length} row(s) will be left out:</b><br>${problems.slice(0,30).map(E).join('<br>')}${problems.length>30?'<br>…':''}</div>`:''}${noInfo?`<div class="notice" style="margin-top:8px">${noInfo} topic(s) have no row in the “Topics” sheet, so they have no Assamese name or suggestion.</div>`:''}<div class="actions" style="margin-top:8px"><button id="pkBs" onclick="pkBankSave()" ${B.up.rows.length?'':'disabled'}>✅ Save ${B.up.rows.length} question(s)</button></div>`;
+    /* only new and changed questions are saved; a picture that has not changed is not sent again */
+    const list=[...rows.values()],oldPics=list.filter(q=>q._old&&(q._old.has_image||q.image_en||q.image_as)).map(q=>q._old);await pics(oldPics);
+    const nv=v=>Array.isArray(v)?(v.some(x=>clean(x))?JSON.stringify(v.map(clean)):''):clean(v),FIELDS=['part','topic','question_en','question_as','options_en','options_as','answer','question_id','use_in','level','skill','solution_en','solution_as','mistakes_en','mistakes_as','section'];
+    const addN=[],chg=[],keyChg=[];let same=0;
+    list.forEach(q=>{const o=q._old;delete q._old;if(!o)return addN.push(q);
+      const p=(q.image_en||null)!==(o.image_en||null)||(q.image_as||null)!==(o.image_as||null),d=FIELDS.filter(f=>f==='section'?secOf(q)!==secOf(o):nv(q[f])!==nv(o[f]));
+      if(!p){delete q.image_en;delete q.image_as}if(!p&&!d.length)return same++;if(d.some(f=>/^(options|answer)/.test(f)))keyChg.push(q.id);chg.push(q)});
+    const topicChg=tp.filter(t=>{const o=B.topics.find(x=>x.class_level===t.class_level&&nk(x.part)===nk(t.part)&&nk(x.name_en)===nk(t.name_en));return !o||['part_as','name_as','prepares_for','suggestion_en','suggestion_as'].some(f=>clean(t[f])!==clean(o[f]))}).length;
+    let wait=0;if(keyChg.length){const ks=new Set(keyChg);wait=new Set((await fetchAll(()=>mine('pk_remedial','id,items,marked').order('id'))).filter(p=>p.marked==null).flatMap(p=>p.items.map(x=>x.id)).filter(id=>ks.has(id))).size}
+    const first=list[0];B.up={rows:[...addN,...chg],topics:tp,sec:first&&secOf(first),cls:first?.class_level};const work=B.up.rows.length+topicChg;
+    out.innerHTML=`<div class="success"><b>${list.length}</b> question(s) ready: <b>${addN.length}</b> new, <b>${chg.length}</b> changed, <b>${same}</b> without any change.${topicChg?` <b>${topicChg}</b> topic(s) new or changed.`:''}${chg.length&&chg.length<=40?`<br><span class="small">Changed: ${chg.map(q=>E(q.question_id||String(q.question_en||q.question_as).slice(0,40))).join(', ')}</span>`:''}</div>${wait?`<div class="notice" style="margin-top:8px">The options or the answer of <b>${wait}</b> question(s) used in remedial papers were changed, and the results of those papers are not uploaded yet. Upload those results first, because the papers are marked with the old key.</div>`:''}${problems.length?`<div class="notice" style="margin-top:8px"><b>${problems.length} row(s) will be left out:</b><br>${problems.slice(0,30).map(E).join('<br>')}${problems.length>30?'<br>…':''}</div>`:''}${noInfo?`<div class="notice" style="margin-top:8px">${noInfo} topic(s) have no row in the “Topics” sheet, so they have no Assamese name or suggestion.</div>`:''}<div class="actions" style="margin-top:8px"><button id="pkBs" onclick="pkBankSave()" ${work?'':'disabled'}>✅ ${work?`Save ${B.up.rows.length} question(s)${topicChg&&!B.up.rows.length?' and the topics':''}`:'Nothing to save'}</button></div>`;
   }catch(e){console.error(e);out.innerHTML=`<div class="notice">Could not read the files: ${E(e.message||e)}</div>`}
 };
 window.pkBankSave=async function(){
@@ -486,8 +559,9 @@ window.pkBankSave=async function(){
     let {error}=await sb.from('pk_bank_topics').upsert(B.up.topics,{onConflict:'teacher_id,class_level,part,name_en'});if(error)throw error;
     const add=B.up.rows.filter(r=>!r.id),upd=B.up.rows.filter(r=>r.id);
     for(let i=0;i<add.length;i+=50){({error}=await sb.from('pk_bank').insert(add.slice(i,i+50)));if(error)throw error}
-    for(let i=0;i<upd.length;i+=50){({error}=await sb.from('pk_bank').upsert(upd.slice(i,i+50),{onConflict:'id'}));if(error)throw error}
-    const sec=secOf(B.up.rows[0]);say(`${B.up.rows.length} question(s) saved.`);B.cls=B.up.rows[0].class_level;B.use='';if(sec!==S.sec)await pkSec(sec,'bank');else tabBank();
+    /* rows with and without pictures go separately, so that a saved picture is never emptied */
+    for(const part of [upd.filter(r=>'image_en' in r),upd.filter(r=>!('image_en' in r))])for(let i=0;i<part.length;i+=50){({error}=await sb.from('pk_bank').upsert(part.slice(i,i+50),{onConflict:'id'}));if(error)throw error}
+    const sec=B.up.sec||S.sec;say(`${add.length} new question(s) added, ${upd.length} changed.`);B.cls=B.up.cls||B.cls;B.use='';if(sec!==S.sec)await pkSec(sec,'bank');else tabBank();
   }catch(e){fail(e,'Could not save the questions');if($('pkBs'))$('pkBs').disabled=false}
 };
 
@@ -499,14 +573,14 @@ function partsOf(cls){
   const out=[...m.values()].sort((a,b)=>a.part.localeCompare(b.part,undefined,{numeric:true}));
   out.forEach(p=>p.rows.sort((a,b)=>sort(a)-sort(b)));return out;
 }
-const poolOf=p=>p.rows.filter(r=>(G.use?r.use_in===G.use:r.use_in!=='Remedial')&&(!G.skip||!G.used.has(qKey(r))));
+const poolOf=p=>p.rows.filter(r=>(G.use?r.use_in===G.use:r.use_in!=='Remedial')&&(!G.skip||!(G.used.has(qKey(r))||(r.question_id&&G.used.has('#'+nk(r.question_id))))));
 const preList=()=>S.tests.filter(t=>t.class_level===G.cls&&t.kind!=='Post-test');
 const defUse=()=>{G.use=USES.slice(0,3).find(u=>B.rows.some(r=>r.use_in===u))||''};
 async function tabGenerate(){
   try{
     const was=G.cls;G.cls=await loadBank(G.cls);if(G.use===null||was!==G.cls||(G.use&&!B.rows.some(r=>r.use_in===G.use)))defUse();
     if(was!==G.cls){G.counts={};G.fixed=new Set()}
-    G.used=new Set((await fetchAll(()=>mine('pk_questions','id,question_en,question_as,options_en').order('id'))).map(qKey));
+    G.used=new Set((await fetchAll(()=>mine('pk_questions','id,question_id,question_en,question_as,options_en').order('id'))).flatMap(q=>q.question_id?[qKey(q),'#'+nk(q.question_id)]:[qKey(q)]));
   }catch(e){return fail(e,'Could not load the question bank')}
   G.draft=null;drawGenerate();
 }
