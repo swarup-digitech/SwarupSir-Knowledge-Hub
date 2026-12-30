@@ -1,29 +1,39 @@
 /* Swarup Sir's Knowledge Hub — Previous-knowledge Test (School Course)
  * Question bank (Excel + pictures), paper generation with 4 sets, OMR result import, report cards, class analysis,
  * student analysis by skill and personal remedial tests.
- * Needs the pk_... tables (Previous_Knowledge_Test_database.sql, then Previous_Knowledge_Test_upgrade_v4.sql). Loaded by teacher-dashboard.html. */
+ * Needs the pk_... tables (Previous_Knowledge_Test_database.sql, then Previous_Knowledge_Test_upgrade_v5.sql). Loaded by teacher-dashboard.html. */
 (function(){
 'use strict';
 const $=id=>document.getElementById(id);
 const E=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const say=m=>{try{notify(m)}catch(_){alert(m)}};
 const L=['A','B','C','D'];
-const S={tests:[],test:null,topics:[],qs:[],attempts:[],students:new Map(),group:'',pre:null};
-const LEVELS={4:{min:80,en:'Ready',as:'প্ৰস্তুত',bg:'#dcfce7'},3:{min:60,en:'Nearly ready',as:'প্ৰায় প্ৰস্তুত',bg:'#e0f2fe'},2:{min:40,en:'Needs support',as:'সহায়ৰ প্ৰয়োজন',bg:'#fef3c7'},1:{min:0,en:'Needs foundation work',as:'ভেটি মজবুত কৰিব লাগিব',bg:'#fee2e2'}};
-const TX={en:{title:'Previous-knowledge Test: Report Card',name:'Name',roll:'Roll No',group:'Class',date:'Date',marks:'Marks',pc:'Percentage',level:'Readiness level',topic:'Topic',correct:'Correct',result:'Result',strong:'Strong',dev:'Developing',weak:'Needs more practice',before:'Before',pre:'Pre-test',mist:'Likely mistakes to correct',qn:'Q',chapter:'Needed for chapter',sug:'Suggestions',rev:'Questions to revise',none:'Good work in all topics. Keep practising.',remark:"Teacher's remark",prev:'Earlier test',teacher:'Teacher',guardian:'Guardian',few:'Few questions in this topic, so read this result with care.'},
- as:{title:'পূৰ্বজ্ঞান পৰীক্ষা: প্ৰগতি পত্ৰ',name:'নাম',roll:'ক্ৰমিক নং',group:'শ্ৰেণী',date:'তাৰিখ',marks:'নম্বৰ',pc:'শতাংশ',level:'প্ৰস্তুতিৰ স্তৰ',topic:'বিষয়',correct:'শুদ্ধ',result:'ফলাফল',strong:'ভাল',dev:'উন্নতিশীল',weak:'অধিক অভ্যাসৰ প্ৰয়োজন',before:'আগতে',pre:'পূৰ্ব পৰীক্ষা (Pre-test)',mist:'শুধৰাবলগীয়া সম্ভাৱ্য ভুল',qn:'প্ৰশ্ন',chapter:'কোন অধ্যায়ৰ বাবে লাগে',sug:'পৰামৰ্শ',rev:'পুনৰ চাবলগীয়া প্ৰশ্ন',none:'সকলো বিষয়তে ভাল কৰিছা। অভ্যাস চলাই ৰাখা।',remark:'শিক্ষকৰ মন্তব্য',prev:'আগৰ পৰীক্ষা',teacher:'শিক্ষক',guardian:'অভিভাৱক',few:'এই বিষয়ত প্ৰশ্ন কম, সেয়ে ফলাফলটো সাৱধানে চাব।'}};
+const S={tests:[],test:null,topics:[],qs:[],attempts:[],students:new Map(),group:'',pre:null,all:[],sec:'Previous knowledge'};
+/* two separate tests share this screen; questions, papers, results and analysis of one never mix with the other */
+const SECS=['Previous knowledge','Calculation skills'],secOf=r=>r.section||SECS[0],isCalc=()=>S.sec===SECS[1];
+const pack=(a,b)=>({get en(){return isCalc()?{...a.en,...b.en}:a.en},get as(){return isCalc()?{...a.as,...b.as}:a.as}});
+const LEVELS0={4:{min:80,en:'Ready',as:'প্ৰস্তুত',bg:'#dcfce7'},3:{min:60,en:'Nearly ready',as:'প্ৰায় প্ৰস্তুত',bg:'#e0f2fe'},2:{min:40,en:'Needs support',as:'সহায়ৰ প্ৰয়োজন',bg:'#fef3c7'},1:{min:0,en:'Needs foundation work',as:'ভেটি মজবুত কৰিব লাগিব',bg:'#fee2e2'}};
+const LEVELS1={4:{...LEVELS0[4],en:'Fast and accurate',as:'খৰতকীয়া আৰু শুদ্ধ'},3:{...LEVELS0[3],en:'Good',as:'ভাল'},2:{...LEVELS0[2],en:'Needs practice',as:'অভ্যাসৰ প্ৰয়োজন'},1:{...LEVELS0[1],en:'Learn the rules again',as:'নিয়মবোৰ পুনৰ শিকিব লাগিব'}};
+const LEVELS=new Proxy(LEVELS0,{get:(t,k)=>(isCalc()?LEVELS1:t)[k]});
+const TX=pack({en:{title:'Previous-knowledge Test: Report Card',name:'Name',roll:'Roll No',group:'Class',date:'Date',marks:'Marks',pc:'Percentage',level:'Readiness level',topic:'Topic',correct:'Correct',result:'Result',strong:'Strong',dev:'Developing',weak:'Needs more practice',before:'Before',pre:'Pre-test',mist:'Likely mistakes to correct',qn:'Q',chapter:'Needed for chapter',sug:'Suggestions',rev:'Questions to revise',none:'Good work in all topics. Keep practising.',remark:"Teacher's remark",prev:'Earlier test',teacher:'Teacher',guardian:'Guardian',few:'Few questions in this topic, so read this result with care.'},
+ as:{title:'পূৰ্বজ্ঞান পৰীক্ষা: প্ৰগতি পত্ৰ',name:'নাম',roll:'ক্ৰমিক নং',group:'শ্ৰেণী',date:'তাৰিখ',marks:'নম্বৰ',pc:'শতাংশ',level:'প্ৰস্তুতিৰ স্তৰ',topic:'বিষয়',correct:'শুদ্ধ',result:'ফলাফল',strong:'ভাল',dev:'উন্নতিশীল',weak:'অধিক অভ্যাসৰ প্ৰয়োজন',before:'আগতে',pre:'পূৰ্ব পৰীক্ষা (Pre-test)',mist:'শুধৰাবলগীয়া সম্ভাৱ্য ভুল',qn:'প্ৰশ্ন',chapter:'কোন অধ্যায়ৰ বাবে লাগে',sug:'পৰামৰ্শ',rev:'পুনৰ চাবলগীয়া প্ৰশ্ন',none:'সকলো বিষয়তে ভাল কৰিছা। অভ্যাস চলাই ৰাখা।',remark:'শিক্ষকৰ মন্তব্য',prev:'আগৰ পৰীক্ষা',teacher:'শিক্ষক',guardian:'অভিভাৱক',few:'এই বিষয়ত প্ৰশ্ন কম, সেয়ে ফলাফলটো সাৱধানে চাব।'}},
+ {en:{title:'Calculation Skills Test (timed): Report Card',level:'Level',att:'Attempted',acc:'Accuracy',time:'Time',min:'minutes'},as:{title:'গণনা কৌশলৰ পৰীক্ষা (সময়বদ্ধ): প্ৰগতি পত্ৰ',level:'স্তৰ',att:'চেষ্টা কৰা প্ৰশ্ন',acc:'শুদ্ধতাৰ হাৰ',time:'সময়',min:'মিনিট'}});
 /* automatic teacher's remark; a remark typed by the teacher replaces it */
-const REMARK={en:{4:'Very good result. You are ready for the new class. Keep practising and try harder problems.',3:'Good effort. You are nearly ready. A little more practice in some topics will make you fully ready.',2:'You can do better. Revise the topics that need more practice regularly and ask your doubts in class.',1:'Do not lose heart. Start from the basic lessons and practise a little every day. I will help you.',up:'You have improved since the last test.',best:'Your best topic',first:'First give attention to'},
- as:{4:'অতি ভাল ফলাফল। তুমি নতুন শ্ৰেণীৰ বাবে প্ৰস্তুত। অভ্যাস চলাই ৰাখা আৰু কঠিন অংকো চেষ্টা কৰা।',3:'ভাল চেষ্টা। তুমি প্ৰায় প্ৰস্তুত। কেইটামান বিষয়ত অলপ বেছি অভ্যাস কৰিলে সম্পূৰ্ণ প্ৰস্তুত হ’বা।',2:'তুমি আৰু ভাল কৰিব পাৰিবা। অধিক অভ্যাসৰ প্ৰয়োজন থকা বিষয়বোৰ নিয়মীয়াকৈ পুনৰ অভ্যাস কৰা আৰু শ্ৰেণীত সন্দেহবোৰ সোধা।',1:'হতাশ নহ’বা। মৌলিক পাঠৰ পৰা আৰম্ভ কৰা আৰু প্ৰতিদিনে অলপ অলপ অভ্যাস কৰা। মই তোমাক সহায় কৰিম।',up:'আগৰ পৰীক্ষাতকৈ তোমাৰ উন্নতি হৈছে।',best:'তোমাৰ আটাইতকৈ ভাল বিষয়',first:'প্ৰথমে গুৰুত্ব দিয়া'}};
+const REMARK=pack({en:{4:'Very good result. You are ready for the new class. Keep practising and try harder problems.',3:'Good effort. You are nearly ready. A little more practice in some topics will make you fully ready.',2:'You can do better. Revise the topics that need more practice regularly and ask your doubts in class.',1:'Do not lose heart. Start from the basic lessons and practise a little every day. I will help you.',up:'You have improved since the last test.',best:'Your best topic',first:'First give attention to'},
+ as:{4:'অতি ভাল ফলাফল। তুমি নতুন শ্ৰেণীৰ বাবে প্ৰস্তুত। অভ্যাস চলাই ৰাখা আৰু কঠিন অংকো চেষ্টা কৰা।',3:'ভাল চেষ্টা। তুমি প্ৰায় প্ৰস্তুত। কেইটামান বিষয়ত অলপ বেছি অভ্যাস কৰিলে সম্পূৰ্ণ প্ৰস্তুত হ’বা।',2:'তুমি আৰু ভাল কৰিব পাৰিবা। অধিক অভ্যাসৰ প্ৰয়োজন থকা বিষয়বোৰ নিয়মীয়াকৈ পুনৰ অভ্যাস কৰা আৰু শ্ৰেণীত সন্দেহবোৰ সোধা।',1:'হতাশ নহ’বা। মৌলিক পাঠৰ পৰা আৰম্ভ কৰা আৰু প্ৰতিদিনে অলপ অলপ অভ্যাস কৰা। মই তোমাক সহায় কৰিম।',up:'আগৰ পৰীক্ষাতকৈ তোমাৰ উন্নতি হৈছে।',best:'তোমাৰ আটাইতকৈ ভাল বিষয়',first:'প্ৰথমে গুৰুত্ব দিয়া'}},
+ {en:{4:'Excellent. You are fast and accurate. Try bigger numbers now.',3:'Good work. Practise the shortcuts a little every day to become faster.',2:'You can do better. Learn each shortcut well first, and then try to be fast.',1:'Do not lose heart. Learn one shortcut at a time. I will help you.'},
+  as:{4:'অতি সুন্দৰ। তোমাৰ গণনা খৰতকীয়া আৰু শুদ্ধ। এতিয়া ডাঙৰ সংখ্যাৰে চেষ্টা কৰা।',3:'ভাল কৰিছা। আৰু খৰতকীয়া হ’বলৈ চমু নিয়মবোৰ প্ৰতিদিনে অলপ অলপ অভ্যাস কৰা।',2:'তুমি আৰু ভাল কৰিব পাৰিবা। প্ৰথমে প্ৰতিটো চমু নিয়ম ভালদৰে শিকা, তাৰ পিছত খৰকৈ কৰিবলৈ চেষ্টা কৰা।',1:'হতাশ নহ’বা। এবাৰত এটাকৈ চমু নিয়ম শিকা। মই তোমাক সহায় কৰিম।'}});
 function autoRemark(r,prev,lang){
   const R=REMARK[lang],name=o=>lang==='as'?o.topic.name_as:o.topic.name_en,by=r.topics.slice().sort((a,b)=>b.p-a.p||b.n-a.n),best=by[0],weak=by[by.length-1],stop=lang==='as'?'।':'.';
   return [R[r.level],prev&&r.percent>prev.percent?R.up:'',best&&best.p>=70?`${R.best}: ${name(best)}${/[.।]$/.test(name(best))?'':stop}`:'',weak&&weak.p<70?`${R.first}: ${name(weak)}${/[.।]$/.test(name(weak))?'':stop}`:''].filter(Boolean).join(' ');
 }
 /* general suggestions: one for the level, three for everyone */
-const SUG={en:{4:'Solve higher-order and word problems to grow further.',3:'Give more time to the topics marked Developing or Needs more practice.',2:'Revise the basics of the topics that need more practice before starting new chapters.',1:'Begin with easy examples from your earlier class books, one topic at a time.',
+const SUG=pack({en:{4:'Solve higher-order and word problems to grow further.',3:'Give more time to the topics marked Developing or Needs more practice.',2:'Revise the basics of the topics that need more practice before starting new chapters.',1:'Begin with easy examples from your earlier class books, one topic at a time.',
   all:['Practise mathematics for at least 30 minutes every day.','Learn formulas and rules with understanding, and revise them every week.','Write every step, check your answer, and ask your teacher when in doubt.']},
  as:{4:'আৰু আগবাঢ়িবলৈ উচ্চ চিন্তন আৰু বাক্যত দিয়া অংক সমাধান কৰা।',3:'উন্নতিশীল বা অধিক অভ্যাসৰ প্ৰয়োজন বুলি দেখুওৱা বিষয়বোৰত বেছি সময় দিয়া।',2:'নতুন অধ্যায় আৰম্ভ কৰাৰ আগতে অধিক অভ্যাসৰ প্ৰয়োজন থকা বিষয়বোৰৰ মূল কথাখিনি পুনৰ পঢ়া।',1:'আগৰ শ্ৰেণীৰ কিতাপৰ সহজ উদাহৰণেৰে আৰম্ভ কৰা, এবাৰত এটা বিষয়।',
-  all:['প্ৰতিদিনে অতি কমেও 30 মিনিট গণিত অভ্যাস কৰা।','সূত্ৰ আৰু নিয়মবোৰ বুজি লোৱা আৰু প্ৰতি সপ্তাহে পুনৰ পঢ়া।','প্ৰতিটো ঢাপ লিখা, উত্তৰটো মিলাই চোৱা আৰু সন্দেহ হ’লে শিক্ষকক সোধা।']}};
+  all:['প্ৰতিদিনে অতি কমেও 30 মিনিট গণিত অভ্যাস কৰা।','সূত্ৰ আৰু নিয়মবোৰ বুজি লোৱা আৰু প্ৰতি সপ্তাহে পুনৰ পঢ়া।','প্ৰতিটো ঢাপ লিখা, উত্তৰটো মিলাই চোৱা আৰু সন্দেহ হ’লে শিক্ষকক সোধা।']}},
+ {en:{4:'Try the same shortcuts with bigger numbers.',3:'Time yourself, and try to finish a little faster each week.',2:'Practise one shortcut each day until you can do it without mistakes.',1:'Start with one easy rule, such as multiplying by 11, and learn the next rule after that.',all:['Do 10 quick sums every day with a clock.','First be correct, and then be fast.','Check every answer by its unit digit and its size.']},
+  as:{4:'একে চমু নিয়মেৰে ডাঙৰ সংখ্যাৰ অংক চেষ্টা কৰা।',3:'ঘড়ী চাই অভ্যাস কৰা আৰু প্ৰতি সপ্তাহত অলপ কম সময়ত শেষ কৰিবলৈ চেষ্টা কৰা।',2:'ভুল নোহোৱালৈকে প্ৰতিদিনে এটাকৈ চমু নিয়ম অভ্যাস কৰা।',1:'11 ৰে পূৰণ কৰাৰ দৰে এটা সহজ নিয়মেৰে আৰম্ভ কৰা, তাৰ পিছত পিছৰ নিয়মটো শিকা।',all:['ঘড়ী চাই প্ৰতিদিনে 10 টা খৰতকীয়া অংক কৰা।','প্ৰথমে শুদ্ধকৈ কৰা, তাৰ পিছত খৰকৈ কৰা।','এককৰ অংক আৰু আনুমানিক মান চাই প্ৰতিটো উত্তৰ পৰীক্ষা কৰা।']}});
 /* problem areas in easy words: what the student finds hard, by topic name */
 const HARD={
  'integers, primes, hcf and lcm':['working with + and − numbers, prime numbers, HCF and LCM','যোগ-বিয়োগ চিনযুক্ত সংখ্যা, মৌলিক সংখ্যা, গ.সা.উ. আৰু ল.সা.গু.ৰ অংক কৰাত'],
@@ -59,7 +69,7 @@ const today=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6000
 const fmtDate=s=>s?new Date(s).toLocaleDateString('en-IN'):'';
 const math=t=>typeof qbMathHtml==='function'?qbMathHtml(t):E(t);
 const typeset=el=>{try{qbTypeset(el).catch(()=>{})}catch(_){}};
-const fail=(e,what)=>{console.error(e);say(/does not exist|schema cache|PGRST20[45]|42703/i.test((e&&(e.message||e.code))||'')?'Run sql/Previous_Knowledge_Test_upgrade_v4.sql once in Supabase → SQL Editor, then refresh.':what+': '+(e.message||e))};
+const fail=(e,what)=>{console.error(e);say(/does not exist|schema cache|PGRST20[45]|42703/i.test((e&&(e.message||e.code))||'')?'Run sql/Previous_Knowledge_Test_upgrade_v5.sql once in Supabase → SQL Editor, then refresh.':what+': '+(e.message||e))};
 async function fetchAll(q){const out=[];for(let f=0;;f+=1000){const {data,error}=await q().range(f,f+999);if(error)throw error;out.push(...(data||[]));if(!data||data.length<1000)break}return out}
 const mine=(t,cols='*')=>sb.from(t).select(cols).eq('teacher_id',teacher.id);
 
@@ -121,17 +131,20 @@ function mistakeBox(x,lang){
 window.pkHub=async function(testId,tab){
   try{
     S.students=new Map((students||[]).map(s=>[s.id,s]));
-    S.tests=await fetchAll(()=>mine('pk_tests').order('class_level').order('set_name'));
+    S.all=await fetchAll(()=>mine('pk_tests').order('class_level').order('set_name'));S.tests=S.all.filter(t=>secOf(t)===S.sec);
     const id=testId||S.test?.id||S.tests[0]?.id;
     if(S.tests.length)await loadTest(S.tests.some(t=>t.id===id)?id:S.tests[0].id);else S.test=null;
     await draw(tab||(S.tests.length?'reports':'bank'));
   }catch(e){fail(e,'Could not open the Previous-knowledge Test')}
 };
+window.pkSec=(sec,tab)=>{S.sec=sec;S.test=null;S.pre=null;S.attempts=[];S.qs=[];S.topics=[];B.use='';Object.assign(G,{use:null,pre:'',counts:{},fixed:new Set(),draft:null,note:'',total:isCalc()?10:40,min:isCalc()?10:50});return pkHub(null,tab)};
+const attempted=m=>[...m].filter(c=>c!=='-').length;
+const accuracy=x=>pct(x.r.score,attempted(x.a.marked));
 const testSelect=tab=>`<label>Paper</label><select onchange="pkHub(this.value,'${tab}')">${S.tests.map(x=>`<option value="${x.id}" ${x.id===S.test.id?'selected':''}>Class ${E(x.class_level)} — ${E(x.set_name)} (${x.full_marks} marks)</option>`).join('')}</select>`;
 function draw(tab){
   const tabs=[['bank','1. Question bank'],['generate','2. Generate paper'],['upload','3. Upload OMR'],['reports','4. Report cards'],['class','5. Class analysis'],['student','6. Student analysis']];
   const needs=['upload','reports','class','student'].includes(tab);
-  $('app').innerHTML=`${header('🧠 Previous-knowledge Test')}<div class="card"><div class="tabs" style="margin:0">${tabs.map(([k,n])=>`<button class="${k===tab?'active':'secondary'}" onclick="pkTab('${k}')">${n}</button>`).join('')}</div>${needs&&S.test?testSelect(tab):''}</div><div id="pkBody"></div>`;
+  $('app').innerHTML=`${header(isCalc()?'⚡ Calculation Skills Test (timed)':'🧠 Previous-knowledge Test')}<div class="card"><div class="tabs" style="margin:0 0 10px">${SECS.map((x,i)=>`<button class="${x===S.sec?'active':'secondary'}" onclick="pkSec('${x}','${tab}')">${i?'⚡ Calculation skills (timed)':'🧠 Previous knowledge'}</button>`).join('')}</div><div class="tabs" style="margin:0">${tabs.map(([k,n])=>`<button class="${k===tab?'active':'secondary'}" onclick="pkTab('${k}')">${n}</button>`).join('')}</div>${needs&&S.test?testSelect(tab):''}</div><div id="pkBody"></div>`;
   if(needs&&!S.test){$('pkBody').innerHTML='<div class="card"><div class="notice">No paper is saved yet. Make one in “2. Generate paper”.</div></div>';return}
   return ({bank:tabBank,generate:tabGenerate,upload:tabUpload,reports:tabReports,class:tabClass,student:tabStudent})[tab]();
 }
@@ -213,7 +226,7 @@ function tabReports(){
   const list=latest();
   $('pkBody').innerHTML=`<div class="card"><div class="grid"><div>${groupSelect('pkGroupReports')}</div><div><label>Language of report card</label><select id="pkRLang"><option value="">Student's medium</option><option value="en">English</option><option value="as">Assamese</option></select></div></div>
   <div class="actions" style="margin-top:10px"><button onclick="pkPrint()" ${list.length?'':'disabled'}>🖨 Print all report cards (${list.length})</button><button class="secondary" onclick="pkDiscussion()" ${list.length?'':'disabled'}>📽 Discussion PDF</button><button class="secondary" onclick="pkPractice('all')" ${list.length?'':'disabled'}>📝 Practice sheets for all</button></div>${S.pre?`<p class="small muted">Compared with the pre-test “${E(S.pre.test.set_name)}”.</p>`:''}
-  <div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Roll</th><th>Name</th><th>Class / Sub-division</th><th>Marks</th><th>Before %</th><th>%</th><th>Level</th><th></th></tr></thead><tbody>${list.map(x=>{const bf=beforeOf(x.a);return `<tr><td>${E(x.s.roll_no)}</td><td>${E(x.s.full_name)}</td><td>${E(classGroup(x.s))}</td><td>${x.r.score}/${S.qs.length}</td><td>${bf?bf.r.percent:'—'}</td><td>${x.r.percent} ${bf?arrow(x.r.percent-bf.r.percent):''}</td><td style="background:${LEVELS[x.r.level].bg}">${x.r.level} — ${LEVELS[x.r.level].en}</td><td><div class="actions"><button class="secondary" onclick="pkView('${x.a.id}')">View</button><button onclick="pkPrint('${x.a.id}')" title="Print">🖨</button><button onclick="pkImage('${x.a.id}')" title="Image for WhatsApp">📱</button><button class="secondary" onclick="pkPractice('${x.a.id}')" title="Practice sheet">📝</button><button class="danger" onclick="pkDelete('${x.a.id}')">✕</button></div></td></tr>`}).join('')||'<tr><td colspan="8" class="muted">No result yet. Use “3. Upload OMR”.</td></tr>'}</tbody></table></div></div><div id="pkOne"></div>`;
+  <div style="overflow:auto;margin-top:10px"><table><thead><tr><th>Roll</th><th>Name</th><th>Class / Sub-division</th><th>Marks</th>${isCalc()?'<th>Attempted</th><th>Accuracy %</th>':''}<th>Before %</th><th>%</th><th>Level</th><th></th></tr></thead><tbody>${list.map(x=>{const bf=beforeOf(x.a);return `<tr><td>${E(x.s.roll_no)}</td><td>${E(x.s.full_name)}</td><td>${E(classGroup(x.s))}</td><td>${x.r.score}/${S.qs.length}</td>${isCalc()?`<td>${attempted(x.a.marked)}</td><td>${accuracy(x)}</td>`:''}<td>${bf?bf.r.percent:'—'}</td><td>${x.r.percent} ${bf?arrow(x.r.percent-bf.r.percent):''}</td><td style="background:${LEVELS[x.r.level].bg}">${x.r.level} — ${LEVELS[x.r.level].en}</td><td><div class="actions"><button class="secondary" onclick="pkView('${x.a.id}')">View</button><button onclick="pkPrint('${x.a.id}')" title="Print">🖨</button><button onclick="pkImage('${x.a.id}')" title="Image for WhatsApp">📱</button><button class="secondary" onclick="pkPractice('${x.a.id}')" title="Practice sheet">📝</button><button class="danger" onclick="pkDelete('${x.a.id}')">✕</button></div></td></tr>`}).join('')||'<tr><td colspan="8" class="muted">No result yet. Use “3. Upload OMR”.</td></tr>'}</tbody></table></div></div><div id="pkOne"></div>`;
 }
 window.pkGroupReports=g=>{S.group=g;tabReports()};
 function card(x,lang,remark){
@@ -223,8 +236,8 @@ function card(x,lang,remark){
   const tile=(label,value,extra,bg)=>`<div class="pktile"${bg?` style="background:${bg}"`:''}><div>${label}</div><b>${value}</b>${extra?`<div>${extra}</div>`:''}</div>`;
   return `<div class="pkc">
   <div class="pkhead"><div class="pkbrand">Swarup Sir's Knowledge Hub</div><div>${T.title} · Class ${E(S.test.class_level)}</div></div>
-  <div class="pkwho"><div class="pkname">${E(s.full_name)}</div><div class="pkmeta"><span>${T.roll}: <b>${E(s.roll_no)}</b></span><span>${T.group}: <b>${E(classGroup(s))}</b></span>${S.test.sets?`<span>Set <b>${E(a.set_code||'A')}</b></span>`:''}<span>${T.date}: <b>${fmtDate(a.uploaded_at)}</b></span></div></div>
-  <div class="pktiles">${tile(T.marks,`${r.score}/${S.qs.length}`)}${tile(T.pc,`${r.percent}%`)}${tile(T.level,`${r.level}`,lv[lang],lv.bg)}</div>
+  <div class="pkwho"><div class="pkname">${E(s.full_name)}</div><div class="pkmeta"><span>${T.roll}: <b>${E(s.roll_no)}</b></span><span>${T.group}: <b>${E(classGroup(s))}</b></span>${S.test.sets?`<span>Set <b>${E(a.set_code||'A')}</b></span>`:''}<span>${T.date}: <b>${fmtDate(a.uploaded_at)}</b></span>${isCalc()&&S.test.minutes?`<span>${T.time}: <b>${S.test.minutes} ${T.min}</b></span>`:''}</div></div>
+  <div class="pktiles">${tile(T.marks,`${r.score}/${S.qs.length}`)}${tile(T.pc,`${r.percent}%`)}${isCalc()?tile(T.att,`${attempted(a.marked)}/${S.qs.length}`,`${T.acc}: ${accuracy(x)}%`):''}${tile(T.level,`${r.level}`,lv[lang],lv.bg)}</div>
   ${pr?`<div class="pksmall" style="font-size:14px"><b>${bf.pre?T.pre:T.prev}</b> (${fmtDate(bf.date)}): ${pr.score}/${bf.total}, ${pr.percent}% → <b>${r.percent}%</b> ${arrow(r.percent-pr.percent)}</div>`:''}
   <table><thead><tr><th>${T.topic}</th>${pr?`<th class="num">${T.before} %</th>`:''}<th class="num">${T.correct}</th><th class="barcol">%</th><th>${T.result}</th></tr></thead><tbody>${r.topics.map(o=>{const b=band(o.p),o0=topicBefore(bf,o);return `<tr><td>${E(tn(o))}${o.n<4?' *':''}</td>${pr?`<td class="num">${o0?o0.p+' '+arrow(o.p-o0.p):'—'}</td>`:''}<td class="num">${o.ok}/${o.n}</td><td class="barcol"><div class="pkpc">${o.p}</div><div class="pkbar" style="background:linear-gradient(to right,${b[2]} ${o.p}%,#e5e7eb ${o.p}%)"></div></td><td class="res ${b[1]}">${b[0]}</td></tr>`}).join('')}</tbody></table>
   ${r.topics.some(o=>o.n<4)?`<div class="pksmall">* ${T.few}</div>`:''}
@@ -333,7 +346,7 @@ function classData(){
 const mistakeText=o=>o.wrong?String(o.q.mistakes_en?.[L.indexOf(o.wrong)]||''):'';
 function tabClass(){
   const {list,topics,qs,both}=classData(),avg=a=>(a.reduce((x,y)=>x+y,0)/a.length).toFixed(1);const tn=new Map(S.topics.map(t=>[t.id,t.name_en]));
-  $('pkBody').innerHTML=`<div class="card">${groupSelect('pkGroupClass')}<p class="small muted">The latest test of each student is counted.</p>${list.length?`<div class="grid">${[4,3,2,1].map(k=>`<div style="background:${LEVELS[k].bg};border-radius:12px;padding:12px"><div class="small">Level ${k} — ${LEVELS[k].en}</div><div class="stat">${list.filter(x=>x.r.level===k).length}</div></div>`).join('')}</div><p><b>${list.length}</b> students · class average <b>${(list.reduce((a,x)=>a+x.r.percent,0)/list.length).toFixed(1)}%</b></p>${both.length?`<p>Compared with the earlier test (<b>${both.length}</b> student(s) took both): <b>${avg(both.map(o=>o.b.r.percent))}%</b> → <b>${avg(both.map(o=>o.x.r.percent))}%</b></p>`:''}<div class="actions"><button onclick="pkExcel()">⬇ Excel</button></div>`:'<div class="muted">No result yet.</div>'}</div>
+  $('pkBody').innerHTML=`<div class="card">${groupSelect('pkGroupClass')}<p class="small muted">The latest test of each student is counted.</p>${list.length?`<div class="grid">${[4,3,2,1].map(k=>`<div style="background:${LEVELS[k].bg};border-radius:12px;padding:12px"><div class="small">Level ${k} — ${LEVELS[k].en}</div><div class="stat">${list.filter(x=>x.r.level===k).length}</div></div>`).join('')}</div><p><b>${list.length}</b> students · class average <b>${(list.reduce((a,x)=>a+x.r.percent,0)/list.length).toFixed(1)}%</b></p>${isCalc()&&list.length?`<p>Average attempted: <b>${avg(list.map(x=>attempted(x.a.marked)))}</b> of ${S.qs.length} · Average accuracy: <b>${avg(list.map(accuracy))}%</b>${S.test.minutes?` · Time: <b>${S.test.minutes} minutes</b>`:''}<br><span class="small muted">Few attempted but high accuracy: needs speed. Many attempted but low accuracy: needs to learn the rules.</span></p>`:''}${both.length?`<p>Compared with the earlier test (<b>${both.length}</b> student(s) took both): <b>${avg(both.map(o=>o.b.r.percent))}%</b> → <b>${avg(both.map(o=>o.x.r.percent))}%</b></p>`:''}<div class="actions"><button onclick="pkExcel()">⬇ Excel</button></div>`:'<div class="muted">No result yet.</div>'}</div>
   ${list.length?`<div class="card"><h3 style="margin-top:0">Topics, lowest result first</h3><div style="overflow:auto"><table><thead><tr><th>Topic</th><th>Questions</th><th>Class average</th>${both.length?'<th>Before → Now<br><span class="small">(students with both tests)</span></th>':''}<th>Remedial group (below 40%)</th><th></th></tr></thead><tbody>${topics.map(o=>`<tr><td>${E(o.t.name_en)}</td><td>${o.n}${o.n<4?' ⚠':''}</td><td><b>${o.avg}%</b></td>${both.length?`<td>${o.b0===undefined?'—':`${o.b0}% → ${o.b1}% ${arrow(o.b1-o.b0)}`}</td>`:''}<td>${o.help.length?`<b>${o.help.length}:</b> ${E(o.help.map(x=>`${x.s.full_name} (${x.s.roll_no})`).join(', '))}`:'—'}</td><td><button class="secondary" onclick="pkPractice('topic:${o.t.id}')" title="Practice sheet on this topic">📝</button></td></tr>`).join('')}</tbody></table></div></div>
   <div class="card"><h3 style="margin-top:0">10 hardest questions</h3><div style="overflow:auto"><table><thead><tr><th>Q${S.test.sets?' (Set A)':''}</th><th>Question</th><th>Topic</th><th>% correct</th><th>Answer</th><th>Most chosen wrong option</th><th>Blank</th></tr></thead><tbody>${qs.slice(0,10).map(o=>`<tr><td>${o.q.q_no}</td><td>${math(o.q.question_en)}</td><td>${E(tn.get(o.q.topic_id))}</td><td><b>${o.p}%</b></td><td>${o.q.answer}</td><td>${o.wrong?`${o.wrong} (${o.wn})${mistakeText(o)?'<br><span class="muted">'+math(mistakeText(o))+'</span>':''}`:'—'}</td><td>${o.blank}</td></tr>`).join('')}</tbody></table></div></div>`:''}`;
   typeset($('pkBody'));
@@ -342,7 +355,7 @@ window.pkGroupClass=g=>{S.group=g;tabClass()};
 window.pkExcel=async function(){
   try{if(!window.XLSX)await skhLib('xlsx');const {list,topics,qs}=classData(),wb=XLSX.utils.book_new(),add=(n,r)=>XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet(r),n);
     const order=S.topics;
-    add('Students',[['Roll No','Name','Class / Sub-division','Marks','Out of','Before %','%','Level',...order.map(t=>t.name_en+' %')],...list.map(x=>[x.s.roll_no,x.s.full_name,classGroup(x.s),x.r.score,S.qs.length,beforeOf(x.a)?.r.percent??'',x.r.percent,x.r.level,...order.map(t=>x.r.topics.find(o=>o.topic.id===t.id)?.p??'')])]);
+    add('Students',[['Roll No','Name','Class / Sub-division','Marks','Out of',...(isCalc()?['Attempted','Accuracy %']:[]),'Before %','%','Level',...order.map(t=>t.name_en+' %')],...list.map(x=>[x.s.roll_no,x.s.full_name,classGroup(x.s),x.r.score,S.qs.length,...(isCalc()?[attempted(x.a.marked),accuracy(x)]:[]),beforeOf(x.a)?.r.percent??'',x.r.percent,x.r.level,...order.map(t=>x.r.topics.find(o=>o.topic.id===t.id)?.p??'')])]);
     add('Topics',[['Topic','Questions','Class average %','Before % (both tests)','Now % (both tests)','Students below 40%'],...topics.map(o=>[o.t.name_en,o.n,o.avg,o.b0??'',o.b1??'',o.help.map(x=>x.s.full_name).join(', ')])]);
     add('Questions',[['Q No','% correct','Answer','Most chosen wrong','Likely mistake','Blank'],...qs.slice().sort((a,b)=>a.q.q_no-b.q.q_no).map(o=>[o.q.q_no,o.p,o.q.answer,o.wrong,flat(mistakeText(o)),o.blank])]);
     XLSX.writeFile(wb,'PK_Test_Class_'+S.test.class_level+'_Analysis.xlsx');
@@ -356,14 +369,14 @@ const nk=v=>clean(v).toLowerCase().replace(/\s+/g,' ');
 const qKey=q=>nk(q.question_en||q.question_as)+'|'+(q.options_en||[]).map(nk).join('|');
 const bankKey=q=>q.class_level+'|'+qKey(q)+'|'+(q.image_en||'');
 const shuffle=a=>{for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a};
-const HEAD=['Class','Part','Topic','Question English','Question Assamese','Option A English','Option A Assamese','Option B English','Option B Assamese','Option C English','Option C Assamese','Option D English','Option D Assamese','Correct Answer','Image File English','Image File Assamese','Question ID','Use In','Level','Skill','Solution English','Solution Assamese',...L.flatMap(l=>[`Mistake ${l} English`,`Mistake ${l} Assamese`])];
+const HEAD=['Class','Part','Topic','Question English','Question Assamese','Option A English','Option A Assamese','Option B English','Option B Assamese','Option C English','Option C Assamese','Option D English','Option D Assamese','Correct Answer','Image File English','Image File Assamese','Question ID','Use In','Level','Skill','Solution English','Solution Assamese',...L.flatMap(l=>[`Mistake ${l} English`,`Mistake ${l} Assamese`]),'Test Type'];
 const THEAD=['Class','Part','Part Assamese','Topic','Topic Assamese','Needed For Chapter','Help Line English','Help Line Assamese'];
 const B={rows:[],topics:[],cls:'',use:'',up:null};
 /* one class at a time and without pictures; a picture is fetched only when it is needed */
-const BCOL='id,class_level,part,topic,question_en,question_as,options_en,options_as,answer,question_id,use_in,level,skill,solution_en,solution_as,mistakes_en,mistakes_as,has_image';
+const BCOL='id,class_level,part,topic,question_en,question_as,options_en,options_as,answer,question_id,use_in,level,skill,solution_en,solution_as,mistakes_en,mistakes_as,has_image,section';
 const bankRows=cls=>fetchAll(()=>mine('pk_bank',BCOL).eq('class_level',cls).order('id'));
 async function loadTopics(){B.topics=await fetchAll(()=>mine('pk_bank_topics').order('sort').order('id'))}
-async function loadBank(cls){await loadTopics();const cl=bankClasses();if(!cl.includes(cls))cls=cl[0]||'';B.rows=cls?await bankRows(cls):[];return cls}
+async function loadBank(cls){await loadTopics();const cl=bankClasses();if(!cl.includes(cls))cls=cl[0]||'';B.rows=cls?(await bankRows(cls)).filter(r=>secOf(r)===S.sec):[];return cls}
 async function pics(rows){
   const need=rows.filter(r=>r.has_image&&r.image_en===undefined);
   for(let i=0;i<need.length;i+=20){const part=need.slice(i,i+20),{data,error}=await mine('pk_bank','id,image_en,image_as').in('id',part.map(r=>r.id));if(error)throw error;
@@ -440,8 +453,8 @@ window.pkBankCheck=async function(){
       i++;const cls=clean(H['class']).toUpperCase(),part=clean(H['part']),topic=clean(H['topic']),ans=clean(H['correct answer']).toUpperCase().replace(/[()]/g,'');
       const q={teacher_id:teacher.id,class_level:cls,part,topic,question_en:tex(H['question english']),question_as:tex(H['question assamese']),options_en:L.map(l=>tex(H[`option ${l.toLowerCase()} english`])),options_as:L.map(l=>tex(H[`option ${l.toLowerCase()} assamese`])),answer:ans};
       if(!cls&&!q.question_en&&!q.question_as)continue;
-      const use=pick(H['use in'],USES),level=pick(H['level'],Object.keys(LV)),qid=clean(H['question id'])||null;
-      const why=!cls?'no Class':!part?'no Part':!topic?'no Topic':!q.question_en&&!q.question_as?'no question':!L.includes(ans)?'Correct Answer must be A, B, C or D':(q.question_en&&q.options_en.some(o=>!o))||(q.question_as&&q.options_as.some(o=>!o))?'an option is missing':use===undefined?'Use In must be Pre-test, Post-test, Practice or Remedial':level===undefined?'Level must be Easy, Medium or Hard':'';
+      const use=pick(H['use in'],USES),level=pick(H['level'],Object.keys(LV)),sec=pick(H['test type'],SECS),qid=clean(H['question id'])||null;
+      const why=!cls?'no Class':!part?'no Part':!topic?'no Topic':!q.question_en&&!q.question_as?'no question':!L.includes(ans)?'Correct Answer must be A, B, C or D':(q.question_en&&q.options_en.some(o=>!o))||(q.question_as&&q.options_as.some(o=>!o))?'an option is missing':use===undefined?'Use In must be Pre-test, Post-test, Practice or Remedial':level===undefined?'Level must be Easy, Medium or Hard':sec===undefined?'Test Type must be Previous knowledge or Calculation skills':'';
       if(why){problems.push(`Row ${i}: ${why}`);continue}
       const ne=clean(H['image file english']||H['image file']),na=clean(H['image file assamese'])||ne;
       const en=await pic(ne||na),as=await pic(na);
@@ -451,7 +464,7 @@ window.pkBankCheck=async function(){
       /* a column that is not in the Excel keeps its saved value */
       const keep=(head,field,v)=>head in H?v:old?.[field]??null;
       const mis=g=>L.map(l=>{const v=tex(H[`mistake ${l.toLowerCase()} ${g}`]);return l===ans||/^correct\.?$/i.test(v)?'':v});
-      q.question_id=qid||old?.question_id||null;q.use_in=keep('use in','use_in',use);q.level=keep('level','level',level);q.skill=keep('skill','skill',clean(H['skill'])||null);
+      q.question_id=qid||old?.question_id||null;q.use_in=keep('use in','use_in',use);q.level=keep('level','level',level);q.section=keep('test type','section',sec);q.skill=keep('skill','skill',clean(H['skill'])||null);
       q.solution_en=keep('solution english','solution_en',tex(H['solution english'])||null);q.solution_as=keep('solution assamese','solution_as',tex(H['solution assamese'])||null);
       q.mistakes_en=keep('mistake a english','mistakes_en',mis('english'));q.mistakes_as=keep('mistake a assamese','mistakes_as',mis('assamese'));
       if(old)q.id=old.id;const k=q.question_id?'id|'+idKey(q):'text|'+bankKey(q);
@@ -474,7 +487,7 @@ window.pkBankSave=async function(){
     const add=B.up.rows.filter(r=>!r.id),upd=B.up.rows.filter(r=>r.id);
     for(let i=0;i<add.length;i+=50){({error}=await sb.from('pk_bank').insert(add.slice(i,i+50)));if(error)throw error}
     for(let i=0;i<upd.length;i+=50){({error}=await sb.from('pk_bank').upsert(upd.slice(i,i+50),{onConflict:'id'}));if(error)throw error}
-    say(`${B.up.rows.length} question(s) saved.`);B.cls=B.up.rows[0].class_level;B.use='';tabBank();
+    const sec=secOf(B.up.rows[0]);say(`${B.up.rows.length} question(s) saved.`);B.cls=B.up.rows[0].class_level;B.use='';if(sec!==S.sec)await pkSec(sec,'bank');else tabBank();
   }catch(e){fail(e,'Could not save the questions');if($('pkBs'))$('pkBs').disabled=false}
 };
 
@@ -498,7 +511,7 @@ async function tabGenerate(){
   G.draft=null;drawGenerate();
 }
 function paperName(){
-  const base=G.use==='Pre-test'||G.use==='Post-test'?`${G.use} ${new Date().getFullYear()}`:`Paper ${S.tests.filter(t=>t.class_level===G.cls).length+1}`,has=n=>S.tests.some(t=>t.class_level===G.cls&&t.set_name===n);
+  const base=(isCalc()?'Calculation ':'')+(G.use==='Pre-test'||G.use==='Post-test'?`${G.use} ${new Date().getFullYear()}`:`Paper ${S.tests.filter(t=>t.class_level===G.cls).length+1}`),has=n=>S.all.some(t=>t.class_level===G.cls&&t.set_name===n);
   let n=base,k=2;while(has(n))n=`${base} (${k++})`;return n;
 }
 function drawGenerate(){
@@ -601,10 +614,10 @@ window.pkReplace=function(i){
 };
 window.pkSavePaper=async function(){
   const d=G.draft;if(!d)return;const name=$('pkName').value.trim()||'Paper';
-  if(S.tests.some(t=>t.class_level===G.cls&&t.set_name===name))return say('A paper with this name is already saved. Give another name.');
+  if(S.all.some(t=>t.class_level===G.cls&&t.set_name===name))return say('A paper with this name is already saved. Give another name.');
   $('pkSv').disabled=true;let id=null;
   try{
-    let {data,error}=await sb.from('pk_tests').insert({teacher_id:teacher.id,class_level:G.cls,title:`Previous Knowledge Test: Class ${G.cls} Mathematics`,set_name:name,full_marks:d.length,minutes:G.min,sets:makeSets(d),kind:G.use==='Pre-test'||G.use==='Post-test'?G.use:null,pre_test_id:G.use==='Post-test'&&G.pre||null}).select('id').single();if(error)throw error;id=data.id;
+    let {data,error}=await sb.from('pk_tests').insert({teacher_id:teacher.id,class_level:G.cls,title:`Previous Knowledge Test: Class ${G.cls} Mathematics`,set_name:name,full_marks:d.length,minutes:G.min,sets:makeSets(d),section:S.sec,kind:G.use==='Pre-test'||G.use==='Post-test'?G.use:null,pre_test_id:G.use==='Post-test'&&G.pre||null}).select('id').single();if(error)throw error;id=data.id;
     const names=[...new Set(d.map(q=>q.topic))];
     ({data,error}=await sb.from('pk_topics').insert(names.map((n,i)=>{const q=d.find(q=>q.topic===n),t=topicOf(G.cls,n,q.part)||{};return {teacher_id:teacher.id,test_id:id,code:'T'+String(i+1).padStart(2,'0'),name_en:n,name_as:t.name_as||n,part:q.part,part_as:partAs(G.cls,q.part),prepares_for:t.prepares_for||'',suggestion_en:t.suggestion_en||'',suggestion_as:t.suggestion_as||''}})).select('id,name_en'));if(error)throw error;
     const tid=new Map(data.map(t=>[t.name_en,t.id]));
@@ -630,8 +643,8 @@ window.pkLink=async function(v){
 const orderOf=c=>(S.test.sets?.[c]||S.qs.map(q=>q.q_no)).map(n=>S.qs.find(q=>q.q_no===n));
 function paperHtml(code,lang){
   const as=lang==='as',topic=new Map(S.topics.map(t=>[t.id,t])),list=orderOf(code);
-  const T=as?{h:'পূৰ্বজ্ঞান পৰীক্ষাৰ প্ৰশ্নকাকত',c:`শ্ৰেণী ${S.test.class_level} : গণিত`,ct:'যোগাযোগ নং',nm:'নাম',rl:'ক্ৰমিক নং',dt:'তাৰিখ',tm:'সময়',mi:'মিনিট',fm:'পূৰ্ণাংক',ins:`সকলো প্ৰশ্ন বাধ্যতামূলক। প্ৰতিটো প্ৰশ্নৰ মান 1; ভুল উত্তৰৰ বাবে নম্বৰ কটা নাযায়। উত্তৰ OMR পত্ৰত চিহ্নিত কৰা আৰু তাত Set ${code} লিখিবা।${S.test.kind?' যি বিষয় এতিয়ালৈকে পঢ়া নাই, তাৰ প্ৰশ্ন খালী ৰাখিবা।':''}`,tp:'বিষয়',end:'সমাপ্ত',o:['ক','খ','গ','ঘ']}
-    :{h:'PREVIOUS KNOWLEDGE QUESTION PAPER',c:`Class ${S.test.class_level} Mathematics`,ct:'Contact No',nm:'Name',rl:'Roll No',dt:'Date',tm:'Time',mi:'minutes',fm:'Full marks',ins:`All questions are compulsory. Each carries 1 mark, with no negative marking. Mark your answers on the OMR sheet and write Set ${code} on it.${S.test.kind?' If you have not learnt a topic, leave the question blank.':''}`,tp:'Topic',end:'End of paper',o:L};
+  const T=as?{h:isCalc()?'গণনা কৌশলৰ পৰীক্ষা (সময়বদ্ধ)':'পূৰ্বজ্ঞান পৰীক্ষাৰ প্ৰশ্নকাকত',c:`শ্ৰেণী ${S.test.class_level} : গণিত`,ct:'যোগাযোগ নং',nm:'নাম',rl:'ক্ৰমিক নং',dt:'তাৰিখ',tm:'সময়',mi:'মিনিট',fm:'পূৰ্ণাংক',ins:`সকলো প্ৰশ্ন বাধ্যতামূলক। প্ৰতিটো প্ৰশ্নৰ মান 1; ভুল উত্তৰৰ বাবে নম্বৰ কটা নাযায়। উত্তৰ OMR পত্ৰত চিহ্নিত কৰা আৰু তাত Set ${code} লিখিবা।${isCalc()?` সময় মাত্ৰ ${S.test.minutes} মিনিট, গতিকে চমু নিয়ম ব্যৱহাৰ কৰিবা। কোনো প্ৰশ্নত বেছি সময় লাগিলে পিছৰটোলৈ যাবা।`:S.test.kind?' যি বিষয় এতিয়ালৈকে পঢ়া নাই, তাৰ প্ৰশ্ন খালী ৰাখিবা।':''}`,tp:'বিষয়',end:'সমাপ্ত',o:['ক','খ','গ','ঘ']}
+    :{h:isCalc()?'CALCULATION SKILLS TEST (TIMED)':'PREVIOUS KNOWLEDGE QUESTION PAPER',c:`Class ${S.test.class_level} Mathematics`,ct:'Contact No',nm:'Name',rl:'Roll No',dt:'Date',tm:'Time',mi:'minutes',fm:'Full marks',ins:`All questions are compulsory. Each carries 1 mark, with no negative marking. Mark your answers on the OMR sheet and write Set ${code} on it.${isCalc()?` You have only ${S.test.minutes} minutes, so use the shortcuts. If a question takes too long, go to the next one.`:S.test.kind?' If you have not learnt a topic, leave the question blank.':''}`,tp:'Topic',end:'End of paper',o:L};
   let part=null,tid=null,body='';
   list.forEach((q,i)=>{
     const t=topic.get(q.topic_id),text=(as?q.question_as:q.question_en)||q.question_en||q.question_as,op=as&&q.options_as?.[0]?q.options_as:(q.options_en?.[0]?q.options_en:q.options_as),img=(as?q.image_as:q.image_en)||q.image_en;
@@ -752,7 +765,7 @@ function freeOf(o,id,practice){
 }
 async function tabStudent(){
   $('pkBody').innerHTML='<div class="card muted">Loading…</div>';
-  try{await loadRemedial()}catch(e){$('pkBody').innerHTML='<div class="card"><div class="notice">Student analysis could not be opened. If this is the first time, run sql/Previous_Knowledge_Test_upgrade_v4.sql once in Supabase → SQL Editor, then refresh.</div></div>';return fail(e,'Could not open the student analysis')}
+  try{await loadRemedial()}catch(e){$('pkBody').innerHTML='<div class="card"><div class="notice">Student analysis could not be opened. If this is the first time, run sql/Previous_Knowledge_Test_upgrade_v5.sql once in Supabase → SQL Editor, then refresh.</div></div>';return fail(e,'Could not open the student analysis')}
   drawStudents();
 }
 function drawStudents(){
@@ -779,7 +792,7 @@ window.pkRmOpen=function(id){
   const sk=skillsOf(x),bad=sk.filter(o=>o.wrong.length),ok=sk.filter(o=>!o.wrong.length),ps=papersOf(id),wait=ps.find(p=>p.marked==null),n=k=>sk.filter(o=>o.st===k).length,todo=bad.filter(o=>TODO.includes(o.st)).length;
   $('pkBody').innerHTML=`<div class="card" id="pkRmOne"><div class="actions" data-noprint><button class="secondary" onclick="pkTab('student')">← All students</button>${todo&&!wait?`<button onclick="pkRmMake('${id}')">➕ Make remedial test</button>`:''}<button class="secondary" onclick="pkPractice('${x.a.id}')">📝 Practice sheet</button><button class="secondary" onclick="pkRmReport('${id}')">🖨 Print analysis</button></div>
   <h2 style="margin:12px 0 4px">${E(x.s.full_name)} <span class="muted" style="font-size:16px">Roll ${E(x.s.roll_no)} · ${E(classGroup(x.s))}</span></h2>
-  <p>${E(S.test.set_name)}: <b>${x.r.score}/${S.qs.length} (${x.r.percent}%)</b> · Known: <b>${ok.length}</b> · Cleared: <b>${n('clear')}</b> · Still to learn: <b>${todo}</b>${n('wait')?` · Awaited: <b>${n('wait')}</b>`:''}</p>
+  <p>${E(S.test.set_name)}: <b>${x.r.score}/${S.qs.length} (${x.r.percent}%)</b>${isCalc()?` · Attempted: <b>${attempted(x.a.marked)}</b> · Accuracy: <b>${accuracy(x)}%</b>`:''} · Known: <b>${ok.length}</b> · Cleared: <b>${n('clear')}</b> · Still to learn: <b>${todo}</b>${n('wait')?` · Awaited: <b>${n('wait')}</b>`:''}</p>
   ${rTable(bad,ps,id)}
   ${ok.length?`<p class="small"><b>Skills already known:</b> ${E(ok.map(o=>o.skill?`${o.skill} (${o.topic.name_en})`:o.topic.name_en).join(', '))}</p>`:''}</div>
   ${ps.length?`<div class="card"><h3 style="margin-top:0">Remedial tests of this student</h3><table><thead><tr><th>Round</th><th>Made on</th><th>Questions</th><th>Result</th><th></th></tr></thead><tbody>${ps.map(p=>`<tr><td>${p.round}</td><td>${fmtDate(p.created_at)}</td><td>${p.items.length}</td><td>${p.marked==null?'Awaited':`<b>${p.score}/${p.items.length}</b> (${fmtDate(p.tested_at)})`}</td><td><div class="actions"><button class="secondary" onclick="pkRmPrint(['${p.id}'])">🖨 Paper</button><button class="secondary" onclick="pkRmPrint(['${p.id}'],true)">🔑 Key</button><button class="secondary" onclick="pkRmType('${p.id}')">✎ Type answers</button>${p===ps[ps.length-1]?`<button class="danger" onclick="pkRmDelete('${p.id}')">✕</button>`:''}</div></td></tr>${p.marked!=null?rWrong(p):''}`).join('')}</tbody></table><div id="pkRmTypeBox"></div></div>`:''}`;
@@ -787,7 +800,7 @@ window.pkRmOpen=function(id){
 };
 function rTable(bad,ps,id){
   const cell=(o,p)=>{const r=o.rounds.find(r=>r.p===p);return !r?'–':!r.done?'…':`<b>${r.ok}/${r.n}</b>`};
-  return bad.length?`<div style="overflow:auto"><table class="ppk"><thead><tr><th>Topic</th><th>Skill</th><th>In the test</th><th>Likely mistake</th>${ps.map(p=>`<th>Round ${p.round}</th>`).join('')}<th>Status</th>${id?'<th>New questions left</th>':''}</tr></thead><tbody>${bad.map((o,i)=>{const f=freeOf(o,id||R.stu,true),rem=f.filter(q=>q.use_in==='Remedial').length;return `<tr><td>${i&&bad[i-1].topic===o.topic?'':`<b>${E(o.topic.name_en)}</b>`}</td><td>${E(o.skill||'—')}${o.level?` <span class="muted">(${o.level})</span>`:''}</td><td>${o.n===1?(o.wrong[0].m==='-'?'Blank':'✗'):`${o.ok}/${o.n}`} <span class="muted">Q${o.wrong.map(w=>w.no).join(', ')}</span></td><td>${[...new Set(o.wrong.map(w=>w.text||(w.m==='-'?'Left blank: may not have learnt it':w.m==='*'?'Mark not clear':'—')))].map(math).join('<br>')}</td>${ps.map(p=>`<td>${cell(o,p)}</td>`).join('')}<td>${rTag(o.st)}</td>${id?`<td>${f.length} <span class="muted">(${rem} remedial)</span></td>`:''}</tr>`}).join('')}</tbody></table></div>`:'<div class="success">No mistake in this test.</div>';
+  return bad.length?`<div style="overflow:auto"><table class="ppk"><thead><tr><th>Topic</th><th>Skill</th><th>In the test</th><th>Likely mistake</th>${ps.map(p=>`<th>Round ${p.round}</th>`).join('')}<th>Status</th>${id?'<th>New questions left</th>':''}</tr></thead><tbody>${bad.map((o,i)=>{const f=freeOf(o,id||R.stu,true),rem=f.filter(q=>q.use_in==='Remedial').length;return `<tr><td>${i&&bad[i-1].topic===o.topic?'':`<b>${E(o.topic.name_en)}</b>`}</td><td>${E(o.skill||'—')}${o.level?` <span class="muted">(${o.level})</span>`:''}</td><td>${o.n===1?(o.wrong[0].m==='-'?'Blank':'✗'):`${o.ok}/${o.n}`} <span class="muted">Q${o.wrong.map(w=>w.no).join(', ')}</span></td><td>${[...new Set(o.wrong.map(w=>w.text||(w.m==='-'?(isCalc()?'Left blank: no time, or not learnt':'Left blank: may not have learnt it'):w.m==='*'?'Mark not clear':'—')))].map(math).join('<br>')}</td>${ps.map(p=>`<td>${cell(o,p)}</td>`).join('')}<td>${rTag(o.st)}</td>${id?`<td>${f.length} <span class="muted">(${rem} remedial)</span></td>`:''}</tr>`}).join('')}</tbody></table></div>`:'<div class="success">No mistake in this test.</div>';
 }
 /* mistakes made in a remedial test */
 function rWrong(p){
@@ -796,7 +809,7 @@ function rWrong(p){
 }
 window.pkRmReport=async function(id){
   const x=latest().find(x=>x.s.id===id);if(!x)return;const sk=skillsOf(x),bad=sk.filter(o=>o.wrong.length),n=k=>sk.filter(o=>o.st===k).length;R.stu=id;
-  await qbOpenPrintWindow(`PK Student analysis ${x.s.full_name}`,`<div class="pp"><div class="pph"><div style="font-size:20px">Swarup Sir's Knowledge Hub</div><div>Student Analysis · Class ${E(S.test.class_level)} Mathematics</div></div><div class="ppw"><span style="flex:3">Name: ${E(x.s.full_name)}</span><span>Roll No: ${E(x.s.roll_no)}</span><span>Date: ${fmtDate(new Date())}</span></div><p>${E(S.test.set_name)}: <b>${x.r.score}/${S.qs.length} (${x.r.percent}%)</b>. Skills known: <b>${n('known')}</b>. Cleared after remedial class: <b>${n('clear')}</b>. Still to learn: <b>${bad.filter(o=>TODO.includes(o.st)).length}</b>.</p>${rTable(bad,papersOf(id),'')}</div>`,PP_CSS+'#qbPrintStage .ppk{font-size:12px}#qbPrintStage .ppk tr{break-inside:avoid}');
+  await qbOpenPrintWindow(`PK Student analysis ${x.s.full_name}`,`<div class="pp"><div class="pph"><div style="font-size:20px">Swarup Sir's Knowledge Hub</div><div>Student Analysis · Class ${E(S.test.class_level)} ${isCalc()?'Calculation Skills':'Mathematics'}</div></div><div class="ppw"><span style="flex:3">Name: ${E(x.s.full_name)}</span><span>Roll No: ${E(x.s.roll_no)}</span><span>Date: ${fmtDate(new Date())}</span></div><p>${E(S.test.set_name)}: <b>${x.r.score}/${S.qs.length} (${x.r.percent}%)</b>.${isCalc()?` Attempted: <b>${attempted(x.a.marked)}</b>. Accuracy: <b>${accuracy(x)}%</b>.`:''} Skills known: <b>${n('known')}</b>. Cleared after remedial class: <b>${n('clear')}</b>. Still to learn: <b>${bad.filter(o=>TODO.includes(o.st)).length}</b>.</p>${rTable(bad,papersOf(id),'')}</div>`,PP_CSS+'#qbPrintStage .ppk{font-size:12px}#qbPrintStage .ppk tr{break-inside:avoid}');
 };
 
 /* make papers */
@@ -847,7 +860,7 @@ window.pkRmPrint=async function(ids,key){
     else{
       await pics([...new Set(ps.flatMap(o=>o.p.items.map(i=>R.bank.get(i.id))))]);
       html=ps.map(({p,s})=>{const T=RP[p.medium],P=PP[p.medium],as=p.medium==='as';let last='';
-        return `<div class="pp"><table class="rmt"><thead><tr><td><div class="rmh"><span>${P.nm}: <b>${E(s.full_name)}</b></span><span>${P.rl}: <b>${E(s.roll_no)}</b></span><span>${T.t} · ${T.r} ${p.round}</span></div></td></tr></thead><tbody><tr><td><div class="pph"><div style="font-size:20px">Swarup Sir's Knowledge Hub</div><div>${T.t} · ${P.cl} ${E(cls)} · ${T.m}</div></div><div class="ppw"><span>${T.fm}: ${p.items.length}</span><span>${P.dt}:</span></div><i>${T.ins}</i>${p.items.map((it,i)=>{const t=it.topic!==last?S.topics.find(t=>t.name_en===it.topic):null;last=it.topic;return (t?`<div class="ppt">${E(as&&t.name_as||t.name_en)}</div>`:'')+qHtml(R.bank.get(it.id),i+1,p.medium)}).join('')}<div class="pph">— ${T.end} —</div></td></tr></tbody></table></div>`}).join('');
+        return `<div class="pp"><table class="rmt"><thead><tr><td><div class="rmh"><span>${P.nm}: <b>${E(s.full_name)}</b></span><span>${P.rl}: <b>${E(s.roll_no)}</b></span><span>${T.t} · ${T.r} ${p.round}</span></div></td></tr></thead><tbody><tr><td><div class="pph"><div style="font-size:20px">Swarup Sir's Knowledge Hub</div><div>${T.t} · ${P.cl} ${E(cls)} · ${isCalc()?(as?'গণনা কৌশল':'Calculation Skills'):T.m}</div></div><div class="ppw"><span>${T.fm}: ${p.items.length}</span>${isCalc()&&S.test.minutes?`<span>${TX[p.medium].time}: <b>${Math.max(1,Math.ceil(p.items.length*S.test.minutes/S.qs.length))} ${TX[p.medium].min}</b></span>`:''}<span>${P.dt}:</span></div><i>${T.ins}</i>${p.items.map((it,i)=>{const t=it.topic!==last?S.topics.find(t=>t.name_en===it.topic):null;last=it.topic;return (t?`<div class="ppt">${E(as&&t.name_as||t.name_en)}</div>`:'')+qHtml(R.bank.get(it.id),i+1,p.medium)}).join('')}<div class="pph">— ${T.end} —</div></td></tr></tbody></table></div>`}).join('');
     }
     $('pkDiscDlg')?.remove();
     await qbOpenPrintWindow(`PK Remedial Class ${cls}${key?' keys':''}${ps.length===1?' '+ps[0].s.full_name:''}`,html,PP_CSS+'#qbPrintStage .rmt{width:100%;border-collapse:collapse}#qbPrintStage .rmt>thead>tr>td,#qbPrintStage .rmt>tbody>tr>td{padding:0;border:0}#qbPrintStage .rmh{display:flex;justify-content:space-between;gap:12px;border:1.5px solid #000;padding:4px 8px;margin-bottom:8px}');
@@ -953,7 +966,7 @@ function pkDiscHtml(list,cfg){
   if(cfg.order==='most')items.sort((a,b)=>b.bad-a.bad||a.q.q_no-b.q.q_no);
   if(!items.length)return '';
   const pages=[],avg=(list.reduce((a,x)=>a+x.r.percent,0)/N).toFixed(1);
-  pages.push(`<div class="dq-page"><div class="dq-title"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div><h1>Previous-knowledge Test — Discussion</h1><p>Class ${E(S.test.class_level)} · ${E(S.test.set_name)}</p><p>${N} student${N===1?'':'s'} · class average ${avg}%</p><p>${items.length} question${items.length===1?'':'s'} to discuss</p></div></div>`);
+  pages.push(`<div class="dq-page"><div class="dq-title"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div><h1>${isCalc()?'Calculation Skills Test':'Previous-knowledge Test'} — Discussion</h1><p>Class ${E(S.test.class_level)} · ${E(S.test.set_name)}</p><p>${N} student${N===1?'':'s'} · class average ${avg}%</p><p>${items.length} question${items.length===1?'':'s'} to discuss</p></div></div>`);
   if(cfg.sum){
     const rows=classData().topics;
     pages.push(`<div class="dq-page"><div class="dq-top"><span>Topic-wise result</span><span>${N} students</span></div><table class="dq-sum"><thead><tr><th>Topic</th><th>% correct</th><th class="pb"></th></tr></thead><tbody>${rows.map(o=>`<tr><td>${E(tn.get(o.t.id)||o.t.name_en)}</td><td><b>${o.avg}%</b></td><td class="pb"><span style="width:${o.avg}%;background:${o.avg<40?'#c0392b':o.avg<70?'#e0a526':'#1a9b4b'}"></span></td></tr>`).join('')}</tbody></table></div>`);

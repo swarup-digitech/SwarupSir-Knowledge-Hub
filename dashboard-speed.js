@@ -61,7 +61,7 @@ if(typeof _fetch==='function')window.fetch=function(){
   const stub=function(){
     const args=arguments;
     if(!loading)loading=new Promise((ok,no)=>{
-      const sc=document.createElement('script');sc.src='school-previous-knowledge.js?v=11';
+      const sc=document.createElement('script');sc.src='school-previous-knowledge.js?v=12';
       sc.onload=ok;sc.onerror=()=>{loading=null;no(new Error('Could not load the Previous-knowledge Test. Check your internet connection and try again.'))};
       document.head.appendChild(sc);
     });

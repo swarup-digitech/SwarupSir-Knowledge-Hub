@@ -145,3 +145,10 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - Question bank: new value "Remedial" for Use In. Remedial questions are not used in ordinary papers or practice sheets.
 - Remedial OMR results are matched by Roll No and marked with the student's own key. Answers can also be typed.
 - Files: school-previous-knowledge.js (v=11), dashboard-speed.js (v=5), teacher-dashboard.html (version number only), sql/Previous_Knowledge_Test_upgrade_v4.sql (new; replaces v3).
+
+## V76 - Calculation Skills Test (timed), kept separate
+- FIRST run `sql/Previous_Knowledge_Test_upgrade_v5.sql` once in Supabase > SQL Editor, then upload the program files. It includes versions 3 and 4 and is safe to run again.
+- The Previous-knowledge Test screen has two buttons at the top: "Previous knowledge" and "Calculation skills (timed)". Each has its own question bank, papers, OMR upload, report cards, class analysis and student analysis.
+- Question bank Excel has a new optional column "Test Type" (Previous knowledge / Calculation skills). Empty means Previous knowledge. Old papers stay under Previous knowledge.
+- Calculation skills: report cards and analysis also show Attempted and Accuracy; the remedial test prints a time at the same speed as the first test.
+- Files: school-previous-knowledge.js (v=12), dashboard-speed.js (v=6), teacher-dashboard.html (version number only), sql/Previous_Knowledge_Test_upgrade_v5.sql (new; replaces v4).
