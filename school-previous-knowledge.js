@@ -386,18 +386,23 @@ const bankClasses=()=>[...new Set(B.topics.map(r=>r.class_level))].sort();
 const topicOf=(cls,name,part)=>{const l=B.topics.filter(t=>t.class_level===cls&&nk(t.name_en)===nk(name));return l.find(t=>nk(t.part)===nk(part))||l[0]};
 const partAs=(cls,part)=>B.topics.find(t=>t.class_level===cls&&nk(t.part)===nk(part)&&t.part_as)?.part_as||'';
 
+/* questions of the chosen Use, topic by topic and in the order of Question ID */
+const shownRows=()=>{const at=r=>topicOf(r.class_level,r.topic,r.part)?.sort??1e9;return B.rows.filter(r=>!B.use||(B.use==='none'?!r.use_in:r.use_in===B.use)).sort((a,b)=>at(a)-at(b)||nk(a.question_id||'~').localeCompare(nk(b.question_id||'~'),undefined,{numeric:true}))};
+window.pkFind=function(v){const k=nk(v);let n=0;document.querySelectorAll('#pkList tr').forEach(tr=>{const ok=!k||nk(tr.dataset.f).includes(k);tr.style.display=ok?'':'none';if(ok)n++});$('pkFn').textContent=k?`${n} found`:''};
 async function tabBank(){
   try{B.cls=await loadBank(B.cls)}catch(e){return fail(e,'Could not load the question bank')}
   B.up=null;const cl=bankClasses(),all=B.rows,n=u=>all.filter(r=>(r.use_in||'')===u).length;
-  const rows=all.filter(r=>!B.use||(B.use==='none'?!r.use_in:r.use_in===B.use)),parts=partsOf(B.cls);
+  const rows=shownRows(),parts=partsOf(B.cls);
   const opt=(v,t)=>`<option value="${v}" ${v===B.use?'selected':''}>${t}</option>`;
   $('pkBody').innerHTML=`<div class="card"><h3 style="margin-top:0">Upload questions</h3><p class="small muted">One question in each row. Picture names in the Excel must be the same as the files in the images zip. A question that is already saved is updated, not added again. A question without a saved copy is added as new.</p>
   <div class="actions"><button class="secondary" onclick="pkTemplate()">⬇ Excel template</button></div>
   <label>New or changed pictures (one .zip, or select many pictures). Not needed for pictures that are already saved.</label><input type="file" id="pkBi" accept=".zip,image/*" multiple onchange="pkBankCheck()"><label>Questions (Excel)</label><input type="file" id="pkBx" accept=".xlsx,.xls,.zip" onchange="pkBankCheck()"><div id="pkBp" style="margin-top:10px"></div></div>
   <div class="card"><h3 style="margin-top:0">Saved questions</h3>${cl.length?`<div class="grid"><div><label>Class</label><select onchange="pkBankClass(this.value)">${cl.map(c=>`<option ${c===B.cls?'selected':''}>${E(c)}</option>`).join('')}</select></div><div><label>Use</label><select onchange="pkBankUse(this.value)">${opt('','All')}${USES.map(u=>opt(u,`${u} (${n(u)})`)).join('')}${n('')?opt('none',`Not marked (${n('')})`):''}</select></div></div>
   <p><b>${all.length}</b> questions — ${parts.map(p=>`${E(p.part)}: ${p.rows.length}`).join(' · ')}</p>
-  ${rows.length?`<div class="success" style="margin-bottom:10px"><b>Edit in Excel:</b> download, change or add rows, save, and upload the Excel above.<div class="actions" style="margin-top:6px"><button id="pkDz" onclick="pkBankDownload(true)">⬇ Download ${rows.length} questions with pictures (.zip)</button><button class="secondary" onclick="pkBankDownload(false)">⬇ Excel only</button><span id="pkDm" class="small"></span></div></div>`:''}
-  <div style="overflow:auto;max-height:420px"><table><thead><tr><th>ID</th><th>Question</th><th>Part / Topic</th><th>Use / Level</th><th>Answer</th><th></th></tr></thead><tbody>${rows.map(q=>`<tr><td>${E(q.question_id||'—')}</td><td>${math(q.question_en||q.question_as)}${q.has_image?`<br><span id="pkPic_${q.id}"><button class="secondary" onclick="pkPic('${q.id}')">🖼 Show figure</button></span>`:''}</td><td>${E(q.part)}<br><span class="muted">${E(q.topic)}${q.skill?' · '+E(q.skill):''}</span></td><td>${E(q.use_in||'—')}<br><span class="muted">${E(q.level||'')}</span></td><td>${q.answer}</td><td><button class="danger" onclick="pkBankDelete('${q.id}')">✕</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">No question yet.</div>'}</div>`;
+  ${rows.length?`<div class="success" style="margin-bottom:10px"><b>Edit in Excel:</b> download, change or add rows, save, and upload the Excel above.<div class="actions" style="margin-top:6px"><button id="pkDz" onclick="pkBankDownload(true)">⬇ Download ${rows.length} questions with pictures (.zip)</button><button class="secondary" onclick="pkBankDownload(false)">⬇ Excel only</button><span id="pkDm" class="small"></span></div></div>
+  <div class="notice" style="margin-bottom:10px"><b>Check the questions:</b> a PDF with every question, its options, correct answer, topic, skill, use and level, and a line for your notes.<div class="actions" style="margin-top:6px"><button onclick="pkCheck()">🖨 Checking copy (PDF)</button></div></div>
+  <div class="actions" style="align-items:center;margin-bottom:8px"><input placeholder="Find by Question ID or words, for example VIII-PA-18" style="max-width:420px" oninput="pkFind(this.value)"><span id="pkFn" class="small"></span></div>`:''}
+  <div style="overflow:auto;max-height:420px"><table><thead><tr><th>ID</th><th>Question</th><th>Part / Topic</th><th>Use / Level</th><th>Answer</th><th></th></tr></thead><tbody id="pkList">${rows.map(q=>`<tr data-f="${E([q.question_id,q.question_en,q.question_as,q.topic,q.skill].join(' '))}"><td>${E(q.question_id||'—')}</td><td>${math(q.question_en||q.question_as)}${q.has_image?`<br><span id="pkPic_${q.id}"><button class="secondary" onclick="pkPic('${q.id}')">🖼 Show figure</button></span>`:''}</td><td>${E(q.part)}<br><span class="muted">${E(q.topic)}${q.skill?' · '+E(q.skill):''}</span></td><td>${E(q.use_in||'—')}<br><span class="muted">${E(q.level||'')}</span></td><td>${q.answer}</td><td><button class="danger" onclick="pkBankDelete('${q.id}')">✕</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">No question yet.</div>'}</div>`;
   typeset($('pkBody'));
 }
 const USES=['Pre-test','Post-test','Practice','Remedial'];
@@ -416,6 +421,42 @@ window.pkTemplate=async function(){
   XLSX.utils.book_append_sheet(wb,XLSX.utils.aoa_to_sheet([THEAD,['IX','A. Numbers and arithmetic','ক-শাখা: সংখ্যা আৰু পাটীগণিত','Roots and exponents','মূল আৰু ঘাত','Number Systems','Finding squares, cubes and roots.','২০ লৈকে বৰ্গ আৰু ঘন মনত ৰাখা।']]),'Topics');
   XLSX.writeFile(wb,'PK_Question_Template.xlsx');
 };
+/* ---------- checking copy: every question with its answer, for the teacher to check ---------- */
+window.pkCheck=function(){
+  $('pkDiscDlg')?.remove();const rows=shownRows(),d=document.createElement('div'),tops=[...new Map(rows.map(r=>[nk(r.part)+'|'+nk(r.topic),r])).entries()];
+  d.id='pkDiscDlg';d.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+  const tick=(id,l)=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input id="${id}" type="checkbox" style="width:auto" checked> ${l}</label>`;
+  d.innerHTML=`<div class="card" style="max-width:520px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2 style="margin-top:0">🖨 Checking copy</h2><p class="small muted" style="margin-top:0">${S.sec}, Class ${E(B.cls)}, Use: ${B.use==='none'?'Not marked':B.use||'All'} (${rows.length} questions). For the teacher only: it shows the answers.</p>
+  <label>Topic</label><select id="ckT"><option value="">All topics (${rows.length})</option>${tops.map(([k,r])=>`<option value="${E(k)}">${E(r.topic)} (${rows.filter(x=>nk(x.part)+'|'+nk(x.topic)===k).length})</option>`).join('')}</select>
+  <label>Language</label><select id="ckL"><option value="both">English and Assamese, side by side</option><option value="en">English</option><option value="as">Assamese</option></select>
+  <div style="margin-top:6px">${tick('ckS','Show the solution')}${tick('ckM','Show the likely mistake beside each wrong option')}${tick('ckN','Give a line for notes')}</div>
+  <div class="actions" style="margin-top:14px"><button id="ckGo" onclick="pkCheckGo()">🖨 Print / PDF</button><button class="secondary" onclick="document.getElementById('pkDiscDlg').remove()">Cancel</button></div><div id="ckMsg" class="small"></div></div>`;
+  document.body.appendChild(d);
+};
+const CK_CSS='#qbPrintStage{font-size:12.5px;line-height:1.38;color:#111}#qbPrintStage *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}#qbPrintStage h1{font-size:21px;margin:0;text-align:center}#qbPrintStage .cks{text-align:center;margin:2px 0 10px}#qbPrintStage .ckt{width:100%;border-collapse:collapse;margin:8px 0}#qbPrintStage .ckt th,#qbPrintStage .ckt td{border:1px solid #94a3b8;padding:3px 7px;text-align:left}#qbPrintStage .ckt th{background:#e2e8f0}#qbPrintStage .ckt .n{text-align:right}#qbPrintStage .ckh{font-size:16px;font-weight:700;color:#fff;background:#123a63;padding:5px 10px;border-radius:6px;margin:14px 0 8px;break-after:avoid;page-break-after:avoid}#qbPrintStage .ckh.np{break-before:page;page-break-before:always;margin-top:0}#qbPrintStage .ckq{border:1px solid #94a3b8;border-radius:6px;margin:0 0 9px;break-inside:avoid;page-break-inside:avoid;overflow:hidden}#qbPrintStage .ckb{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;background:#eaf1f8;border-bottom:1px solid #94a3b8;padding:4px 9px}#qbPrintStage .ckb .id{font-size:14px;font-weight:700}#qbPrintStage .ckb .an{margin-left:auto;font-weight:700;color:#166534}#qbPrintStage .ckg{display:grid;gap:0}#qbPrintStage .ckg.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#qbPrintStage .ckg>div{padding:6px 9px}#qbPrintStage .ckg.two>div+div{border-left:1px solid #cbd5e1}#qbPrintStage .cko{padding:1px 5px;border-radius:4px}#qbPrintStage .cko.ok{background:#dcfce7;font-weight:700}#qbPrintStage .cko i{font-style:normal;color:#92400e;font-size:11px;font-weight:400}#qbPrintStage .ckx{margin-top:4px;padding-top:3px;border-top:1px dashed #cbd5e1}#qbPrintStage .ckn{border-top:1px solid #cbd5e1;padding:5px 9px 7px;display:flex;gap:14px}#qbPrintStage .ckn span:last-child{flex:1;border-bottom:1px solid #64748b}#qbPrintStage .ckq img{max-width:75%;max-height:3.4cm;display:block;margin:4px 0}@page{size:A4;margin:11mm}';
+function checkHtml(rows,o){
+  const langs=o.lang==='both'?['en','as']:[o.lang],tops=new Map();rows.forEach(r=>{const k=nk(r.part)+'|'+nk(r.topic);if(!tops.has(k))tops.set(k,[]);tops.get(k).push(r)});
+  const side=(q,g)=>{const x=g==='as',text=x?q.question_as:q.question_en,op=x?q.options_as:q.options_en,mi=(x?q.mistakes_as:q.mistakes_en)||[],so=x?q.solution_as:q.solution_en,img=x?(q.image_as||q.image_en):(q.image_en||q.image_as),lt=x?PP.as.o:L;
+    if(!clean(text))return `<div><i>${x?'No Assamese question':'No English question'}</i></div>`;
+    return `<div><b>${math(text)}</b>${img&&/^(data:|https?:)/.test(img)?`<img src="${E(img)}" alt="">`:''}${L.map((l,i)=>`<div class="cko${l===q.answer?' ok':''}">(${lt[i]}) ${math(op?.[i]||'—')}${l===q.answer?' ✓':o.mis&&clean(mi[i])?` <i>— ${math(mi[i])}</i>`:''}</div>`).join('')}${o.sol?`<div class="ckx"><b>${x?'সমাধান':'Solution'}:</b> ${clean(so)?math(so):'—'}</div>`:''}</div>`};
+  const n=(l,f,v)=>l.filter(q=>(q[f]||'')===v).length,uses=[...USES,...(n(rows,'use_in','')?['']:[])],lv=Object.keys(LV);
+  const line=(name,l,b)=>`<tr${b?' style="font-weight:700"':''}><td>${name}</td>${uses.map(u=>`<td class="n">${n(l,'use_in',u)}</td>`).join('')}${lv.map(v=>`<td class="n">${n(l,'level',v)}</td>`).join('')}<td class="n"><b>${l.length}</b></td></tr>`;
+  let no=0;return `<h1>Swarup Sir's Knowledge Hub</h1><div class="cks"><b>${S.sec==='Calculation skills'?'Calculation Skills':'Previous-knowledge Test'} — Checking copy of the question bank</b><br>Class ${E(B.cls)} · ${rows.length} questions · ${fmtDate(new Date().toISOString())} · For the teacher only</div>
+  <table class="ckt"><thead><tr><th>Topic</th>${uses.map(u=>`<th class="n">${u||'Not marked'}</th>`).join('')}${lv.map(v=>`<th class="n">${v}</th>`).join('')}<th class="n">Total</th></tr></thead><tbody>${[...tops.values()].map(l=>line(E(l[0].topic),l)).join('')}${tops.size>1?line('Total',rows,true):''}</tbody></table>
+  <div>The correct option is green with ✓.${o.mis?' The words after a wrong option show the likely mistake behind it.':''} Note the <b>Question ID</b> (for example ${E(rows[0].question_id||'VIII-WN-01')}) of a question that needs a change.</div>
+  ${[...tops.values()].map((l,ti)=>`<h2 class="ckh${ti?' np':''}">${E(l[0].topic)}${partTopicAs(l[0])} <span style="font-weight:400;font-size:12.5px">— ${E(l[0].part)}, ${l.length} questions</span></h2>${l.map(q=>{no++;return `<div class="ckq"><div class="ckb"><span>${no}.</span><span class="id">${E(q.question_id||'No ID')}</span><span>${E(q.skill||q.topic)}</span><span><b>${E(q.use_in||'Not marked')}</b></span><span>${E(q.level||'No level')}</span><span class="an">Answer: ${E(q.answer)}</span></div><div class="ckg${langs.length>1?' two':''}">${langs.map(g=>side(q,g)).join('')}</div>${o.note?'<div class="ckn"><span>☐ Correct</span><span>☐ Change:</span><span></span></div>':''}</div>`}).join('')}`).join('')}`;
+}
+const partTopicAs=q=>{const a=topicOf(q.class_level,q.topic,q.part)?.name_as;return a&&a!==q.topic?' · '+E(a):''};
+window.pkCheckGo=async function(){
+  const o={lang:$('ckL').value,sol:$('ckS').checked,mis:$('ckM').checked,note:$('ckN').checked},t=$('ckT').value,msg=m=>{if($('ckMsg'))$('ckMsg').textContent=m};$('ckGo').disabled=true;
+  try{
+    const rows=shownRows().filter(r=>!t||nk(r.part)+'|'+nk(r.topic)===t),p=rows.filter(r=>r.has_image);if(!rows.length){msg('No question to print.');return}
+    for(let i=0;i<p.length;i+=20){msg(`Getting pictures ${Math.min(i+20,p.length)} of ${p.length}…`);await pics(p.slice(i,i+20))}
+    msg('Making the pages… A large file can take a minute.');await new Promise(r=>setTimeout(r,50));const html=checkHtml(rows,o);$('pkDiscDlg').remove();
+    await qbOpenPrintWindow(`${isCalc()?'Calculation Skills':'PK'} Class ${B.cls} Checking copy${t?' '+rows[0].topic:''}`,html,CK_CSS);
+  }catch(e){fail(e,'Could not make the checking copy')}finally{if($('ckGo'))$('ckGo').disabled=false}
+};
+
 /* ---------- download, edit and upload again ---------- */
 /* \\( … \\) is shown as $ … $ in Excel, as in the upload format */
 const untex=v=>{const s=String(v??'');return s.includes('$')?s:s.replace(/\\\(([\s\S]+?)\\\)/g,(_,m)=>'$'+m+'$')};
@@ -427,7 +468,7 @@ window.pkBankDownload=async function(withPics){
   const msg=t=>{if($('pkDm'))$('pkDm').textContent=t},btn=$('pkDz');if(btn)btn.disabled=true;
   try{
     if(!window.XLSX)await skhLib('xlsx');if(withPics)await zipLib();
-    const at=r=>topicOf(r.class_level,r.topic,r.part)?.sort??1e9,rows=B.rows.filter(r=>!B.use||(B.use==='none'?!r.use_in:r.use_in===B.use)).sort((a,b)=>at(a)-at(b)||nk(a.question_id||'~').localeCompare(nk(b.question_id||'~'),undefined,{numeric:true}));
+    const rows=shownRows();
     const withP=rows.filter(r=>r.has_image);
     for(let i=0;i<withP.length;i+=20){msg(`Getting pictures ${Math.min(i+20,withP.length)} of ${withP.length}…`);await pics(withP.slice(i,i+20))}
     msg('Making the file…');const files=new Map(),lost=[];

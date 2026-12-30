@@ -161,3 +161,9 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - Before saving, the screen shows how many questions are new, changed and unchanged. Only new and changed questions are saved. A row deleted in the Excel is not deleted from the bank.
 - "Skip questions used in earlier papers" now also recognises an edited question by its Question ID.
 - Files: school-previous-knowledge.js (v=13), dashboard-speed.js (v=7), teacher-dashboard.html (version number only).
+
+## V78 - Previous-knowledge Test: checking copy (PDF)
+- No new SQL.
+- 1. Question bank > "Checking copy (PDF)": every question with options, correct answer, topic, skill, use, level, solution, likely mistakes and a line for notes; English and Assamese side by side. Choose the Class and Use on the screen, and a topic in the window.
+- The list of saved questions is now in the order of topic and Question ID, with a search box.
+- Files: school-previous-knowledge.js (v=14), dashboard-speed.js (v=8), teacher-dashboard.html (version number only).
