@@ -400,9 +400,10 @@ async function tabBank(){
   <div class="card"><h3 style="margin-top:0">Saved questions</h3>${cl.length?`<div class="grid"><div><label>Class</label><select onchange="pkBankClass(this.value)">${cl.map(c=>`<option ${c===B.cls?'selected':''}>${E(c)}</option>`).join('')}</select></div><div><label>Use</label><select onchange="pkBankUse(this.value)">${opt('','All')}${USES.map(u=>opt(u,`${u} (${n(u)})`)).join('')}${n('')?opt('none',`Not marked (${n('')})`):''}</select></div></div>
   <p><b>${all.length}</b> questions — ${parts.map(p=>`${E(p.part)}: ${p.rows.length}`).join(' · ')}</p>
   ${rows.length?`<div class="success" style="margin-bottom:10px"><b>Edit in Excel:</b> download, change or add rows, save, and upload the Excel above.<div class="actions" style="margin-top:6px"><button id="pkDz" onclick="pkBankDownload(true)">⬇ Download ${rows.length} questions with pictures (.zip)</button><button class="secondary" onclick="pkBankDownload(false)">⬇ Excel only</button><span id="pkDm" class="small"></span></div></div>
-  <div class="notice" style="margin-bottom:10px"><b>Check the questions:</b> a PDF with every question, its options, correct answer, topic, skill, use and level, and a line for your notes.<div class="actions" style="margin-top:6px"><button onclick="pkCheck()">🖨 Checking copy (PDF)</button></div></div>
+  <div class="notice" style="margin-bottom:10px"><b>Check and correct the questions:</b> every question with its options, correct answer, topic, skill, use and level.<div class="actions" style="margin-top:6px"><button onclick="pkCheck('word')">⬇ Correction copy (Word)</button><button class="secondary" onclick="pkCheck('pdf')">🖨 Checking copy (PDF)</button></div>
+  <label style="margin-top:8px">Corrected Word file: type your corrections in the Word copy, save it, and upload it here</label><input type="file" id="pkWf" accept=".docx" onchange="pkWordRead(this)"><div id="pkWm" class="small"></div></div>
   <div class="actions" style="align-items:center;margin-bottom:8px"><input placeholder="Find by Question ID or words, for example VIII-PA-18" style="max-width:420px" oninput="pkFind(this.value)"><span id="pkFn" class="small"></span></div>`:''}
-  <div style="overflow:auto;max-height:420px"><table><thead><tr><th>ID</th><th>Question</th><th>Part / Topic</th><th>Use / Level</th><th>Answer</th><th></th></tr></thead><tbody id="pkList">${rows.map(q=>`<tr data-f="${E([q.question_id,q.question_en,q.question_as,q.topic,q.skill].join(' '))}"><td>${E(q.question_id||'—')}</td><td>${math(q.question_en||q.question_as)}${q.has_image?`<br><span id="pkPic_${q.id}"><button class="secondary" onclick="pkPic('${q.id}')">🖼 Show figure</button></span>`:''}</td><td>${E(q.part)}<br><span class="muted">${E(q.topic)}${q.skill?' · '+E(q.skill):''}</span></td><td>${E(q.use_in||'—')}<br><span class="muted">${E(q.level||'')}</span></td><td>${q.answer}</td><td><button class="danger" onclick="pkBankDelete('${q.id}')">✕</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">No question yet.</div>'}</div>`;
+  <div style="overflow:auto;max-height:420px"><table><thead><tr><th>ID</th><th>Question</th><th>Part / Topic</th><th>Use / Level</th><th>Answer</th><th></th></tr></thead><tbody id="pkList">${rows.map(q=>`<tr data-f="${E([q.question_id,q.question_en,q.question_as,q.topic,q.skill].join(' '))}"><td>${E(q.question_id||'—')}</td><td>${math(q.question_en||q.question_as)}${q.has_image?`<br><span id="pkPic_${q.id}"><button class="secondary" onclick="pkPic('${q.id}')">🖼 Show figure</button></span>`:''}</td><td>${E(q.part)}<br><span class="muted">${E(q.topic)}${q.skill?' · '+E(q.skill):''}</span></td><td>${E(q.use_in||'—')}<br><span class="muted">${E(q.level||'')}</span></td><td>${q.answer}</td><td style="white-space:nowrap"><button class="secondary" title="Edit" onclick="pkEdit('${q.id}')">✎</button> <button class="danger" title="Delete" onclick="pkBankDelete('${q.id}')">✕</button></td></tr>`).join('')}</tbody></table></div>`:'<div class="muted">No question yet.</div>'}</div>`;
   typeset($('pkBody'));
 }
 const USES=['Pre-test','Post-test','Practice','Remedial'];
@@ -422,15 +423,15 @@ window.pkTemplate=async function(){
   XLSX.writeFile(wb,'PK_Question_Template.xlsx');
 };
 /* ---------- checking copy: every question with its answer, for the teacher to check ---------- */
-window.pkCheck=function(){
+window.pkCheck=function(mode='pdf'){const word=mode==='word';
   $('pkDiscDlg')?.remove();const rows=shownRows(),d=document.createElement('div'),tops=[...new Map(rows.map(r=>[nk(r.part)+'|'+nk(r.topic),r])).entries()];
   d.id='pkDiscDlg';d.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
   const tick=(id,l)=>`<label style="display:flex;gap:8px;align-items:center;margin:4px 0"><input id="${id}" type="checkbox" style="width:auto" checked> ${l}</label>`;
-  d.innerHTML=`<div class="card" style="max-width:520px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2 style="margin-top:0">🖨 Checking copy</h2><p class="small muted" style="margin-top:0">${S.sec}, Class ${E(B.cls)}, Use: ${B.use==='none'?'Not marked':B.use||'All'} (${rows.length} questions). For the teacher only: it shows the answers.</p>
+  d.innerHTML=`<div class="card" style="max-width:520px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2 style="margin-top:0">${word?'⬇ Correction copy (Word)':'🖨 Checking copy (PDF)'}</h2><p class="small muted" style="margin-top:0">${S.sec}, Class ${E(B.cls)}, Use: ${B.use==='none'?'Not marked':B.use||'All'} (${rows.length} questions). For the teacher only: it shows the answers.</p>
   <label>Topic</label><select id="ckT"><option value="">All topics (${rows.length})</option>${tops.map(([k,r])=>`<option value="${E(k)}">${E(r.topic)} (${rows.filter(x=>nk(x.part)+'|'+nk(x.topic)===k).length})</option>`).join('')}</select>
   <label>Language</label><select id="ckL"><option value="both">English and Assamese, side by side</option><option value="en">English</option><option value="as">Assamese</option></select>
-  <div style="margin-top:6px">${tick('ckS','Show the solution')}${tick('ckM','Show the likely mistake beside each wrong option')}${tick('ckN','Give a line for notes')}</div>
-  <div class="actions" style="margin-top:14px"><button id="ckGo" onclick="pkCheckGo()">🖨 Print / PDF</button><button class="secondary" onclick="document.getElementById('pkDiscDlg').remove()">Cancel</button></div><div id="ckMsg" class="small"></div></div>`;
+  <div style="margin-top:6px">${tick('ckS','Show the solution')}${tick('ckM','Show the likely mistake beside each wrong option')}${word?'':tick('ckN','Give a line for notes')}</div>
+  <div class="actions" style="margin-top:14px"><button id="ckGo" onclick="pkCheckGo('${mode}')">${word?'⬇ Download Word file':'🖨 Print / PDF'}</button><button class="secondary" onclick="document.getElementById('pkDiscDlg').remove()">Cancel</button></div><div id="ckMsg" class="small"></div></div>`;
   document.body.appendChild(d);
 };
 const CK_CSS='#qbPrintStage{font-size:12.5px;line-height:1.38;color:#111}#qbPrintStage *{box-sizing:border-box;-webkit-print-color-adjust:exact;print-color-adjust:exact}#qbPrintStage h1{font-size:21px;margin:0;text-align:center}#qbPrintStage .cks{text-align:center;margin:2px 0 10px}#qbPrintStage .ckt{width:100%;border-collapse:collapse;margin:8px 0}#qbPrintStage .ckt th,#qbPrintStage .ckt td{border:1px solid #94a3b8;padding:3px 7px;text-align:left}#qbPrintStage .ckt th{background:#e2e8f0}#qbPrintStage .ckt .n{text-align:right}#qbPrintStage .ckh{font-size:16px;font-weight:700;color:#fff;background:#123a63;padding:5px 10px;border-radius:6px;margin:14px 0 8px;break-after:avoid;page-break-after:avoid}#qbPrintStage .ckh.np{break-before:page;page-break-before:always;margin-top:0}#qbPrintStage .ckq{border:1px solid #94a3b8;border-radius:6px;margin:0 0 9px;break-inside:avoid;page-break-inside:avoid;overflow:hidden}#qbPrintStage .ckb{display:flex;flex-wrap:wrap;gap:2px 14px;align-items:baseline;background:#eaf1f8;border-bottom:1px solid #94a3b8;padding:4px 9px}#qbPrintStage .ckb .id{font-size:14px;font-weight:700}#qbPrintStage .ckb .an{margin-left:auto;font-weight:700;color:#166534}#qbPrintStage .ckg{display:grid;gap:0}#qbPrintStage .ckg.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}#qbPrintStage .ckg>div{padding:6px 9px}#qbPrintStage .ckg.two>div+div{border-left:1px solid #cbd5e1}#qbPrintStage .cko{padding:1px 5px;border-radius:4px}#qbPrintStage .cko.ok{background:#dcfce7;font-weight:700}#qbPrintStage .cko i{font-style:normal;color:#92400e;font-size:11px;font-weight:400}#qbPrintStage .ckx{margin-top:4px;padding-top:3px;border-top:1px dashed #cbd5e1}#qbPrintStage .ckn{border-top:1px solid #cbd5e1;padding:5px 9px 7px;display:flex;gap:14px}#qbPrintStage .ckn span:last-child{flex:1;border-bottom:1px solid #64748b}#qbPrintStage .ckq img{max-width:75%;max-height:3.4cm;display:block;margin:4px 0}@page{size:A4;margin:11mm}';
@@ -447,14 +448,224 @@ function checkHtml(rows,o){
   ${[...tops.values()].map((l,ti)=>`<h2 class="ckh${ti?' np':''}">${E(l[0].topic)}${partTopicAs(l[0])} <span style="font-weight:400;font-size:12.5px">— ${E(l[0].part)}, ${l.length} questions</span></h2>${l.map(q=>{no++;return `<div class="ckq"><div class="ckb"><span>${no}.</span><span class="id">${E(q.question_id||'No ID')}</span><span>${E(q.skill||q.topic)}</span><span><b>${E(q.use_in||'Not marked')}</b></span><span>${E(q.level||'No level')}</span><span class="an">Answer: ${E(q.answer)}</span></div><div class="ckg${langs.length>1?' two':''}">${langs.map(g=>side(q,g)).join('')}</div>${o.note?'<div class="ckn"><span>☐ Correct</span><span>☐ Change:</span><span></span></div>':''}</div>`}).join('')}`).join('')}`;
 }
 const partTopicAs=q=>{const a=topicOf(q.class_level,q.topic,q.part)?.name_as;return a&&a!==q.topic?' · '+E(a):''};
-window.pkCheckGo=async function(){
-  const o={lang:$('ckL').value,sol:$('ckS').checked,mis:$('ckM').checked,note:$('ckN').checked},t=$('ckT').value,msg=m=>{if($('ckMsg'))$('ckMsg').textContent=m};$('ckGo').disabled=true;
+window.pkCheckGo=async function(mode='pdf'){
+  const o={lang:$('ckL').value,sol:$('ckS').checked,mis:$('ckM').checked,note:!!$('ckN')?.checked},t=$('ckT').value,msg=m=>{if($('ckMsg'))$('ckMsg').textContent=m};$('ckGo').disabled=true;
   try{
     const rows=shownRows().filter(r=>!t||nk(r.part)+'|'+nk(r.topic)===t),p=rows.filter(r=>r.has_image);if(!rows.length){msg('No question to print.');return}
     for(let i=0;i<p.length;i+=20){msg(`Getting pictures ${Math.min(i+20,p.length)} of ${p.length}…`);await pics(p.slice(i,i+20))}
-    msg('Making the pages… A large file can take a minute.');await new Promise(r=>setTimeout(r,50));const html=checkHtml(rows,o);$('pkDiscDlg').remove();
+    msg('Making the pages… A large file can take a minute.');await new Promise(r=>setTimeout(r,50));
+    if(mode==='word'){await zipLib();const blob=await wordFile(rows,o),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=`${isCalc()?'Calculation_Skills':'PK'}_Class_${B.cls}${B.use?'_'+(B.use==='none'?'Not_marked':B.use):''}${t?'_'+rows[0].topic:''}_Correction_Copy.docx`.replace(/[^A-Za-z0-9_.-]+/g,'_');document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),20000);$('pkDiscDlg').remove();say(`Word file made with ${rows.length} questions.`);return}
+    const html=checkHtml(rows,o);$('pkDiscDlg').remove();
     await qbOpenPrintWindow(`${isCalc()?'Calculation Skills':'PK'} Class ${B.cls} Checking copy${t?' '+rows[0].topic:''}`,html,CK_CSS);
   }catch(e){fail(e,'Could not make the checking copy')}finally{if($('ckGo'))$('ckGo').disabled=false}
+};
+
+/* ---------- correction copy in MS Word: download, type the corrections, upload it again ---------- */
+const xe=s=>String(s??'').replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g,'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+/* LaTeX used in the questions <-> Word equations. What is not known stays as $…$ text. */
+const MSYM={times:'×',div:'÷',cdot:'·',pm:'±',le:'≤',leq:'≤',ge:'≥',geq:'≥',ne:'≠',neq:'≠',approx:'≈',pi:'π',theta:'θ',alpha:'α',beta:'β',gamma:'γ',angle:'∠',triangle:'△',circ:'°',degree:'°',parallel:'∥',perp:'⊥',therefore:'∴',because:'∵',rightarrow:'→',to:'→',infty:'∞',ldots:'…',dots:'…',cdots:'⋯','%':'%','{':'{','}':'}',',':' ',';':' ','!':'',' ':' ',quad:'  '},MBACK=Object.fromEntries(Object.entries(MSYM).filter(([k,v])=>/^[a-z]+$/.test(k)&&v.trim()&&!/^(leq|geq|neq|degree|to|dots)$/.test(k)).map(([k,v])=>[v,'\\'+k+' ']));
+function texOmml(src){
+  let i=0;const s=src,run=t=>`<m:r><w:rPr><w:rFonts w:ascii="Cambria Math" w:hAnsi="Cambria Math"/></w:rPr><m:t xml:space="preserve">${xe(t)}</m:t></m:r>`;
+  const arg=()=>{while(s[i]===' ')i++;if(s[i]==='{'){i++;const r=seq('}');i++;return r}return atom()};
+  const atom=()=>{const c=s[i];if(c==='{')return arg();if(c==='\\'){const m=/^\\([a-zA-Z]+|.)\s*/.exec(s.slice(i));if(!m)throw 0;i+=m[0].length;const n=m[1];
+      if(/^[dt]?frac$/.test(n)){const a=arg(),b=arg();return `<m:f><m:num>${a}</m:num><m:den>${b}</m:den></m:f>`}
+      if(n==='sqrt'){let d='';if(s[i]==='['){i++;d=seq(']');i++}return `<m:rad>${d?'':'<m:radPr><m:degHide m:val="1"/></m:radPr>'}<m:deg>${d}</m:deg><m:e>${arg()}</m:e></m:rad>`}
+      if(/^(text|mathrm|mathbf)$/.test(n)){const m2=/^\{([^{}]*)\}/.exec(s.slice(i));if(!m2)throw 0;i+=m2[0].length;return run(m2[1])}
+      if(n==='left'||n==='right'){const c2=s[i++];return c2==='.'?'':run(c2)}
+      if(n in MSYM)return MSYM[n]?run(MSYM[n]):'';throw 0}
+    if(c==='}'||c===undefined)throw 0;const m=/^(\d[\d.,]*\d|.)/s.exec(s.slice(i));i+=m[0].length;return run(m[0])};
+  const seq=end=>{let o='';while(i<s.length&&s[i]!==end){let a=atom(),up='',dn='';while(s[i]==='^'||s[i]==='_'){const c=s[i++];if(c==='^')up=arg();else dn=arg()}
+      if(up&&dn)a=`<m:sSubSup><m:e>${a}</m:e><m:sub>${dn}</m:sub><m:sup>${up}</m:sup></m:sSubSup>`;else if(up)a=`<m:sSup><m:e>${a}</m:e><m:sup>${up}</m:sup></m:sSup>`;else if(dn)a=`<m:sSub><m:e>${a}</m:e><m:sub>${dn}</m:sub></m:sSub>`;o+=a}
+    if(end&&s[i]!==end)throw 0;return o};
+  try{return `<m:oMath>${seq('')}</m:oMath>`}catch(_){return null}
+}
+const kid=(e,n)=>[...e.children].find(c=>c.localName===n),kids=(e,n)=>[...e.children].filter(c=>c.localName===n);
+function ommlTex(e){
+  if(!e)return '';const all=x=>x?[...x.children].map(ommlTex).join(''):'',b=x=>{const t=all(x);return /^([a-zA-Z]|\d[\d.,]*)$/.test(t.trim())?t.trim():`{${t}}`};
+  switch(e.localName){
+    case 't':return [...e.textContent].map(c=>MBACK[c]||c).join('');
+    case 'r':return kids(e,'t').map(ommlTex).join('');
+    case 'f':return `\\dfrac{${all(kid(e,'num')).trim()}}{${all(kid(e,'den')).trim()}}`;
+    case 'sSup':return `${b(kid(e,'e'))}^{${all(kid(e,'sup')).trim()}}`;
+    case 'sSub':return `${b(kid(e,'e'))}_{${all(kid(e,'sub')).trim()}}`;
+    case 'sSubSup':return `${b(kid(e,'e'))}_{${all(kid(e,'sub')).trim()}}^{${all(kid(e,'sup')).trim()}}`;
+    case 'rad':{const d=all(kid(e,'deg')).trim();return `\\sqrt${d?`[${d}]`:''}{${all(kid(e,'e')).trim()}}`}
+    case 'd':return `(${all(kid(e,'e'))})`;
+    default:return /Pr$/.test(e.localName)?'':all(e)}
+}
+const WPR=(o={})=>`<w:rPr><w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Nirmala UI"/>${o.b?'<w:b/><w:bCs/>':''}${o.c?`<w:color w:val="${o.c}"/>`:''}<w:sz w:val="${o.s||22}"/><w:szCs w:val="${o.s||22}"/><w:lang w:val="en-IN" w:bidi="as-IN"/></w:rPr>`;
+const wt=(t,o)=>t===''||t==null?'':`<w:r>${WPR(o)}<w:t xml:space="preserve">${xe(t)}</w:t></w:r>`;
+const wrun=(t,o)=>untex(t).split(/\$([^$]+)\$/).map((p,i)=>i%2?(texOmml(p)??wt('$'+p+'$',o)):wt(p,o)).join('');
+const wpar=(x,o={})=>`<w:p><w:pPr>${o.keep===0?'':'<w:keepNext/>'}${o.fill?`<w:shd w:val="clear" w:color="auto" w:fill="${o.fill}"/>`:''}<w:spacing w:before="${o.b||0}" w:after="${o.a??40}"${o.thin?' w:line="160" w:lineRule="exact"':''}/></w:pPr>${x}</w:p>`;
+const wcell=(x,w,span,fill)=>`<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span>1?`<w:gridSpan w:val="${span}"/>`:''}${fill?`<w:shd w:val="clear" w:color="auto" w:fill="${fill}"/>`:''}</w:tcPr>${x}</w:tc>`,wrow=x=>`<w:tr><w:trPr><w:cantSplit/></w:trPr>${x}</w:tr>`;
+const wtable=(rows,cols)=>`<w:tbl><w:tblPr><w:tblW w:w="${cols.reduce((a,b)=>a+b)}" w:type="dxa"/><w:tblBorders>${['top','left','bottom','right','insideH','insideV'].map(s=>`<w:${s} w:val="single" w:sz="6" w:space="0" w:color="8FA3B8"/>`).join('')}</w:tblBorders><w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="50" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:bottom w:w="50" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tblCellMar></w:tblPr><w:tblGrid>${cols.map(c=>`<w:gridCol w:w="${c}"/>`).join('')}</w:tblGrid>${rows.join('')}</w:tbl>`;
+const WHINT={en:'Type the English correction here',as:'অসমীয়া শুদ্ধৰূপ ইয়াত লিখক'},WREMOVE='Remove this question';
+const wkey=q=>q.question_id&&q.question_id.length<=36&&!q.question_id.includes('|')?q.question_id:q.id;
+/* short mark of the saved text, to see later whether the question was changed in the bank after the Word file was made */
+const wmark=q=>{let h=2166136261;for(const c of JSON.stringify([q.question_en,q.question_as,q.options_en,q.options_as,q.answer,q.solution_en,q.solution_as].map(v=>v||''))){h=Math.imul(h^c.codePointAt(0),16777619)}return (h>>>0).toString(36)};
+const wside=(q,g,o,pic='')=>{const x=g==='as',lt=x?PP.as.o:L,op=(x?q.options_as:q.options_en)||[],mi=(x?q.mistakes_as:q.mistakes_en)||[],so=x?q.solution_as:q.solution_en;
+  return wpar(wrun(x?q.question_as:q.question_en,{b:1}),{a:60})+(pic?wpar(pic):'')+L.map((l,i)=>{const ok=l===q.answer;return wpar(wt(`(${lt[i]}) `,{b:ok})+wrun(op[i],{b:ok})+(ok?wt('  ✓',{b:1,c:'166534'}):o.mis&&clean(mi[i])?wt('  — ',{s:18,c:'92400E'})+wrun(mi[i],{s:18,c:'92400E'}):''),{fill:ok?'DCFCE7':'',a:20})}).join('')+(o.sol?wpar(wt((x?'সমাধান':'Solution')+': ',{b:1,s:20})+wrun(so,{s:20}),{b:60}):'')};
+async function wordFile(rows,o){
+  const W=9746,langs=o.lang==='both'?['en','as']:[o.lang],cols=langs.length>1?[W/2,W/2]:[W],media=new Map(),files=[];let n=1000;const nid=()=>++n;
+  const pic=async src=>{if(!src)return '';if(!media.has(src)){let m=null;try{const ex=/^data:image\/(png|jpe?g)/i.exec(src),im=new Image();await new Promise((r,j)=>{im.onload=r;im.onerror=j;im.src=src});if(ex){const k=files.length+1,name=`image${k}.${/png/i.test(ex[1])?'png':'jpg'}`;files.push([name,Uint8Array.from(atob(src.split(',')[1]),c=>c.charCodeAt(0))]);const s=Math.min(6.6/im.width,3.6/im.height)*360000;m={rid:'rIdP'+k,cx:Math.round(im.width*s),cy:Math.round(im.height*s)}}}catch(_){}media.set(src,m)}
+    const m=media.get(src);if(!m)return wt('[Figure: see it on the website]',{c:'B91C1C'});const i=nid();
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${m.cx}" cy="${m.cy}"/><wp:docPr id="${i}" name="Figure ${i}" descr="Figure of the question"/><a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic><pic:nvPicPr><pic:cNvPr id="${i}" name="fig"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${m.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${m.cx}" cy="${m.cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`};
+  const drop=(tag,name,list)=>`<w:sdt><w:sdtPr>${WPR({b:1,c:'9A3412'})}<w:alias w:val="${name}"/><w:tag w:val="${xe(tag)}"/><w:id w:val="${nid()}"/><w:dropDownList>${list.map(i=>`<w:listItem w:displayText="${i}" w:value="${i}"/>`).join('')}</w:dropDownList></w:sdtPr><w:sdtContent>${wt(list[0],{b:1,c:'9A3412'})}</w:sdtContent></w:sdt>`;
+  const box=(key,g)=>`<w:sdt><w:sdtPr><w:alias w:val="Correction"/><w:tag w:val="${xe(key)}|${g}"/><w:id w:val="${nid()}"/><w:showingPlcHdr/></w:sdtPr><w:sdtContent>${wpar(wt(WHINT[g],{c:'777777'}),{keep:0,b:30,a:160})}</w:sdtContent></w:sdt>`;
+  const tops=[...new Map(rows.map(r=>[nk(r.part)+'|'+nk(r.topic),r])).entries()],title=`${isCalc()?'Calculation Skills':'Previous-knowledge Test'}: Correction copy`,H=(t,a='')=>`<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:pageBreakBefore/></w:pPr>${a}<w:r><w:t xml:space="preserve">${xe(t)}</w:t></w:r></w:p>`,nameOf=r=>{const a=topicOf(r.class_level,r.topic,r.part)?.name_as;return r.topic+(a&&a!==r.topic?' · '+a:'')};
+  let b=wpar(wt(title,{b:1,s:36,c:'123A63'}),{a:60})+wpar(wt(`Class ${B.cls}  |  ${rows.length} questions  |  ${fmtDate(new Date().toISOString())}  |  For the teacher only`),{a:200})+wpar(wt('How to use this file',{b:1,s:26,c:'123A63'}),{a:80});
+  for(const t of ['1.  Read the question. If it is right, go to the next one.','2.  For a small change, correct the words directly in the question, option or solution.','3.  Or type the change in the yellow box below it. Start the line with the part to be changed, for example:','       Option B: 28 cm²','       Question: the full new sentence','       Solution: the full new solution','4.  You can also write any other note in the yellow box. The program will show it to you beside the question.','5.  To change a figure, paste the new picture in the yellow box.','6.  “Result” and “New correct answer” are lists. Click the word to choose. “'+WREMOVE+'” takes it out of the bank.','7.  Do not change the Question ID, the letters (A) (B) (C) (D), or the word “Solution:”.','8.  Save the file and upload it in “1. Question bank”. You will see every change before it is saved.'])b+=wpar(wt(t),{keep:0,a:/^ /.test(t)?30:80});
+  b+=wpar(wt('Topics (Ctrl + click to open)',{b:1,s:26,c:'123A63'}),{b:160,a:80})+wtable([wrow(wcell(wpar(wt('Topic',{b:1}),{a:0}),8246,1,'E3ECF5')+wcell(wpar(wt('Questions',{b:1}),{a:0}),1500,1,'E3ECF5')),...tops.map(([k,r],i)=>wrow(wcell(wpar(`<w:hyperlink w:anchor="topic${i}">${wt(nameOf(r),{c:'1D4ED8'})}</w:hyperlink>`,{a:0}),8246)+wcell(wpar(wt(rows.filter(x=>nk(x.part)+'|'+nk(x.topic)===k).length),{a:0}),1500)))],[8246,1500]);
+  let no=0;for(let i=0;i<tops.length;i++){const [k,r]=tops[i];b+=H(nameOf(r),`<w:bookmarkStart w:id="${i+1}" w:name="topic${i}"/><w:bookmarkEnd w:id="${i+1}"/>`);
+    for(const q of rows.filter(x=>nk(x.part)+'|'+nk(x.topic)===k)){no++;const key=wkey(q),sep='   |   ',side=[];
+      for(const g of langs)side.push(wcell(wside(q,g,o,await pic(g==='as'?q.image_as||q.image_en:q.image_en||q.image_as)),cols[0]));
+      b+=wtable([wrow(wcell(wpar(wt(`${no}.  `)+wt(q.question_id||'No ID',{b:1,s:24,c:'123A63'})+wt([ '',q.skill||q.topic,q.use_in||'Not marked',q.level||'No level',''].join(sep),{s:20})+wt('Answer: '+q.answer,{b:1,c:'166534'}),{a:20}),W,cols.length,'E3ECF5')),wrow(side.join('')),
+        wrow(wcell(wpar(wt('Result: ',{b:1})+drop(`${key}|Result|${wmark(q)}`,'Result',['Not checked','Correct','Change needed',WREMOVE])+wt('          New correct answer: ',{b:1})+drop(`${key}|New answer`,'New answer',['No change',...L]),{a:20}),W,cols.length,'FFF3D6')),
+        wrow(langs.map(g=>wcell(box(key,g),cols[0],1,'FFFBEB')).join(''))],cols)+wpar('',{keep:0,a:60,thin:1})}
+    if(i%2)await new Promise(r=>setTimeout(r))}
+  b+=H('Other notes')+wpar(wt('Write here anything that applies to many questions, for example an Assamese word to be changed everywhere.'),{a:100})+wtable([wrow(wcell(box('GENERAL','en'),W,1,'FFFBEB'))],[W])+wpar('',{keep:0});
+  const NS='xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:m="http://schemas.openxmlformats.org/officeDocument/2006/math" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"',XH='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n',OD='http://schemas.openxmlformats.org/officeDocument/2006/relationships/',CT='application/vnd.openxmlformats-officedocument.wordprocessingml.',PK='http://schemas.openxmlformats.org/package/2006/';
+  const font='<w:rFonts w:ascii="Arial" w:hAnsi="Arial" w:eastAsia="Arial" w:cs="Nirmala UI"/>',z=new JSZip(),add=(k,v,x)=>z.file(k,v,{createFolders:false,...x});
+  add('[Content_Types].xml',`${XH}<Types xmlns="${PK}content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="png" ContentType="image/png"/><Default Extension="jpg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="${CT}document.main+xml"/><Override PartName="/word/styles.xml" ContentType="${CT}styles+xml"/><Override PartName="/word/settings.xml" ContentType="${CT}settings+xml"/><Override PartName="/word/footer1.xml" ContentType="${CT}footer+xml"/></Types>`);
+  add('_rels/.rels',`${XH}<Relationships xmlns="${PK}relationships"><Relationship Id="rId1" Type="${OD}officeDocument" Target="word/document.xml"/></Relationships>`);
+  add('word/document.xml',`${XH}<w:document ${NS}><w:body>${b}<w:sectPr><w:footerReference w:type="default" r:id="rIdF"/><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="907" w:right="1077" w:bottom="907" w:left="1077" w:header="454" w:footer="454" w:gutter="0"/></w:sectPr></w:body></w:document>`);
+  add('word/_rels/document.xml.rels',`${XH}<Relationships xmlns="${PK}relationships"><Relationship Id="rIdS" Type="${OD}styles" Target="styles.xml"/><Relationship Id="rIdT" Type="${OD}settings" Target="settings.xml"/><Relationship Id="rIdF" Type="${OD}footer" Target="footer1.xml"/>${files.map(([f],i)=>`<Relationship Id="rIdP${i+1}" Type="${OD}image" Target="media/${f}"/>`).join('')}</Relationships>`);
+  add('word/styles.xml',`${XH}<w:styles ${NS}><w:docDefaults><w:rPrDefault><w:rPr>${font}<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-IN" w:eastAsia="en-US" w:bidi="as-IN"/></w:rPr></w:rPrDefault><w:pPrDefault/></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style><w:style w:type="paragraph" w:styleId="Heading1"><w:name w:val="heading 1"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr><w:keepNext/><w:spacing w:before="0" w:after="160"/><w:outlineLvl w:val="0"/></w:pPr><w:rPr>${font}<w:b/><w:bCs/><w:color w:val="123A63"/><w:sz w:val="34"/><w:szCs w:val="34"/></w:rPr></w:style></w:styles>`);
+  add('word/settings.xml',`${XH}<w:settings ${NS}><w:zoom w:percent="100"/><w:defaultTabStop w:val="720"/><w:compat><w:compatSetting w:name="compatibilityMode" w:uri="http://schemas.microsoft.com/office/word" w:val="15"/></w:compat></w:settings>`);
+  add('word/footer1.xml',`${XH}<w:ftr ${NS}><w:p><w:pPr><w:jc w:val="center"/></w:pPr>${wt(title+' — Page ',{s:17})}<w:fldSimple w:instr=" PAGE "><w:r>${WPR({s:17})}<w:t>1</w:t></w:r></w:fldSimple></w:p></w:ftr>`);
+  files.forEach(([f,d])=>add('word/media/'+f,d,{compression:'STORE'}));
+  return z.generateAsync({type:'blob',compression:'DEFLATE',mimeType:CT+'document'});
+}
+/* ---- reading the corrected Word file ---- */
+const WSKIP=/^(pPr|rPr|sdtPr|del|moveFrom|drawing|pict|instrText|tblPr|tcPr|trPr)$/;
+const wtext=e=>{let o='';for(const c of e.children){const n=c.localName;if(WSKIP.test(n))continue;if(n==='oMath')o+='$'+ommlTex(c).trim()+'$';else if(n==='t')o+=c.textContent;else if(n==='tab'||n==='br'||n==='cr')o+=' ';else if(n==='AlternateContent')o+=wtext(kid(c,'Choice')||c);else o+=wtext(c)}return o};
+const wparas=e=>[...e.getElementsByTagName('w:p')].map(wtext),sq=s=>clean(String(s).replace(/\s+/g,' ')).replace(/ ।$/,'।');
+/* paragraphs of one language: question, four options with the likely mistakes, solution */
+function wread(ps){
+  const r={q:'',o:[null,null,null,null],m:[null,null,null,null],s:null,ok:true};let at=-1;
+  for(const p of ps){const t=sq(p);if(!t)continue;let m;
+    if((m=/^(?:Solution|সমাধান)\s*:\s*(.*)$/i.exec(t))&&at>=0){r.s=m[1];at=9;continue}
+    if(at===9){r.s+=' '+t;continue}
+    if((m=/^\(\s*([A-Dকখগঘ])\s*\)\s*(.*)$/.exec(t))){const k=L.includes(m[1])?L.indexOf(m[1]):PP.as.o.indexOf(m[1]);if(r.o[k]!==null)r.ok=false;const x=/^(.*?)(?:^|\s+)—\s+(.*)$/.exec(m[2].replace(/\s*✓\s*$/,'')),v=m[2].replace(/\s*✓\s*$/,'');r.o[k]=sq(x?x[1]:v);r.m[k]=x?sq(x[2]):null;at=k;continue}
+    if(at<0)r.q=sq(r.q+' '+t);else r.ok=false}
+  if(r.o.some(v=>v===null)||!r.q)r.ok=false;return r;
+}
+const xmlDoc=s=>new DOMParser().parseFromString(s,'application/xml');
+const wsaved=(q,g)=>wread(wparas(xmlDoc(`<x xmlns:w="w" xmlns:m="m">${wside(q,g,{sol:1,mis:1})}</x>`).documentElement)); // the saved question, read in the same way
+/* the values of the edit form, as written in Excel ($…$) */
+const vals=q=>({question_en:untex(q.question_en),question_as:untex(q.question_as),options_en:L.map((_,i)=>untex(q.options_en?.[i])),options_as:L.map((_,i)=>untex(q.options_as?.[i])),mistakes_en:L.map((_,i)=>untex(q.mistakes_en?.[i])),mistakes_as:L.map((_,i)=>untex(q.mistakes_as?.[i])),solution_en:untex(q.solution_en),solution_as:untex(q.solution_as),answer:q.answer,level:q.level||'',use_in:q.use_in||'',skill:q.skill||''});
+/* lines such as "Option B: 28 cm²" in the yellow box; other lines stay as notes */
+function wnote(line,g,v){
+  const t=sq(line),lt=c=>L.includes(c.toUpperCase())?L.indexOf(c.toUpperCase()):PP.as.o.indexOf(c),val=s=>s.replace(/^(change (it )?to|should be|must be)\s+/i,'').trim();let m;
+  if((m=/^(?:new |correct |right )*(?:answer|ans\.?|উত্তৰ|শুদ্ধ উত্তৰ)\s*(?:[:=–-]|is|should be)\s*\(?\s*(?:option\s*)?([A-Da-dকখগঘ])\s*\)?\.?$/i.exec(t))){v.answer=L[lt(m[1])];return true}
+  if((m=/^(?:option|opt\.?|বিকল্প)\s*\(?\s*([A-Da-dকখগঘ])\s*\)?\s*(?:[:=–-]|should be|is)\s*(.+)$/i.exec(t))||(m=/^\(\s*([A-Dকখগঘ])\s*\)\s*(.+)$/.exec(t))){const k=lt(m[1]),n=val(m[2]);if(g==='en'&&sq(v.options_as[k])===sq(v.options_en[k]))v.options_as[k]=n;v['options_'+g][k]=n;return true}
+  if((m=/^(?:new )?(?:question|প্ৰশ্ন)\s*[:=–-]\s*(.+)$/i.exec(t))){v['question_'+g]=val(m[1]);return true}
+  if((m=/^(?:new )?(?:solution|সমাধান)\s*[:=–-]\s*(.+)$/i.exec(t))){v['solution_'+g]=val(m[1]);return true}
+  return false;
+}
+window.pkWordRead=async function(inp){
+  const f=inp.files?.[0],msg=$('pkWm');if(!f)return;msg.innerHTML='Reading the Word file…';
+  try{
+    if(!/\.docx$/i.test(f.name))throw Error('choose the .docx file (in Word: File → Save As → Word Document)');
+    await zipLib();const z=await JSZip.loadAsync(await f.arrayBuffer()),part=z.file('word/document.xml');if(!part)throw Error('this is not a Word file');
+    const doc=xmlDoc(await part.async('string')),rels=new Map([...xmlDoc(await z.file('word/_rels/document.xml.rels')?.async('string')||'<x/>').getElementsByTagName('Relationship')].map(r=>[r.getAttribute('Id'),r.getAttribute('Target')]));
+    const byKey=new Map();B.rows.forEach(r=>{byKey.set(nk(r.id),r);if(r.question_id)byKey.set(nk(r.question_id),r)});
+    const rev=[],lost=[],noMath=new Set();let general='',seen=0;
+    for(const t of doc.getElementsByTagName('w:tbl')){
+      const tags=[...t.getElementsByTagName('w:tag')].map(x=>({p:(x.getAttribute('w:val')||'').split('|'),s:x.parentNode.parentNode}));if(!tags.length)continue;
+      const key=tags[0].p[0],get=n=>tags.find(x=>x.p[1]===n),free=c=>wparas(c).map(p=>p.replace(WHINT.en,'').replace(WHINT.as,'')).filter(p=>clean(p));
+      if(key==='GENERAL'){general=free(t).map(sq).join('\n');continue}
+      seen++;const q=byKey.get(nk(key));if(!q){lost.push(key);continue}
+      const tr=kids(t,'tr'),v=vals(q),c={q,v,notes:[],bad:[],pics:{},remove:false,stale:false},txt=n=>get(n)?sq(wtext(get(n).s)):'';
+      const mark=get('Result')?.p[2];c.stale=!!mark&&mark!==wmark(q);
+      for(const cell of tr[1]?kids(tr[1],'tc'):[]){const ps=wparas(cell),g=ps.some(p=>/^\s*\(\s*[কখগঘ]\s*\)/.test(p))?'as':'en',n=wread(ps),o=wsaved(q,g),G=g==='as'?'Assamese':'English';
+        /* some programs drop the equations when they save; such a loss is not a correction */
+        const bare=s=>sq(String(s??'').replace(/\$[^$]+\$/g,' ')).replace(/\s+/g,''),gone=(a,b)=>/\$[^$]+\$/.test(a||'')&&!/\$/.test(b||'')&&bare(a)===bare(b);
+        const fix=(a,b)=>{if(gone(a,b)){noMath.add(q.id);return a}return b};n.q=fix(o.q,n.q);n.s=fix(o.s,n.s);n.o=n.o.map((x,i)=>fix(o.o[i],x));n.m=n.m.map((x,i)=>fix(o.m[i],x));
+        if(!o.q&&!n.q)continue;if(!n.ok){if(o.ok||n.q!==o.q)c.bad.push(`The ${G} side could not be read: one of the letters (A)–(D) is missing or there is an extra line.`);continue}
+        if(n.q!==o.q)v['question_'+g]=n.q;n.o.forEach((x,i)=>{if(x!==o.o[i])v['options_'+g][i]=x;if(n.m[i]!==null&&n.m[i]!==o.m[i])v['mistakes_'+g][i]=n.m[i]});if(n.s!==null&&n.s!==o.s)v['solution_'+g]=n.s}
+      const boxes=tr[3]?[...tr[3].getElementsByTagName('w:tc')]:[],gOf=(cell,i)=>{for(const x of [...cell.getElementsByTagName('w:tag'),...(cell.closest?[...tr[3].getElementsByTagName('w:tag')].filter(x=>x.parentNode.parentNode.contains(cell)):[])]){const g=x.getAttribute('w:val').split('|')[1];if(g==='en'||g==='as')return g}return i?'as':'en'};
+      for(const cell of boxes){const g=gOf(cell,boxes.indexOf(cell));
+        for(const l of free(cell))if(!wnote(l,g,v))c.notes.push(sq(l));
+        const im=[...cell.getElementsByTagName('a:blip')].pop();if(im){const tg=rels.get(im.getAttribute('r:embed'))||'',fl=z.file(/^\//.test(tg)?tg.slice(1):'word/'+tg);try{const ext=tg.split('.').pop().toLowerCase();if(!fl||!/^(png|jpe?g|gif|webp|bmp)$/.test(ext))throw 0;c.pics[g]=await dataUrl(new Blob([await fl.async('arraybuffer')],{type:'image/'+ext.replace('jpg','jpeg')}))}catch(_){c.bad.push('The pasted picture could not be read. Save it as a PNG picture and choose it below.')}}}
+      const o0=vals(q),dg=s=>(String(s).match(/\d+/g)||[]).join();
+      if(clean(q.question_en)&&clean(q.question_as))L.forEach((l,i)=>{const e=dg(v.options_en[i])!==dg(o0.options_en[i]),s=dg(v.options_as[i])!==dg(o0.options_as[i]);if(e!==s)c.bad.push(`Option ${l} is changed only in ${e?'English':'Assamese'}. Change it in ${e?'Assamese':'English'} also.`)});
+      const a=txt('New answer');if(L.includes(a))v.answer=a;const res=txt('Result');c.remove=res===WREMOVE;
+      if(res==='Change needed'&&!c.notes.length&&!changed(q,v).length&&!Object.keys(c.pics).length)c.bad.push('Marked “Change needed”, but no correction is written.');
+      if(c.remove||c.notes.length||c.bad.length||Object.keys(c.pics).length||changed(q,v).length)rev.push(c);
+    }
+    if(!seen)throw Error('this is not a correction copy made by this program');
+    if(lost.length===seen)throw Error(`these questions are not in ${S.sec}, Class ${B.cls}. Choose the correct test and class at the top, and upload it again`);
+    B.rev=rev;B.revInfo={seen,lost,general,name:f.name,noMath:noMath.size};inp.value='';msg.textContent='';if(!rev.length&&!general&&!lost.length&&!noMath.size){msg.innerHTML=`<div class="success">${seen} questions read. There is no correction in this file.</div>`;return}
+    await pics(rev.filter(c=>c.q.has_image).map(c=>c.q));reviewScreen();
+  }catch(e){msg.textContent='';inp.value='';fail(e,'Could not read the Word file')}
+};
+/* names of the changed fields, old and new text */
+function changed(q,v){
+  const o=vals(q),out=[],N={question:'Question',solution:'Solution',answer:'Correct answer',level:'Level',use_in:'Use',skill:'Skill'};
+  for(const k of Object.keys(o)){const g=/_(en|as)$/.exec(k)?.[1],b=k.replace(/_(en|as)$/,''),G=g?(g==='as'?' (Assamese)':' (English)'):'';
+    if(Array.isArray(o[k]))o[k].forEach((x,i)=>{if(sq(x)!==sq(v[k][i]))out.push({k,i,n:`${b==='options'?'Option':'Mistake'} ${L[i]}${G}`,a:x,b:v[k][i]})});
+    else if(sq(o[k])!==sq(v[k]))out.push({k,n:N[k]||N[b]+G,a:o[k],b:v[k]})}
+  return out;
+}
+const formHtml=(v,id)=>{const ar=(k,i,rows=1)=>{const x=i==null?v[k]:v[k][i];return `<textarea data-k="${k}"${i==null?'':` data-i="${i}"`} rows="${rows}" style="width:100%;margin:0;min-height:0">${E(x)}</textarea>`},sel=(k,l)=>`<select data-k="${k}" style="margin:0">${l.map(x=>`<option value="${x}"${x===v[k]?' selected':''}>${x||'—'}</option>`).join('')}</select>`,line=(n,a,b)=>`<tr><td style="white-space:nowrap"><b>${n}</b></td><td>${a}</td><td>${b}</td></tr>`;
+  return `<table class="pkf" data-form="${id}" style="width:100%"><thead><tr><th></th><th style="width:46%">English</th><th style="width:46%">Assamese</th></tr></thead><tbody>${line('Question',ar('question_en',null,3),ar('question_as',null,3))}${L.map((l,i)=>line('Option '+l,ar('options_en',i),ar('options_as',i))).join('')}${line('Solution',ar('solution_en',null,3),ar('solution_as',null,3))}${L.map((l,i)=>line(`<span class="small muted">Mistake ${l}</span>`,ar('mistakes_en',i),ar('mistakes_as',i))).join('')}${line('New picture',`<input type="file" accept="image/*" data-pic="en" style="margin:0">`,`<input type="file" accept="image/*" data-pic="as" style="margin:0">`)}</tbody></table>
+  <div class="grid"><div><label>Correct answer</label>${sel('answer',L)}</div><div><label>Level</label>${sel('level',['',...Object.keys(LV)])}</div><div><label>Use</label>${sel('use_in',['',...USES])}</div><div><label>Skill</label><input data-k="skill" value="${E(v.skill)}" style="margin:0"></div></div><p class="small muted">Write a fraction as $\\dfrac{3}{4}$ and a power as $x^{2}$.</p>`};
+/* what must be saved for one question; an error text if it cannot be saved */
+async function readForm(root,q,pic={}){
+  const v=vals(q);root.querySelectorAll('[data-k]').forEach(e=>{const k=e.dataset.k,x=clean(e.value);if(e.dataset.i===undefined)v[k]=x;else v[k][e.dataset.i]=x});
+  const p={...pic};for(const e of root.querySelectorAll('[data-pic]'))if(e.files?.[0])p[e.dataset.pic]=await dataUrl(e.files[0]);
+  const id=q.question_id||'this question';if(!v.question_en&&!v.question_as)return {err:`${id}: the question is empty`};
+  const ch0=changed(q,v);
+  if(ch0.some(c=>/^(question|options|answer)/.test(c.k)))for(const g of ['en','as'])if(v['question_'+g]){const o=v['options_'+g].map(sq);if(o.some(x=>!x))return {err:`${id}: an ${g==='as'?'Assamese':'English'} option is empty`};if(new Set(o).size<4)return {err:`${id}: two ${g==='as'?'Assamese':'English'} options are the same`}}
+  if(v.answer!==q.answer){const i=L.indexOf(v.answer);v.mistakes_en[i]='';v.mistakes_as[i]=''}
+  const patch={};changed(q,v).forEach(c=>{patch[c.k]=Array.isArray(v[c.k])?v[c.k].map(tex):(tex(v[c.k])||(/^question/.test(c.k)?'':null))});
+  if(p.en){patch.image_en=p.en;if(!p.as&&(!q.image_as||q.image_as===q.image_en))patch.image_as=p.en}
+  if(p.as){patch.image_as=p.as;if(!p.en&&!q.image_en)patch.image_en=p.as}
+  return {patch};
+}
+/* changed questions whose remedial papers are printed but not marked yet */
+const waitingIn=async ids=>{if(!ids.length)return 0;const ks=new Set(ids);return new Set((await fetchAll(()=>mine('pk_remedial','id,items,marked').order('id'))).filter(p=>p.marked==null).flatMap(p=>p.items.map(x=>x.id)).filter(id=>ks.has(id))).size};
+const waitOk=async list=>{const n=await waitingIn(list.filter(x=>x.patch.options_en||x.patch.options_as||x.patch.answer).map(x=>x.q.id));return !n||confirm(`${n} of these questions are in remedial papers whose results are not uploaded yet. Those papers are marked with the old key. Save the changes now?`)};
+const saveOne=async(q,patch)=>{const {error}=await sb.from('pk_bank').update(patch).eq('id',q.id).eq('teacher_id',teacher.id);if(error)throw error};
+function reviewScreen(){
+  const R=B.rev,I=B.revInfo,show=t=>math(tex(t))||'<i>empty</i>';
+  $('pkBody').innerHTML=`<div class="card"><h3 style="margin-top:0">Corrections from ${E(I.name)}</h3><p><b>${I.seen}</b> questions read · <b>${R.length}</b> with a correction or a note. Nothing is saved yet. Take off the tick of a change that you do not want.</p>
+  ${I.general?`<div class="notice"><b>Your general notes:</b><br>${E(I.general).replace(/\n/g,'<br>')}<br><span class="small">These are not done by the program. Correct them in Excel, or question by question.</span></div>`:''}${I.lost.length?`<div class="notice" style="margin-top:8px"><b>${I.lost.length}</b> question(s) are not in ${E(S.sec)}, Class ${E(B.cls)}: ${E(I.lost.slice(0,20).join(', '))}${I.lost.length>20?' …':''}</div>`:''}${I.noMath?`<div class="notice" style="margin-top:8px">The fractions are missing in <b>${I.noMath}</b> question(s) of this file. The program that saved the file has dropped them. The fractions in the bank are kept. Please use MS Word to correct this file.</div>`:''}</div>
+  ${R.map((c,i)=>{const ch=changed(c.q,c.v),auto=ch.length||Object.keys(c.pics).length,need=c.notes.length||c.bad.length,src=c.q.image_en||c.q.image_as;return `<div class="card" id="rv${i}"><div class="actions" style="align-items:center"><label style="display:flex;gap:8px;align-items:center;margin:0"><input type="checkbox" id="rvc${i}" style="width:auto" ${c.stale||c.remove?'':'checked'}> <b>${E(c.q.question_id||'No ID')}</b></label><span class="small muted">${E(c.q.topic)}${c.q.skill?' · '+E(c.q.skill):''}</span></div>
+    <p style="margin:6px 0">${math(c.q.question_en||c.q.question_as)}</p>${src?`<img src="${E(src)}" alt="" style="max-height:110px">`:''}
+    ${c.stale?'<div class="notice small">This question was changed in the bank after the Word file was made. Saving will put the text of the Word file in place of the newer text. Tick it only if that is right.</div>':''}
+    ${c.remove?'<div class="notice"><b>Remove this question from the bank.</b> Tick it to confirm.</div>':`${c.notes.map(n=>`<div class="notice" style="margin:6px 0"><b>Your note:</b> ${math(tex(n))}</div>`).join('')}${c.bad.map(n=>`<div class="notice small" style="margin:6px 0">⚠ ${E(n)}</div>`).join('')}
+    ${ch.length?`<table><thead><tr><th>Part</th><th>Before</th><th>After</th></tr></thead><tbody>${ch.map(x=>`<tr><td>${x.n}</td><td>${show(x.a)}</td><td style="background:#dcfce7"><b>${show(x.b)}</b></td></tr>`).join('')}</tbody></table>`:''}${['en','as'].filter(g=>c.pics[g]).map(g=>`<p>New ${g==='as'?'Assamese':'English'} picture: <img src="${c.pics[g]}" alt="" style="max-height:110px;vertical-align:middle"></p>`).join('')}
+    <details ${need?'open':''} style="margin-top:8px"><summary><b>${need?'✎ Make the change here':'✎ Edit more'}</b></summary>${formHtml(c.v,i)}</details>`}</div>`}).join('')}
+  <div class="card"><div class="actions"><button id="rvS" onclick="pkRevSave()">✅ Save the ticked corrections</button><button class="secondary" onclick="pkTab('bank')">Cancel</button></div><div id="rvM" class="small" style="margin-top:8px"></div></div>`;
+  typeset($('pkBody'));
+}
+window.pkRevSave=async function(){
+  const m=$('rvM'),err=t=>{m.innerHTML=`<div class="notice">${E(t)}</div>`};$('rvS').disabled=true;m.textContent='Checking…';
+  try{
+    const up=[],del=[],todo=[];
+    for(let i=0;i<B.rev.length;i++){const c=B.rev[i];if(!$('rvc'+i)?.checked)continue;if(c.remove){del.push(c);continue}
+      const r=await readForm($('rv'+i),c.q,c.pics);if(r.err){err(r.err);$('rv'+i).scrollIntoView({block:'center'});return}
+      if(Object.keys(r.patch).length)up.push({q:c.q,patch:r.patch,c});else todo.push(c.q.question_id||'No ID')}
+    if(!up.length&&!del.length){err(todo.length?`No change is made yet in: ${todo.join(', ')}. Open “Make the change here” and correct the text.`:'Nothing is ticked.');return}
+    if(del.length&&!confirm(`Remove ${del.length} question(s) from the question bank? This cannot be undone.\n${del.map(c=>c.q.question_id||'No ID').join(', ')}`)){m.textContent='';return}
+    if(!await waitOk(up)){m.textContent='';return}
+    let n=0;for(const x of up){m.textContent=`Saving ${++n} of ${up.length}…`;await saveOne(x.q,x.patch);Object.assign(x.q,x.patch);x.c.pics={};x.c.v=vals(x.q)}
+    for(let i=0;i<del.length;i+=50){const {error}=await sb.from('pk_bank').delete().in('id',del.slice(i,i+50).map(c=>c.q.id)).eq('teacher_id',teacher.id);if(error)throw error}
+    say(`${up.length} question(s) corrected${del.length?`, ${del.length} removed`:''}.${todo.length?` Not changed yet: ${todo.join(', ')}.`:''}`);tabBank();
+  }catch(e){m.textContent='';fail(e,'Could not save all the corrections')}finally{if($('rvS'))$('rvS').disabled=false}
+};
+window.pkEdit=async function(id){
+  const q=B.rows.find(r=>r.id===id);try{if(q.has_image)await pics([q])}catch(e){return fail(e,'Could not load the figure')}
+  $('pkDiscDlg')?.remove();const d=document.createElement('div'),src=[...new Set([q.image_en,q.image_as].filter(Boolean))];d.id='pkDiscDlg';d.style.cssText='position:fixed;inset:0;background:rgba(15,23,42,.5);z-index:99999;display:flex;align-items:center;justify-content:center;padding:16px';
+  d.innerHTML=`<div class="card" style="max-width:980px;width:100%;margin:0;max-height:92vh;overflow:auto"><h2 style="margin-top:0">✎ ${E(q.question_id||'Edit question')}</h2>${src.map(s=>`<img src="${E(s)}" alt="" style="max-height:120px;margin-right:12px">`).join('')}${formHtml(vals(q),'e')}<div class="actions" style="margin-top:12px"><button id="edS" onclick="pkEditSave('${id}')">Save</button><button class="secondary" onclick="document.getElementById('pkDiscDlg').remove()">Cancel</button></div><div id="edM" class="small" style="color:#b91c1c"></div></div>`;
+  document.body.appendChild(d);
+};
+window.pkEditSave=async function(id){
+  const q=B.rows.find(r=>r.id===id);$('edS').disabled=true;
+  try{const r=await readForm($('pkDiscDlg'),q);if(r.err){$('edM').textContent=r.err;return}if(!Object.keys(r.patch).length){$('edM').textContent='Nothing is changed.';return}
+    if(!await waitOk([{q,patch:r.patch}]))return;await saveOne(q,r.patch);$('pkDiscDlg').remove();say('Question saved. Saved papers are not changed.');tabBank()}catch(e){fail(e,'Could not save')}finally{if($('edS'))$('edS').disabled=false}
 };
 
 /* ---------- download, edit and upload again ---------- */
@@ -589,7 +800,7 @@ window.pkBankCheck=async function(){
       const p=(q.image_en||null)!==(o.image_en||null)||(q.image_as||null)!==(o.image_as||null),d=FIELDS.filter(f=>f==='section'?secOf(q)!==secOf(o):nv(q[f])!==nv(o[f]));
       if(!p){delete q.image_en;delete q.image_as}if(!p&&!d.length)return same++;if(d.some(f=>/^(options|answer)/.test(f)))keyChg.push(q.id);chg.push(q)});
     const topicChg=tp.filter(t=>{const o=B.topics.find(x=>x.class_level===t.class_level&&nk(x.part)===nk(t.part)&&nk(x.name_en)===nk(t.name_en));return !o||['part_as','name_as','prepares_for','suggestion_en','suggestion_as'].some(f=>clean(t[f])!==clean(o[f]))}).length;
-    let wait=0;if(keyChg.length){const ks=new Set(keyChg);wait=new Set((await fetchAll(()=>mine('pk_remedial','id,items,marked').order('id'))).filter(p=>p.marked==null).flatMap(p=>p.items.map(x=>x.id)).filter(id=>ks.has(id))).size}
+    const wait=await waitingIn(keyChg);
     const first=list[0];B.up={rows:[...addN,...chg],topics:tp,sec:first&&secOf(first),cls:first?.class_level};const work=B.up.rows.length+topicChg;
     out.innerHTML=`<div class="success"><b>${list.length}</b> question(s) ready: <b>${addN.length}</b> new, <b>${chg.length}</b> changed, <b>${same}</b> without any change.${topicChg?` <b>${topicChg}</b> topic(s) new or changed.`:''}${chg.length&&chg.length<=40?`<br><span class="small">Changed: ${chg.map(q=>E(q.question_id||String(q.question_en||q.question_as).slice(0,40))).join(', ')}</span>`:''}</div>${wait?`<div class="notice" style="margin-top:8px">The options or the answer of <b>${wait}</b> question(s) used in remedial papers were changed, and the results of those papers are not uploaded yet. Upload those results first, because the papers are marked with the old key.</div>`:''}${problems.length?`<div class="notice" style="margin-top:8px"><b>${problems.length} row(s) will be left out:</b><br>${problems.slice(0,30).map(E).join('<br>')}${problems.length>30?'<br>…':''}</div>`:''}${noInfo?`<div class="notice" style="margin-top:8px">${noInfo} topic(s) have no row in the “Topics” sheet, so they have no Assamese name or suggestion.</div>`:''}<div class="actions" style="margin-top:8px"><button id="pkBs" onclick="pkBankSave()" ${work?'':'disabled'}>✅ ${work?`Save ${B.up.rows.length} question(s)${topicChg&&!B.up.rows.length?' and the topics':''}`:'Nothing to save'}</button></div>`;
   }catch(e){console.error(e);out.innerHTML=`<div class="notice">Could not read the files: ${E(e.message||e)}</div>`}

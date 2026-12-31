@@ -167,3 +167,11 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - 1. Question bank > "Checking copy (PDF)": every question with options, correct answer, topic, skill, use, level, solution, likely mistakes and a line for notes; English and Assamese side by side. Choose the Class and Use on the screen, and a topic in the window.
 - The list of saved questions is now in the order of topic and Question ID, with a search box.
 - Files: school-previous-knowledge.js (v=14), dashboard-speed.js (v=8), teacher-dashboard.html (version number only).
+
+## V79 - Previous-knowledge Test: correction copy in MS Word
+- No new SQL.
+- 1. Question bank > "Correction copy (Word)": the questions in a .docx file with a yellow box for corrections, a list for a new correct answer, and a list to remove a question. Choose the Class, Use, topic and language.
+- "Corrected Word file": upload the same file after typing the corrections. The program compares it with the bank and shows every change (before and after) with a tick. Nothing is saved until "Save the ticked corrections" is pressed. Direct changes in the text, lines such as "Option B: 28 cm2", a new answer, a pasted picture and a removal are read. Other notes are shown beside an edit form.
+- If a question was changed in the bank after the Word file was made, its tick is off and a warning is shown.
+- Every question in the list now has an edit button.
+- Files: school-previous-knowledge.js (v=15), dashboard-speed.js (v=9), teacher-dashboard.html (version number only).
