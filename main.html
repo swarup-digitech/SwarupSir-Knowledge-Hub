@@ -405,6 +405,7 @@ function loadTeacherApp(){
                         const sc=document.createElement("script");
                         sc.src="assignment-schedule.js?v=5";
                         sc.onload=sc.onerror=()=>{
+                          {const ap=document.createElement("script");ap.src="assignment-plan.js?v=1";document.head.appendChild(ap)} // V81: planned assignment (chapter x cognitive level)
                           // V32: answer key change → earlier results re-marked (optional)
                           const rk=document.createElement("script");
                           rk.src="answer-key-remark.js?v=2";

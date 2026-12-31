@@ -183,3 +183,11 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - "Time & results" on the assignment card changes the two choices later.
 - "Publish only" (no time limit) is stored as end_at = 2099-12-31, which the pages show as "no end time".
 - Files: main.html, assignment-schedule.js (v=5).
+
+## V81 - School Course: Planned Assignment
+- No SQL. New file `assignment-plan.js` (loaded by main.html after assignment-schedule.js).
+- New Assignment > Assignment Personalization > "Planned Assignment". Step 1: write the number of questions for each chapter (rows) and cognitive level, difficulty, question type or marks (columns). Step 2: check the selected questions; change, choose, add, remove, keep or move them. "Save & Assign" saves exactly that list.
+- Uses the same School Question Bank rules as the old builder: medium, question source, OLD questions left out, only one question from a variation group, and only questions that can be marked online.
+- "Avoid questions already given to these students" uses given questions only when nothing else is left, and marks them "Given before".
+- Saved plans are kept in the teacher's browser only.
+- Files: assignment-plan.js (v=1, new), main.html.
