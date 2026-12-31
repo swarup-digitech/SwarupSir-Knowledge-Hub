@@ -191,3 +191,4 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - "Avoid questions already given to these students" uses given questions only when nothing else is left, and marks them "Given before".
 - Saved plans are kept in the teacher's browser only.
 - Files: assignment-plan.js (v=1, new), main.html.
+- V81.1: corrected "column assignment_students.id does not exist" when selecting questions. assignment-plan.js is now v=2 in main.html.

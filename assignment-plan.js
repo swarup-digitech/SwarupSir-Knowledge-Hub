@@ -174,11 +174,17 @@ root.apDeletePlan=function(){const i=$('apSaved')?.value;if(i===''||i==null)retu
 
 /* ---------- 4. selecting ---------- */
 async function loadGiven(){
+  try{await readGiven()}catch(e){console.error(e);if(givenKey!=='error')say('Could not check which questions were given before, so they are not avoided: '+(e.message||e));given=new Set();givenKey='error'}
+}
+async function readGiven(){
   let ids=[];try{ids=(await getNewAssignmentRecipients()).studentIds}catch(_){}
   const key=[...ids].sort().join();if(key===givenKey)return;given=new Set();
   if(ids.length){
-    const l=await sbFetchByIds('assignment_students','id,assignment_id,student_id','student_id',ids,'id');if(l.error){const l2=await sbFetchByIds('assignment_students','assignment_id,student_id','student_id',ids,'assignment_id');if(l2.error)throw l2.error;l.data=l2.data}
-    const aid=[...new Set((l.data||[]).map(x=>x.assignment_id))];
+    const links=[]; // assignment_students has no id column, so sbFetchByIds cannot be used here
+    for(let a=0;a<ids.length;a+=60)for(let from=0;;from+=1000){
+      const {data,error}=await sb.from('assignment_students').select('assignment_id,student_id').in('student_id',ids.slice(a,a+60)).order('assignment_id').order('student_id').range(from,from+999);
+      if(error)throw error;links.push(...(data||[]));if(!data||data.length<1000)break}
+    const aid=[...new Set(links.map(x=>x.assignment_id))];
     if(aid.length){const q=await sbFetchByIds('questions','id,assignment_id,source_school_question_bank_id','assignment_id',aid,'id');if(q.error)throw q.error;(q.data||[]).forEach(x=>{if(x.source_school_question_bank_id)given.add(x.source_school_question_bank_id)})}
   }
   givenKey=key;
