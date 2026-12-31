@@ -192,3 +192,10 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - Saved plans are kept in the teacher's browser only.
 - Files: assignment-plan.js (v=1, new), main.html.
 - V81.1: corrected "column assignment_students.id does not exist" when selecting questions. assignment-plan.js is now v=2 in main.html.
+
+## V82 - Edit Assignment Questions: English and Assamese
+- `teacher-app.js` v100: Edit Questions shows and saves both languages (question, options, picture). An empty Assamese box means "same as English". Needs `TWO_LANGUAGE_ASSIGNMENTS.sql` (already run if two-language assignments work).
+- "Bring Assamese" fills empty Assamese boxes from the School Question Bank; nothing is saved until Save is pressed.
+- Warning if numbers are changed in English only.
+- Saving sends only the changed fields. True / False, typed-answer and text-with-picture questions are no longer damaged by "Save All Changes".
+- View Assignment shows both languages.

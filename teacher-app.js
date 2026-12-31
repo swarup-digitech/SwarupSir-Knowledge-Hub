@@ -5121,32 +5121,47 @@ async function uploadAssignmentQuestionImage(file, assignmentId){
   const {data}=sb.storage.from('assignment-question-images').getPublicUrl(path);
   return data.publicUrl;
 }
+/* V82: Edit Questions shows and saves both languages (question_text_as, option_*_as, image_url_as).
+   Only changed questions are saved. True / False, typed-answer and text-with-picture questions keep their form. */
+window._editQ=window._editQ||new Map();
+const EDQ_AS=['question_text_as','option_a_as','option_b_as','option_c_as','option_d_as','image_url_as'];
+const edqReal=t=>{const s=String(t==null?'':t).trim();return s&&!/^\[(?:PDF\/)?IMAGE QUESTION[^\]]*\]$/i.test(s)?s:''};
+const edqHasAs=q=>EDQ_AS.some(k=>String(q?.[k]||'').trim());
+const edqBn=t=>/[\u0980-\u09ff]/.test(String(t||''));
+/* the main version is already Assamese (or both languages together): no second column is needed */
+const edqOneCol=q=>!edqHasAs(q)&&edqBn([q.question_text,q.option_a,q.option_b,q.option_c,q.option_d].join(' '));
+const edqTwo=q=>edqHasAs(q)||(!!schoolTeacherMode&&!edqOneCol(q));
+const edqKind=q=>q.question_type==='TYPED'?'TYPED':(q.q_kind==='TF'||(!String(q.option_c||'').trim()&&!String(q.option_d||'').trim()&&/^(true|সত্য)/i.test(String(q.option_a||'').trim())))?'TF':'MCQ';
+const edqDigits=t=>(String(t||'').replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d)).match(/\d+/g)||[]).join(' ');
 function assignmentQuestionCardHtml(q,i){
-  const imageMode=!!q.image_url;
+  window._editQ.set(String(q.id),q);
+  const text=edqReal(q.question_text),mode=q.image_url?(text?'both':'image'):'text',two=edqTwo(q),kind=edqKind(q),letters=kind==='TF'?['A','B']:['A','B','C','D'];
+  const grid='display:grid;grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:0 16px',L=(en,as)=>two?[en,as]:[en];
+  const img=(url,as)=>`<div><label>Question Image${as?' — অসমীয়া (only if different)':two?' — English':''}</label>
+        <div class="question-image-editor-preview" style="margin:8px 0 10px">${url?`<img src="${esc(url)}" alt="Question ${i+1}" style="display:block;width:100%;max-height:520px;object-fit:contain;border:1px solid #dbe3ee;border-radius:10px;background:#fff">`:`<div class="${as?'small muted':'notice'}">${as?'The picture on the English side is used.':'No image attached.'}</div>`}</div>
+        <input class="edit-question-image${as?'-as':''}" type="file" accept="image/*" onchange="previewAssignmentQuestionImage(this)">
+        ${url?`<label style="margin-top:10px"><input class="remove-question-image${as?'-as':''}" type="checkbox" style="width:auto;margin-right:7px"> Remove ${as?'the Assamese image':'current image'}</label>`:''}</div>`;
   return `<div class="edit-q-card" data-qid="${esc(q.id)}" data-order="${q.question_order||i+1}">
-    <div class="edit-q-head"><h3>Question <span class="edit-q-number">${q.question_order||i+1}</span></h3><span class="save-state" id="save-state-${q.id}"></span></div>
+    <div class="edit-q-head"><h3>Question <span class="edit-q-number">${q.question_order||i+1}</span>${kind==='TF'?' <span class="tag">True / False</span>':kind==='TYPED'?' <span class="tag">Typed answer</span>':''}</h3><span class="save-state" id="save-state-${q.id}"></span></div>
     <div class="editor-pane editor-pane-questions">
       <label>Question Type</label>
       <select class="edit-question-type" onchange="toggleEditedQuestionType(this)">
-        <option value="text" ${!imageMode?'selected':''}>Text Question</option>
-        <option value="image" ${imageMode?'selected':''}>Image Question</option>
+        <option value="text" ${mode==='text'?'selected':''}>Text Question</option>
+        <option value="both" ${mode==='both'?'selected':''}>Text with Image</option>
+        <option value="image" ${mode==='image'?'selected':''}>Image Question</option>
       </select>
-      <div class="edit-text-question" style="display:${imageMode?'none':'block'}">
-        <label>Question Text</label>
-        <textarea class="edit-question-text" placeholder="Enter question text...">${esc(q.question_text&&q.question_text!=='[IMAGE QUESTION]'?q.question_text:'')}</textarea>
+      ${two&&!edqHasAs(q)&&q.source_school_question_bank_id?`<div class="notice small" style="margin-top:8px">This question has no Assamese version. <button type="button" class="secondary" onclick="fillEditedAssamese('${esc(q.id)}')">Bring Assamese from the Question Bank</button></div>`:''}
+      <div class="edit-text-question" style="display:${mode==='image'?'none':'block'}"><div style="${grid}">
+        ${L(`<div><label>Question Text${two?' — English':''}</label><textarea class="edit-question-text" placeholder="Enter question text...">${esc(text)}</textarea></div>`,`<div><label>Question Text — অসমীয়া</label><textarea class="edit-question-text-as" lang="as" placeholder="অসমীয়া প্ৰশ্ন...">${esc(edqReal(q.question_text_as))}</textarea></div>`).join('')}
+      </div></div>
+      <div class="edit-image-question" style="display:${mode==='text'?'none':'block'}"><div style="${grid}">
+        ${L(img(q.image_url,false),img(q.image_url_as,true)).join('')}
+        </div><div class="small muted">Choose a new image to replace the current image. Maximum 10 MB.</div>
       </div>
-      <div class="edit-image-question" style="display:${imageMode?'block':'none'}">
-        <label>Question Image</label>
-        <div class="question-image-editor-preview" style="margin:8px 0 10px">${q.image_url?`<img src="${esc(q.image_url)}" alt="Question ${i+1}" style="display:block;width:100%;max-height:520px;object-fit:contain;border:1px solid #dbe3ee;border-radius:10px;background:#fff">`:'<div class="notice">No image attached.</div>'}</div>
-        <input class="edit-question-image" type="file" accept="image/*" onchange="previewAssignmentQuestionImage(this)">
-        <div class="small muted">Choose a new image to replace the current image. Maximum 10 MB.</div>
-        <label style="margin-top:10px"><input class="remove-question-image" type="checkbox" style="width:auto;margin-right:7px"> Remove current image</label>
-      </div>
-      <div class="option-grid">
-        ${['A','B','C','D'].map(o=>`<div><label>Option ${o}</label><input class="edit-option" data-option="${o}" value="${esc(q['option_'+o.toLowerCase()]||'')}" placeholder="Option ${o}"></div>`).join('')}
-      </div>
+      ${kind==='TYPED'?`<label>Accepted answers (one in each line, English and Assamese)</label><textarea class="edit-accepted" rows="3">${esc((q.accepted_answers||[]).join('\n'))}</textarea>`:
+      `${letters.map(o=>{const k='option_'+o.toLowerCase();return `<div style="${grid}">${L(`<div><label>Option ${o}${two?' — English':''}</label><input class="edit-option" data-option="${o}" value="${esc(q[k]||'')}" placeholder="Option ${o}"></div>`,`<div><label>Option ${o} — অসমীয়া</label><input class="edit-option-as" lang="as" data-option="${o}" value="${esc(q[k+'_as']||'')}" placeholder="Empty = same as English"></div>`).join('')}</div>`}).join('')}
       <label>Correct Answer</label>
-      <select class="edit-correct-option"><option value="A" ${q.correct_option==='A'?'selected':''}>A</option><option value="B" ${q.correct_option==='B'?'selected':''}>B</option><option value="C" ${q.correct_option==='C'?'selected':''}>C</option><option value="D" ${q.correct_option==='D'?'selected':''}>D</option></select>
+      <select class="edit-correct-option">${letters.map(o=>`<option value="${o}" ${q.correct_option===o?'selected':''}>${o}</option>`).join('')}</select>`}
     </div>
     <div class="editor-pane editor-pane-support" style="display:none">
       <label class="hint-label">Hint (optional)</label>
@@ -5167,12 +5182,32 @@ function assignmentQuestionCardHtml(q,i){
     </div>
   </div>`;
 }
+/* Assamese of a question from the School Question Bank: fills only empty boxes; nothing is saved until Save is pressed. */
+async function fillEditedAssamese(qid){
+  const cards=[...document.querySelectorAll('.edit-q-card')].filter(c=>qid?c.dataset.qid===String(qid):true).map(c=>({c,q:window._editQ.get(c.dataset.qid)})).filter(x=>x.q?.source_school_question_bank_id&&x.c.querySelector('.edit-question-text-as')&&!edqHasAs(x.q));
+  if(!cards.length)return notify('No question here needs Assamese from the Question Bank.');
+  try{
+    const ids=[...new Set(cards.map(x=>x.q.source_school_question_bank_id))],as=new Map(),en=new Map(),old=[];let done=0;const none=[];
+    for(let i=0;i<ids.length;i+=60){const [a,e]=await Promise.all([_loadSchoolSnapsOne(ids.slice(i,i+60),'AS'),_loadSchoolSnapsOne(ids.slice(i,i+60),'EN')]);a.forEach((v,k)=>as.set(k,v));e.forEach((v,k)=>en.set(k,v))}
+    for(const {c,q} of cards){
+      const a=as.get(q.source_school_question_bank_id),e=en.get(q.source_school_question_bank_id),no=q.question_order||'?';if(!a||!edqBn([a.question_text,a.option_a,a.option_b,a.option_c,a.option_d].join(' '))){none.push(no);continue}
+      const kind=edqKind(q),set=(s,v)=>{const x=c.querySelector(s);if(x&&!x.value.trim()&&String(v||'').trim())x.value=v};
+      set('.edit-question-text-as',(kind==='TF'?'শুদ্ধ নে অশুদ্ধ লিখা: ':'')+edqReal(a.question_text));
+      if(kind==='TF'){set('.edit-option-as[data-option="A"]','সত্য');set('.edit-option-as[data-option="B"]','অসত্য')}
+      else if(kind==='MCQ')for(const o of ['A','B','C','D']){const k='option_'+o.toLowerCase();if(a[k]&&a[k]!==e?.[k])set(`.edit-option-as[data-option="${o}"]`,a[k])}
+      if(edqDigits(q.question_text)!==edqDigits(e?.question_text))old.push(no);
+      const st=document.getElementById('save-state-'+q.id);if(st){st.textContent='Assamese added, not saved yet';st.className='save-state'}done++;
+    }
+    notify(`Assamese added to ${done} question(s). Please check it, then press Save All Changes.${none.length?`\n\nNo Assamese in the Question Bank for question: ${none.join(', ')}`:''}${old.length?`\n\nThe numbers in the English question are different from the Question Bank, so check the Assamese carefully in question: ${old.join(', ')}`:''}`);
+  }catch(e){notify('Could not bring the Assamese version.\n\n'+(e.message||e))}
+}
 async function editAssignmentQuestions(id){
   try{
     const {data:a,error:ae}=await sb.from('assignments').select('id,title,subject').eq('id',id).eq('created_by',current.id).single();
     if(ae||!a)throw new Error(ae?.message||'Assignment not found.');
     const {data:qs,error:qe}=await sb.from('questions').select('*').eq('assignment_id',id).order('question_order');
     if(qe)throw qe;
+    window._editQ=new Map();const noAs=(qs||[]).filter(q=>edqTwo(q)&&!edqHasAs(q)&&q.source_school_question_bank_id).length;
     render(`<div class="wrap">${header('Edit Assignment Questions')}
       <div class="card">
         <h2>${esc(a.title)}</h2>
@@ -5181,6 +5216,7 @@ async function editAssignmentQuestions(id){
           <div class="actions" style="margin:0">
             <button type="button" onclick="addAssignmentQuestionEditor('${id}','text')">＋ Add Text Question</button>
             <button type="button" class="secondary" onclick="addAssignmentQuestionEditor('${id}','image')">🖼 Add Image Question</button>
+            ${noAs?`<button type="button" class="secondary" onclick="fillEditedAssamese()">অ Bring Assamese for ${noAs} question(s)</button>`:''}
           </div>
           <button type="button" onclick="saveAllEditedQuestions('${id}', event)">💾 Save All Changes</button>
         </div>
@@ -5197,54 +5233,63 @@ async function editAssignmentQuestions(id){
 }
 function toggleEditedQuestionType(select){
   const card=select.closest('.edit-q-card');if(!card)return;
-  const image=select.value==='image';
   const t=card.querySelector('.edit-text-question'),im=card.querySelector('.edit-image-question');
-  if(t)t.style.display=image?'none':'block';if(im)im.style.display=image?'block':'none';
+  if(t)t.style.display=select.value==='image'?'none':'block';if(im)im.style.display=select.value==='text'?'none':'block';
 }
 function previewAssignmentQuestionImage(input){
-  const card=input.closest('.edit-q-card');const box=card?.querySelector('.question-image-editor-preview');const file=input.files?.[0];
+  const box=input.parentElement?.querySelector('.question-image-editor-preview');const file=input.files?.[0];
   if(!box||!file)return;
   if(!file.type.startsWith('image/')){input.value='';return notify('Please select an image file.');}
   if(file.size>10*1024*1024){input.value='';return notify('Image size must be 10 MB or less.');}
   const url=URL.createObjectURL(file);box.innerHTML=`<img src="${url}" alt="New question image" style="display:block;width:100%;max-height:520px;object-fit:contain;border:1px solid #dbe3ee;border-radius:10px;background:#fff">`;
-  const rm=card.querySelector('.remove-question-image');if(rm)rm.checked=false;
+  const rm=input.parentElement.querySelector('input[type=checkbox]');if(rm)rm.checked=false;
 }
 function getEditedQuestion(card){
-  const type=card.querySelector('.edit-question-type')?.value||'text';
-  return {
-    question_text:type==='image'?'[IMAGE QUESTION]':(card.querySelector('.edit-question-text')?.value?.trim()||''),
-    option_a:card.querySelector('.edit-option[data-option="A"]')?.value?.trim()||'Option A',
-    option_b:card.querySelector('.edit-option[data-option="B"]')?.value?.trim()||'Option B',
-    option_c:card.querySelector('.edit-option[data-option="C"]')?.value?.trim()||'Option C',
-    option_d:card.querySelector('.edit-option[data-option="D"]')?.value?.trim()||'Option D',
-    correct_option:card.querySelector('.edit-correct-option')?.value||'A',
-    hint:card.querySelector('.question-hint')?.value?.trim()||null,
-    solution_video_url:card.querySelector('.question-video-url')?.value?.trim()||null,
-    explanation:card.querySelector('.question-explanation')?.value?.trim()||null,
+  const q=window._editQ.get(card.dataset.qid)||{},type=card.querySelector('.edit-question-type')?.value||'text',v=s=>card.querySelector(s)?.value?.trim()||'',kind=edqKind(q);
+  const out={
+    question_text:type==='image'?'[IMAGE QUESTION]':v('.edit-question-text'),
+    hint:v('.question-hint')||null,
+    solution_video_url:v('.question-video-url')||null,
+    explanation:v('.question-explanation')||null,
     solution_image_file:card.querySelector('.question-solution-image')?.files?.[0]||null,
-    image_mode:type==='image'
+    image_mode:type
   };
-}
-async function persistEditedQuestion(assignmentId,questionId,card){
-  const payload=getEditedQuestion(card);
-  let imageUrl=null;
-  const {data:old,error:oe}=await sb.from('questions').select('image_url,solution_image_url').eq('id',questionId).eq('assignment_id',assignmentId).single();
-  if(oe)throw oe;
-  imageUrl=old?.image_url||null;
-  const type=payload.image_mode?'image':'text';
-  const file=card.querySelector('.edit-question-image')?.files?.[0];
-  const remove=card.querySelector('.remove-question-image')?.checked;
-  if(type==='image'){
-    if(file)imageUrl=await uploadAssignmentQuestionImage(file,assignmentId);
-    else if(remove)imageUrl=null;
-    if(!imageUrl)throw new Error('An image question must have an image. Select an image file.');
-  }else{
-    imageUrl=null;
-    if(!payload.question_text.trim())throw new Error('Text question cannot be empty.');
+  if(kind==='TYPED')out.accepted_answers=[...new Set(v('.edit-accepted').split('\n').map(x=>x.trim()).filter(Boolean))];
+  else{
+    ['A','B','C','D'].forEach(o=>{const el=card.querySelector(`.edit-option[data-option="${o}"]`);if(el)out['option_'+o.toLowerCase()]=el.value.trim()||(type==='image'?'Option '+o:'')});
+    if(kind==='TF'){out.option_c='';out.option_d=''} // removes "Option C / D" added by the old editor
+    out.correct_option=v('.edit-correct-option')||'A';
   }
+  if(card.querySelector('.edit-question-text-as')){ // the two-language form is shown
+    out.question_text_as=type==='image'?null:v('.edit-question-text-as')||null;
+    if(kind!=='TYPED')['A','B','C','D'].forEach(o=>{const el=card.querySelector(`.edit-option-as[data-option="${o}"]`);if(el)out[`option_${o.toLowerCase()}_as`]=el.value.trim()||null});
+  }
+  return out;
+}
+/* English numbers were changed, but the Assamese was left as it was */
+function editedLanguageWarnings(card){
+  const q=window._editQ.get(card.dataset.qid);if(!q||!edqHasAs(q)||!card.querySelector('.edit-question-text-as'))return [];
+  const n=getEditedQuestion(card),no=card.querySelector('.edit-q-number')?.textContent||'';
+  return ['question_text','option_a','option_b','option_c','option_d'].filter(k=>k in n&&edqDigits(n[k])!==edqDigits(q[k])&&String(q[k+'_as']||'').trim()&&(n[k+'_as']||'')===String(q[k+'_as']||'').trim()&&edqDigits(n[k+'_as'])!==edqDigits(n[k])).map(k=>`Question ${no}: ${k==='question_text'?'question text':'option '+k.slice(-1).toUpperCase()}`);
+}
+const edqConfirm=w=>!w.length||confirm(`The numbers were changed in English but not in Assamese:\n\n${w.slice(0,12).join('\n')}${w.length>12?'\n…':''}\n\nStudents who read in Assamese will see the old numbers. Save anyway?`);
+/* returns true if something was saved */
+async function persistEditedQuestion(assignmentId,questionId,card){
+  const q=window._editQ.get(String(questionId))||{},payload=getEditedQuestion(card),type=payload.image_mode,kind=edqKind(q);
+  const {data:old,error:oe}=await sb.from('questions').select('*').eq('id',questionId).eq('assignment_id',assignmentId).single();
+  if(oe)throw oe;
+  const no='Question '+(card.querySelector('.edit-q-number')?.textContent||'')+': ',two='question_text_as' in payload,pick=as=>card.querySelector('.edit-question-image'+(as?'-as':''))?.files?.[0],rem=as=>card.querySelector('.remove-question-image'+(as?'-as':''))?.checked;
+  if(type!=='image'&&!payload.question_text)throw new Error(no+'the question text cannot be empty.');
+  if(type!=='text'&&!pick()&&(rem()||!old.image_url))throw new Error(no+'an image question must have an image. Select an image file.');
+  if(kind==='TYPED'){if(!payload.accepted_answers.length)throw new Error(no+'write at least one accepted answer.')}
+  else if(type!=='image'){
+    if(!payload.option_a||!payload.option_b)throw new Error(no+'options A and B cannot be empty.');
+    if(!payload['option_'+payload.correct_option.toLowerCase()])throw new Error(no+`the correct answer is ${payload.correct_option}, but option ${payload.correct_option} is empty.`);
+  }
+  payload.image_url=type==='text'?null:pick()?await uploadAssignmentQuestionImage(pick(),assignmentId):old.image_url||null;
+  if(two)payload.image_url_as=type==='text'?null:pick(1)?await uploadAssignmentQuestionImage(pick(1),assignmentId):rem(1)?null:old.image_url_as||null;
   delete payload.image_mode;
   const solutionFile=payload.solution_image_file;delete payload.solution_image_file;
-  let solutionImageUrl=old?.solution_image_url||null;
   if(solutionFile){
     if(!solutionFile.type.startsWith("image/"))throw new Error("Solution must be an image file.");
     if(solutionFile.size>10*1024*1024)throw new Error("Solution image size must be 10 MB or less.");
@@ -5252,32 +5297,45 @@ async function persistEditedQuestion(assignmentId,questionId,card){
     const path=`${current.id}/${assignmentId}/solution-${questionId}-${crypto.randomUUID()}.${ext}`;
     const {error:ue}=await sb.storage.from("assignment-solution-images").upload(path,solutionFile,{contentType:solutionFile.type,upsert:false});
     if(ue)throw ue;
-    solutionImageUrl=sb.storage.from("assignment-solution-images").getPublicUrl(path).data.publicUrl;
+    payload.solution_image_url=sb.storage.from("assignment-solution-images").getPublicUrl(path).data.publicUrl;
   }
-  payload.image_url=imageUrl;payload.solution_image_url=solutionImageUrl;
+  if(two&&!('question_text_as' in old)){ // TWO_LANGUAGE_ASSIGNMENTS.sql was not run
+    if(EDQ_AS.some(k=>payload[k]))throw new Error('Your database cannot keep the Assamese version yet. Run TWO_LANGUAGE_ASSIGNMENTS.sql in Supabase once.');
+    EDQ_AS.forEach(k=>delete payload[k]);
+  }
+  /* only what is really changed is sent, so that nothing else in the question can be damaged */
+  const same=(a,b)=>Array.isArray(a)||Array.isArray(b)?JSON.stringify(a||[])===JSON.stringify(b||[]):String(a??'').trim()===String(b??'').trim();
+  Object.keys(payload).forEach(k=>{if(same(payload[k],old[k]))delete payload[k]});
+  if(!Object.keys(payload).length)return false;
   const {error}=await sb.from('questions').update(payload).eq('id',questionId).eq('assignment_id',assignmentId);
   if(error)throw error;
+  window._editQ.set(String(questionId),{...old,...payload});
+  card.querySelectorAll('input[type=file]').forEach(x=>x.value='');
+  return true;
 }
 async function saveSingleEditedQuestion(assignmentId,questionId){
   const card=document.querySelector(`.edit-q-card[data-qid="${questionId}"]`);if(!card)return;
   const state=document.getElementById(`save-state-${questionId}`);
+  if(!edqConfirm(editedLanguageWarnings(card)))return;
   try{
-    await persistEditedQuestion(assignmentId,questionId,card);
-    if(state){state.textContent='✓ Saved';state.className='save-state saved';setTimeout(()=>{if(state)state.textContent=''},2500)}
+    const done=await persistEditedQuestion(assignmentId,questionId,card);
+    if(state){state.textContent=done?'✓ Saved':'Nothing changed';state.className='save-state saved';setTimeout(()=>{if(state)state.textContent=''},2500)}
   }catch(e){if(state){state.textContent='✗ Not saved';state.className='save-state error'}notify('Could not save this question.\n\n'+(e.message||e));}
 }
 async function saveAllEditedQuestions(assignmentId,ev){
   const cards=[...document.querySelectorAll('.edit-q-card')];if(!cards.length)return;
   const button=ev?.currentTarget;const original=button?.textContent;
+  if(!edqConfirm(cards.flatMap(editedLanguageWarnings)))return;
   if(button){button.disabled=true;button.textContent='Saving...'}
+  let done=0;
   try{
     for(const card of cards){
-      await persistEditedQuestion(assignmentId,card.dataset.qid,card);
-      const state=document.getElementById(`save-state-${card.dataset.qid}`);if(state){state.textContent='✓ Saved';state.className='save-state saved'}
+      const saved=await persistEditedQuestion(assignmentId,card.dataset.qid,card);
+      const state=document.getElementById(`save-state-${card.dataset.qid}`);if(saved){done++;if(state){state.textContent='✓ Saved';state.className='save-state saved'}}
     }
     await renumberAssignmentQuestions(assignmentId);
-    notify('All question changes have been saved successfully.');
-  }catch(e){notify('Could not save all changes.\n\n'+(e.message||e));}
+    notify(done?`${done} question(s) saved. The other questions were not changed.`:'Nothing was changed, so nothing was saved.');
+  }catch(e){notify(`Could not save all changes.${done?` ${done} question(s) were saved.`:''}\n\n`+(e.message||e));}
   finally{if(button){button.disabled=false;button.textContent=original||'💾 Save All Changes'}}
 }
 async function addAssignmentQuestionEditor(assignmentId,type='text'){
@@ -5338,6 +5396,12 @@ function switchQuestionEditorTab(tab){
   const h=document.getElementById('editorTabHelp');
   if(h)h.textContent=isQuestions?'Edit question text/images, options and correct answer.':'Add optional hints, explanations and YouTube solution videos for selected questions.';
 }
+function viewAssignmentQuestionHtml(q,i){
+  const kind=edqKind(q),t=edqReal(q.question_text),ta=edqReal(q.question_text_as),M=jnvstMathPreview;
+  const opts=kind==='TYPED'?`<p><b>Accepted:</b> ${esc((q.accepted_answers||[]).join(' / '))}</p>`:['A','B','C','D'].map(o=>{const k='option_'+o.toLowerCase(),e=String(q[k]||'').trim(),a=String(q[k+'_as']||'').trim();return e||a?`<p>${o}. ${M(e)}${a&&a!==e?` / ${M(a)}`:''}</p>`:''}).join('');
+  const pic=(u,l)=>u?`${l?`<div class="small muted">${l}</div>`:''}<img src="${esc(u)}" alt="Question ${i+1}" style="display:block;width:100%;max-height:750px;object-fit:contain;border:1px solid #dbe3ee;border-radius:10px">`:'';
+  return `<div class="assignment"><b>${i+1}. ${t?M(t):''}</b>${ta&&ta!==t?`<div lang="as" style="margin-top:4px"><b>${M(ta)}</b></div>`:''}${pic(q.image_url,q.image_url_as?'English':'')}${pic(q.image_url_as,'অসমীয়া')}${opts}${kind==='TYPED'?'':`<span class="tag">Answer: ${esc(q.correct_option)}</span>`}${q.hint?`<div class="hint-box"><b>Hint:</b> ${M(q.hint)}</div>`:""}${q.explanation?`<div style="margin-top:10px;padding:10px 12px;border-left:4px solid #166534;background:#f0fdf4;border-radius:8px"><b style="color:#166534">Explanation:</b> ${M(q.explanation)}</div>`:""}${q.solution_image_url?`<div style="margin-top:12px;padding:10px;background:#faf5ff;border:1px solid #ddd6fe;border-radius:10px"><b style="color:#6d28d9">Solution</b><img src="${esc(q.solution_image_url)}" alt="Solution" style="display:block;width:100%;max-height:700px;object-fit:contain;margin-top:8px;border-radius:8px"></div>`:""}${q.solution_video_url?`<div class="solution-video-box"><b class="solution-video-label">Solution Video</b><iframe class="solution-video" src="${esc(embed(q.solution_video_url))}" allowfullscreen></iframe></div>`:""}</div>`;
+}
 async function viewAssignment(id){
  const {data:a,error:ae}=await sb.from("assignments").select("*").eq("id",id).single();
  if(ae)return notify(ae.message);
@@ -5345,8 +5409,9 @@ async function viewAssignment(id){
  if(qe)return notify(qe.message);
  render(`<div class="wrap">${header(esc(a.title))}
  <div class="card"><p class="muted">${esc(a.subject||"")}</p>${a.video_url?`<iframe class="video" src="${esc(embed(a.video_url))}" allowfullscreen></iframe>`:""}</div>
- <div class="card"><h2>Questions (${qs?.length||0})</h2>${(qs||[]).map((q,i)=>q.image_url?`<div class="assignment"><h3>Question ${i+1}</h3><img src="${esc(q.image_url)}" alt="Question ${i+1}" style="display:block;width:100%;max-height:750px;object-fit:contain;border:1px solid #dbe3ee;border-radius:10px"><span class="tag">Answer: ${esc(q.correct_option)}</span>${q.hint?`<div class="hint-box"><b>Hint:</b> ${jnvstMathPreview(q.hint)}</div>`:""}${q.explanation?`<div style="margin-top:10px;padding:10px 12px;border-left:4px solid #166534;background:#f0fdf4;border-radius:8px"><b style="color:#166534">Explanation:</b> ${esc(q.explanation)}</div>`:""}${q.solution_image_url?`<div style="margin-top:12px;padding:10px;background:#faf5ff;border:1px solid #ddd6fe;border-radius:10px"><b style="color:#6d28d9">Solution</b><img src="${esc(q.solution_image_url)}" alt="Solution" style="display:block;width:100%;max-height:700px;object-fit:contain;margin-top:8px;border-radius:8px"></div>`:""}${q.solution_video_url?`<div class="solution-video-box"><b class="solution-video-label">Solution Video</b><iframe class="solution-video" src="${esc(embed(q.solution_video_url))}" allowfullscreen></iframe></div>`:""}</div>`:`<div class="assignment"><b>${i+1}. ${esc(q.question_text)}</b><p>A. ${esc(q.option_a)}</p><p>B. ${esc(q.option_b)}</p><p>C. ${esc(q.option_c)}</p><p>D. ${esc(q.option_d)}</p><span class="tag">Answer: ${esc(q.correct_option)}</span>${q.hint?`<div class="hint-box"><b>Hint:</b> ${jnvstMathPreview(q.hint)}</div>`:""}${q.explanation?`<div style="margin-top:10px;padding:10px 12px;border-left:4px solid #166534;background:#f0fdf4;border-radius:8px"><b style="color:#166534">Explanation:</b> ${esc(q.explanation)}</div>`:""}${q.solution_image_url?`<div style="margin-top:12px;padding:10px;background:#faf5ff;border:1px solid #ddd6fe;border-radius:10px"><b style="color:#6d28d9">Solution</b><img src="${esc(q.solution_image_url)}" alt="Solution" style="display:block;width:100%;max-height:700px;object-fit:contain;margin-top:8px;border-radius:8px"></div>`:""}${q.solution_video_url?`<div class="solution-video-box"><b class="solution-video-label">Solution Video</b><iframe class="solution-video" src="${esc(embed(q.solution_video_url))}" allowfullscreen></iframe></div>`:""}</div>`).join("")}</div>
- <div class="actions"><button class="secondary" onclick="teacherHome()">← Back</button></div></div>`)
+ <div class="card"><h2>Questions (${qs?.length||0})</h2>${(qs||[]).map(viewAssignmentQuestionHtml).join("")}</div>
+ <div class="actions"><button class="secondary" onclick="teacherHome()">← Back</button></div></div>`);
+ try{jnvstTypesetWhenReady([document.getElementById('app')])}catch(_){}
 }
 async function results(id){
  try{
