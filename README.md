@@ -175,3 +175,11 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - If a question was changed in the bank after the Word file was made, its tick is off and a warning is shown.
 - Every question in the list now has an edit button.
 - Files: school-previous-knowledge.js (v=15), dashboard-speed.js (v=9), teacher-dashboard.html (version number only).
+
+## V80 - School Course assignments: time limit and publishing are the teacher's choice
+- No new SQL (V30_ASSIGNMENT_SCHEDULE.sql must have been run once, as before). JNVST assignments are not changed.
+- When a School Course assignment is created there are two ticks, both off at first: "Time bound" and "Show answers only after I publish the results".
+- Both off: as before the schedule was added. The student sees the answers after submitting, and below 80% the assignment opens again after 3 hours.
+- "Time & results" on the assignment card changes the two choices later.
+- "Publish only" (no time limit) is stored as end_at = 2099-12-31, which the pages show as "no end time".
+- Files: main.html, assignment-schedule.js (v=5).

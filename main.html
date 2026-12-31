@@ -403,7 +403,7 @@ function loadTeacherApp(){
                       ex.onload=ex.onerror=()=>{
                         // V30: assignment start / end time, extension, publish results (optional)
                         const sc=document.createElement("script");
-                        sc.src="assignment-schedule.js?v=4";
+                        sc.src="assignment-schedule.js?v=5";
                         sc.onload=sc.onerror=()=>{
                           // V32: answer key change → earlier results re-marked (optional)
                           const rk=document.createElement("script");
@@ -2555,6 +2555,7 @@ async function changeStudentPassword(){
 function v30Fmt(d){try{return new Date(d).toLocaleString(undefined,{day:"2-digit",month:"short",year:"numeric",hour:"2-digit",minute:"2-digit"})}catch(_){return String(d)}}
 function v30Info(a,link){
   const start=a&&a.start_at?new Date(a.start_at):null;let end=a&&a.end_at?new Date(a.end_at):null;
+  if(end&&end.getUTCFullYear()>=2099)end=null;   // V80: "no end time" (School Course, publish results only)
   const ext=link&&link.extended_end_at?new Date(link.extended_end_at):null;const extended=!!(ext&&end&&ext>end);if(extended)end=ext;
   const now=Date.now();
   return {scheduled:!!(a&&a.end_at),start,end,extended,notOpen:!!(start&&now<start),closed:!!(end&&now>end),published:!!(a&&a.results_published_at)};
@@ -2589,8 +2590,8 @@ function v30CardTime(a,link,isCompleted){
   if(!v.scheduled)return !isCompleted&&a.deadline?`<p class="small">Deadline: ${new Date(a.deadline).toLocaleString()}</p>`:"";
   const rows=[];
   if(v.start)rows.push(`<b>${v.notOpen?"🕒 Opens":"Opened"}:</b> ${v30Fmt(v.start)}`);
-  rows.push(`<b>${v.closed?"⛔ Closed":"⏳ Ends"}:</b> ${v30Fmt(v.end)}${v.extended?' <span class="tag" style="background:#dcfce7;color:#166534">extended for you</span>':""}`);
-  return `<p class="small">${rows.join(" &nbsp;·&nbsp; ")}</p>`;
+  if(v.end)rows.push(`<b>${v.closed?"⛔ Closed":"⏳ Ends"}:</b> ${v30Fmt(v.end)}${v.extended?' <span class="tag" style="background:#dcfce7;color:#166534">extended for you</span>':""}`);
+  return rows.length?`<p class="small">${rows.join(" &nbsp;·&nbsp; ")}</p>`:"";
 }
 async function studentHome(){
   if(await mockAutoResume())return;
@@ -2670,7 +2671,7 @@ async function studentHome(){
         <p><b>Submitted:</b> ${x.score}/${x.total_questions} &nbsp; <b>(${pct}%)</b> <span class="small">${x.submitted_at?new Date(x.submitted_at).toLocaleString():""}</span></p>
         ${v30Info(a,linkMap.get(a.id)).scheduled
           ? (v30Info(a,linkMap.get(a.id)).published
-              ? `<div class="success" style="margin-top:10px"><b>✓ Submitted. Results are published.</b></div><div style="margin-top:12px"><button onclick="viewPreviousWork('${a.id}','${x.id}')">View Result, Answers &amp; Class Analysis</button></div>`
+              ? `<div class="success" style="margin-top:10px"><b>✓ Submitted.</b> You can see the answers now.</div><div style="margin-top:12px"><button onclick="viewPreviousWork('${a.id}','${x.id}')">View Result, Answers &amp; Class Analysis</button></div>`
               : `<div class="notice" style="margin-top:10px"><b>✓ Submitted.</b> The answers, answer key and class analysis will be shown when your teacher publishes the results.</div>`)
           : pct>=80
           ? `<div class="success" style="margin-top:10px"><b>✓ Assignment successfully submitted.</b></div><div style="margin-top:12px"><button onclick="viewPreviousWork('${a.id}','${x.id}')">View Result &amp; Answers</button></div>`
@@ -2904,7 +2905,7 @@ async function startLesson(id){
   if(xe)return notify("Could not check submission status: "+xe.message);
 
   if(existing?.length){
-    notify(v30.scheduled?"Already Submitted. You have already submitted this assignment. Your result will be shown when your teacher publishes it.":"Already Submitted. You have already submitted this assignment for the current attempt.\n\nIf your score is below 80%, it will become available again automatically after 3 hours. Your teacher can also re-assign it.");
+    notify(v30.scheduled?"Already Submitted. You have already submitted this assignment."+(v30.published?"":" The answers will be shown when your teacher publishes the results."):"Already Submitted. You have already submitted this assignment for the current attempt.\n\nIf your score is below 80%, it will become available again automatically after 3 hours. Your teacher can also re-assign it.");
     return studentHome();
   }
 
