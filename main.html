@@ -405,7 +405,7 @@ function loadTeacherApp(){
                         const sc=document.createElement("script");
                         sc.src="assignment-schedule.js?v=5";
                         sc.onload=sc.onerror=()=>{
-                          {const ap=document.createElement("script");ap.src="assignment-plan.js?v=3";document.head.appendChild(ap)} // V81: planned assignment (chapter x cognitive level)
+                          {const ap=document.createElement("script");ap.src="assignment-plan.js?v=5";document.head.appendChild(ap)} // V81: planned assignment (chapter x cognitive level)
                           // V32: answer key change → earlier results re-marked (optional)
                           const rk=document.createElement("script");
                           rk.src="answer-key-remark.js?v=2";
@@ -2279,7 +2279,7 @@ async function schoolStudentHome(){
     }
 
     const completedIds=new Set(attempts.map(x=>x.assignment_id));
-    const pendingAssignments=assignments.filter(a=>!completedIds.has(a.id));
+    const v85Ids=new Set(ids),pendingAssignments=assignments.filter(a=>!completedIds.has(a.id)&&!v85Lock(a,v85Ids,attempts,assignments));
 
     // School assessments for this student's class/sub-division.
     const [{data:members,error:me},{data:assessments,error:ase}]=await Promise.all([
@@ -2561,6 +2561,12 @@ function v30Info(a,link){
   const now=Date.now();
   return {scheduled:!!(a&&a.end_at),start,end,extended,notOpen:!!(start&&now<start),closed:!!(end&&now>end),published:!!(a&&a.results_published_at)};
 }
+// V85: the title of the assignment that must be submitted first, or "" when this one is open (the database checks the same rule)
+function v85Lock(a,linkIds,attempts,assignments){
+  const need=(Array.isArray(a&&a.unlock_after)?a.unlock_after:[]).filter(id=>linkIds.has(id));
+  if(!need.length||(attempts||[]).some(x=>a.unlock_after.includes(x.assignment_id)))return "";
+  return (assignments||[]).find(x=>x.id===need[0])?.title||"the assignment before it";
+}
 function v30Msg(e){return String((e&&e.message)||e||"").replace(/^(NOT_OPEN_YET|CLOSED|RESULTS_NOT_PUBLISHED):\s*/,"");}
 function v30StopTimer(){window.v72Timer=null;if(window._v30Timer){clearInterval(window._v30Timer);window._v30Timer=null;}const b=document.getElementById("v30TimeBar");if(b)b.remove();}
 function v30StartTimer(end){
@@ -2652,7 +2658,9 @@ async function studentHome(){
     if(at)currentAttempts.set(a.id,at);
   }
   const completedIds=new Set(currentAttempts.keys());
-  const pending=assignments.filter(a=>!completedIds.has(a.id));
+  const v85Ids=new Set(ids),locked=new Map(assignments.map(a=>[a.id,v85Lock(a,v85Ids,attempts,assignments)]));
+  const waiting=assignments.filter(a=>!completedIds.has(a.id)&&locked.get(a.id)).sort((a,b)=>String(a.title).localeCompare(String(b.title),undefined,{numeric:true}));   // V85: shown below the open ones
+  const pending=assignments.filter(a=>!completedIds.has(a.id)&&!locked.get(a.id));
   const completed=assignments.filter(a=>completedIds.has(a.id));
 
   const assignmentCard=(a,isCompleted=false)=>{
@@ -2660,10 +2668,10 @@ async function studentHome(){
     const pct=x&&Number(x.total_questions)?Math.round(Number(x.score||0)*100/Number(x.total_questions)):0;
     const isMock=(a.assignment_type==="MOCK"||a.assignment_type==="mock");
     const isVideo=!isMock&&(a.assignment_type==="VIDEO"||(!a.assignment_type&&!!a.video_url));
-    return `<div class="assignment student-assignment-row ${!isCompleted?"student-new-highlight":""}">
+    return `<div class="assignment student-assignment-row ${!isCompleted&&!locked.get(a.id)?"student-new-highlight":""}">
       <div style="display:flex;justify-content:space-between;gap:10px;align-items:flex-start;flex-wrap:wrap">
         <div><h3>${esc(a.title)}</h3><p class="muted">${esc(a.subject||"")}</p>
-          <div style="margin-top:6px">${!isCompleted?`<span class="student-new-badge">NEW</span> `:""}${isMock?`<span class="mock-badge">📝 MOCK TEST</span>`:(String(profile?.course||"").trim().toUpperCase()==="SCHOOL"?`<span class="tag">${esc(schoolStudentClassName||"School Class")}${schoolStudentSubName?` · ${esc(schoolStudentSubName)}`:""}</span>`:groupBadge(a))}</div>
+          <div style="margin-top:6px">${!isCompleted&&!locked.get(a.id)?`<span class="student-new-badge">NEW</span> `:""}${isMock?`<span class="mock-badge">📝 MOCK TEST</span>`:(String(profile?.course||"").trim().toUpperCase()==="SCHOOL"?`<span class="tag">${esc(schoolStudentClassName||"School Class")}${schoolStudentSubName?` · ${esc(schoolStudentSubName)}`:""}</span>`:groupBadge(a))}</div>
         </div>
         <span class="tag">${isMock?`⏱ ${Number(a.time_limit||120)} min`:isVideo?"MCQ + Video":"MCQ"}</span>
       </div>
@@ -2681,6 +2689,7 @@ async function studentHome(){
       `:`
         ${(()=>{const v=v30Info(a,linkMap.get(a.id));
           if(v.closed)return `<span class="small" style="color:#b91c1c"><b>⛔ Closed — not submitted</b></span>`;
+          if(locked.get(a.id))return `<div class="small" style="margin-top:8px;color:#92400e"><b>🔒 Opens after you submit “${esc(locked.get(a.id))}”.</b></div>`;
           if(v.notOpen)return `<span class="small" style="color:#92400e"><b>Not open yet</b></span><div class="actions" style="margin-top:10px"><button disabled title="Opens ${v30Fmt(v.start)}">🔒 Opens ${v30Fmt(v.start)}</button></div>`;
           return `<span class="small" style="color:#166534"><b>Not Submitted</b></span><div class="actions" style="margin-top:10px"><button onclick="startLesson('${a.id}')">Start Assignment</button></div>`;})()}
       `}
@@ -2715,7 +2724,7 @@ async function studentHome(){
         <button id="student-dash-tab-new" onclick="showStudentDashboardTab('new')">New Assignments (${pending.length})</button>
         <button id="student-dash-tab-completed" class="secondary" onclick="showStudentDashboardTab('completed')">Completed Assignments (${completed.length})</button>
       </div>
-      <div id="student-dash-panel-new">${pending.length?pending.map(a=>assignmentCard(a,false)).join(""):"<div class='success'><b>No New Assignments</b><br><span class='small'>You have no pending assignments.</span></div>"}</div>
+      <div id="student-dash-panel-new">${pending.length?pending.map(a=>assignmentCard(a,false)).join(""):"<div class='success'><b>No New Assignments</b><br><span class='small'>You have no pending assignments.</span></div>"}${waiting.length?`<h3 style="margin:18px 0 8px">🔒 Next (${waiting.length})</h3>${waiting.map(a=>assignmentCard(a,false)).join("")}`:""}</div>
       <div id="student-dash-panel-completed" style="display:none">${completed.length?completed.map(a=>assignmentCard(a,true)).join(""):"<p class='muted'>No completed assignments.</p>"}</div>
     </div>
   </div>`);

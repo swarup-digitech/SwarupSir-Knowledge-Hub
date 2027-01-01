@@ -207,3 +207,15 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - New Assignment -> Planned Assignment -> **Model Set** gives a complete set online. Every question shows its own passage there, because students see one question at a time.
 - Model Set questions are left out of Generate Paper, Class Test, Paper by Blueprint, Error Bank replacements, normal / adaptive / custom adaptive assignments. In printed papers, "Model Set questions only" in Question Source shows them.
 - Files: model-sets.js (v=1, new), teacher-dashboard.html, class-test.js v7, school-performance.js v7, school-blueprint.js v5, dashboard-speed.js v10, main.html, teacher-app.js v101, assignment-plan.js v3, custom-adaptive.js v10, _headers.
+
+## V84 - All model sets with one button
+- New Assignment -> Planned Assignment -> Model Set: **Build and assign all sets** makes one assignment per set for the selected students. Title = the Title box + set number; `#` in the description becomes the set number.
+- Every set goes through the normal `saveAssignment()`, so Time and results, language and recipients work as for one assignment. All sets get the same start and end time.
+- Students who already have an assignment with the same title are left out; after an error, pressing the button again makes only the ones that are left.
+- Files: assignment-plan.js v4, main.html. No SQL.
+
+## V85 - Open assignments one by one
+- Run `sql/V85_OPEN_ONE_BY_ONE.sql` once in Supabase (new column `assignments.unlock_after`; `v30_assert_assignment_open` checks it when a student opens and submits).
+- "Build and assign all sets" has a tick **Open one by one**: each student gets the next set after submitting the one before it, whatever the score. For sets that are already given, pressing the button again sets the order without making new assignments.
+- Student list: locked sets are shown under "Next" and are not counted as new.
+- Files: assignment-plan.js v5, main.html, sql/V85_OPEN_ONE_BY_ONE.sql (new).

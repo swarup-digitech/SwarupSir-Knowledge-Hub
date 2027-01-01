@@ -181,7 +181,11 @@ function modelSets(){ // Map: set number -> Map(question number -> newest copy)
 }
 function modelCard(){
   const S=modelSets();if(!S.size)return '';
-  return `<div class="card" style="border:2px solid #7c3aed;background:#faf5ff;margin:0 0 12px"><h3 style="margin:0">🎯 Model Set</h3><p class="small muted" style="margin:4px 0 8px">Give a complete model set. No plan is needed. These questions are not used in any other assignment.</p><div class="actions" style="align-items:center;margin:0"><select id="apModel" style="width:auto;margin:0">${[...S].map(([n,m])=>`<option value="${n}" ${n===P.ms?'selected':''}>Set ${n} (${m.size} questions)</option>`).join('')}</select><button type="button" id="apModelGo" onclick="apUseModel()">Use this set</button><span id="apModelMsg" class="small"></span></div></div>`;
+  return `<div class="card" style="border:2px solid #7c3aed;background:#faf5ff;margin:0 0 12px"><h3 style="margin:0">🎯 Model Set</h3><p class="small muted" style="margin:4px 0 8px">Give a complete model set. No plan is needed. These questions are not used in any other assignment.</p><div class="actions" style="align-items:center;margin:0"><select id="apModel" style="width:auto;margin:0">${[...S].map(([n,m])=>`<option value="${n}" ${n===P.ms?'selected':''}>Set ${n} (${m.size} questions)</option>`).join('')}</select><button type="button" id="apModelGo" onclick="apUseModel()">Use this set</button><span id="apModelMsg" class="small"></span></div>
+  ${S.size>1?`<div style="border-top:1px dashed #c4b5fd;margin-top:12px;padding-top:12px"><b>All ${S.size} sets together</b><p class="small muted" style="margin:4px 0 8px">Makes one assignment from each set and gives all of them to the students selected on this page. The number is added to the Title you write above: Title ${[...S.keys()][0]}, Title ${[...S.keys()][1]} and so on.</p>
+  <label for="apAllDesc">Description (# becomes the set number)</label><input id="apAllDesc" value="${E(P.allDesc??ALL_DESC)}" onchange="apAllDescSet(this.value)">
+  <label style="display:flex;gap:8px;align-items:flex-start;font-weight:400;margin:10px 0 0"><input id="apAllSeq" type="checkbox" style="width:auto;margin:3px 0 0" ${P.seq===false?'':'checked'} onchange="apAllSeqSet(this.checked)"><span><b>Open one by one</b><br><span class="small muted">Each student gets the next set only after submitting the one before it. Any score counts.</span></span></label>
+  <button type="button" id="apAllGo" onclick="apAssignAll()" style="background:#7c3aed;font-weight:700;margin-top:8px">🚀 Build and assign all ${S.size} sets</button></div>`:''}</div>`;
 }
 root.apUseModel=async function(){
   const n=Number($('apModel')?.value),m=modelSets().get(n);if(!m)return say('Choose a model set.');
@@ -198,6 +202,109 @@ root.apUseModel=async function(){
     const t=$('at');if(t&&(!t.value.trim()||/^Model MCQ Assignment \d+$/.test(t.value.trim())))t.value=`Model MCQ Assignment ${n}`;
     $('apList').scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){say('Could not load the model set: '+(e.message||e))}finally{if($('apModelGo'))$('apModelGo').disabled=false;if($('apModelMsg'))$('apModelMsg').textContent=''}
+};
+
+/* ---------- V84: every model set as its own assignment, with one button ----------
+   Each set is saved by the normal saveAssignment(), so the time, result and language choices of this page apply to all of them.
+   A student who already has an assignment with the same title is left out, so pressing the button again never gives a set twice. */
+const ALL_DESC='Model Question Set No. # for the coming HSLC Exam 2027';
+root.apAllDescSet=v=>{P.allDesc=v};root.apAllSeqSet=v=>{P.seq=v};
+async function alreadyGiven(titles){ // Map: title -> Map(assignment id -> Set of student ids who have it)
+  const out=new Map(titles.map(t=>[t,new Map()]));
+  const {data,error}=await sb.from('assignments').select('id,title').eq('created_by',current.id).in('title',titles);if(error)throw error;
+  const title=new Map((data||[]).map(a=>[a.id,a.title])),ids=[...title.keys()];(data||[]).forEach(a=>out.get(a.title).set(a.id,new Set()));
+  for(let i=0;i<ids.length;i+=60)for(let from=0;;from+=1000){
+    const {data:l,error:e}=await sb.from('assignment_students').select('assignment_id,student_id').in('assignment_id',ids.slice(i,i+60)).order('assignment_id').order('student_id').range(from,from+999);
+    if(e)throw e;(l||[]).forEach(x=>out.get(title.get(x.assignment_id)).get(x.assignment_id).add(x.student_id));if(!l||l.length<1000)break}
+  return out;
+}
+/* V85: set n opens after set n-1. unlock_after of a set = every assignment made from the set before it (a student has only one of them). */
+async function link(sets,people,have){
+  for(let i=1;i<sets.length;i++){
+    const before=[...have.get(sets[i-1].title).keys()],mine=[...have.get(sets[i].title)].filter(([,who])=>people.studentIds.some(id=>who.has(id))).map(x=>x[0]);
+    if(!before.length||!mine.length)continue;
+    const {error}=await sb.from('assignments').update({unlock_after:before}).in('id',mine).eq('created_by',current.id);if(error)throw error;
+  }
+}
+const SEQ_SQL='“Open one by one” needs a small database step first: run sql/V85_OPEN_ONE_BY_ONE.sql once in the Supabase SQL Editor. Or remove the tick to open all sets together.';
+function allBox(html){
+  let o=$('apAllBox');if(!o){o=document.createElement('div');o.id='apAllBox';o.setAttribute('role','dialog');o.setAttribute('aria-modal','true');o.style.cssText='position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.65);display:flex;align-items:center;justify-content:center;padding:16px';document.body.appendChild(o)}
+  o.innerHTML=`<div style="background:#fff;border-radius:14px;padding:20px;max-width:560px;width:100%;max-height:90vh;overflow:auto">${html}</div>`;return o;
+}
+root.apAllClose=()=>$('apAllBox')?.remove();
+let allRunning=false;
+root.apAssignAll=async function(){
+  if(allRunning)return;
+  const S=modelSets(),title=($('at')?.value||'').trim().replace(/^(Model MCQ Assignment) \d+$/,'$1');
+  if(!title){say('Write the Title first. The numbers are added to it by themselves.');$('at')?.focus();return}
+  if((document.querySelector('input[name="assignmentType"]:checked')?.value||'video')==='video')return say('Choose “Without Video” at the top first.');
+  const text=($('apAllDesc')?.value||'').trim(),seq=!!$('apAllSeq')?.checked;
+  allRunning=true;const btn=$('apAllGo');if(btn)btn.disabled=true;
+  const real={from:sb.from,notify:root.notify,home:root.teacherHome,who:root.getNewAssignmentRecipients},old={title:$('at').value,desc:$('adesc').value};
+  const done=[],skipped=[],failed=[];let go=false;
+  const stay=e=>{e.preventDefault();e.returnValue=''};
+  try{
+    const people=await real.who();if(!people.studentIds.length)throw new Error('Select at least one student.');
+    if(seq){const {error}=await sb.from('assignments').select('unlock_after').limit(1);if(error)throw new Error(/unlock_after|column|schema/i.test(error.message||'')?SEQ_SQL:error.message)}
+    allBox('<b>Checking the sets…</b>');
+    const size=Math.max(...[...S.values()].map(m=>Math.max(...m.keys()))),sets=[...S].map(([n,m])=>({n,title:`${title} ${n}`,qs:[...m].sort((a,b)=>a[0]-b[0]).map(x=>x[1])}));
+    await details(sets.flatMap(s=>s.qs.map(q=>q.id)));
+    sets.forEach(s=>{s.qs=s.qs.filter(q=>!DET.get(q.id).bad)});
+    const have=await alreadyGiven(sets.map(s=>s.title));
+    sets.forEach(s=>{s.ids=people.studentIds.filter(id=>![...have.get(s.title).values()].some(w=>w.has(id)))});
+    const todo=sets.filter(s=>s.ids.length&&s.qs.length),short=todo.filter(s=>s.qs.length<size);
+    sets.filter(s=>!s.ids.length).forEach(s=>skipped.push(s.title));
+    if(!todo.length&&seq){ // everything is given already: only the order has to be set
+      go=await new Promise(res=>{allBox(`<h3 style="margin-top:0">These sets are already given</h3><p>The selected students already have all ${sets.length} assignments with the title “${E(title)}”. Nothing new will be made.</p><p>Do you want them to open <b>one by one</b>? Work that is already submitted stays as it is.</p><div class="actions"><button type="button" id="apAllYes">Yes, open one by one</button><button type="button" class="secondary" id="apAllNo">Cancel</button></div>`);$('apAllYes').onclick=()=>res(true);$('apAllNo').onclick=()=>res(false)});
+      if(!go){apAllClose();return}
+      allBox('<b>Saving…</b>');await link(sets,people,have);
+      allBox(`<h3 style="margin-top:0">✔ Finished</h3><p>The ${sets.length} sets now open one by one for each student.</p><button type="button" onclick="apAllClose()">OK</button>`);return;
+    }
+    if(!todo.length){allBox(`<h3 style="margin-top:0">Nothing to do</h3><p>The selected students already have all ${sets.length} assignments with the title “${E(title)}”.</p><button type="button" onclick="apAllClose()">Close</button>`);return}
+    const part=todo.some(s=>s.ids.length<people.studentIds.length);
+    go=await new Promise(res=>{
+      const o=allBox(`<h3 style="margin-top:0">🚀 Build and assign ${todo.length} assignments?</h3>
+       <p><b>${E(todo[0].title)}</b>${todo.length>1?` to <b>${E(todo[todo.length-1].title)}</b>`:''}<br>Students selected: <b>${people.studentIds.length}</b><br>Time and results: ${E($('v30cMean')?.textContent||'as set on this page')}<br>Opening: ${seq?'<b>one by one</b>, each set after the one before it is submitted':'all sets together'}</p>
+       ${text?`<p class="small">Description of the first one: ${E(text.replace(/#/g,todo[0].n))}</p>`:''}
+       ${short.length?`<div class="notice small"><b>Not complete:</b> ${short.map(s=>`Set ${s.n} has ${s.qs.length} of ${size} questions`).join('; ')}.</div>`:''}
+       ${skipped.length?`<div class="notice small">Already given to these students, so left out: ${skipped.map(E).join(', ')}.</div>`:''}
+       ${part?'<div class="notice small">Some of these students already have some of the sets. They will not get them twice.</div>':''}
+       <div class="actions" style="margin-top:12px"><button type="button" id="apAllYes">Yes, assign all</button><button type="button" class="secondary" id="apAllNo">Cancel</button></div>`);
+      $('apAllYes').onclick=()=>res(true);$('apAllNo').onclick=()=>res(false);$('apAllYes').focus();
+    });
+    if(!go){apAllClose();return}
+    root.addEventListener('beforeunload',stay);
+    const sub=(schoolSubjects||[]).find(x=>String(x.id)===String(P.subject));
+    /* one by one: set 1 first, so that no later set is ever open without its lock. Otherwise the last set is saved first: lists show the newest on top. */
+    const line=seq?todo:[...todo].reverse();
+    for(let i=0;i<line.length;i++){
+      const s=line[i];let ok=false,msgs=[];
+      allBox(`<h3 style="margin-top:0">Building the assignments…</h3><p><b>${i+1} of ${line.length}</b>: ${E(s.title)}</p><div style="height:10px;background:#e5e7eb;border-radius:5px;overflow:hidden"><div style="height:100%;width:${Math.round(i*100/line.length)}%;background:#7c3aed"></div></div><p class="small muted">Please do not close this page.</p>`);
+      const count={};s.qs.forEach(q=>{const k=mediumOf(q);count[k]=(count[k]||0)+1});const med=Object.entries(count).sort((x,y)=>y[1]-x[1])[0][0];
+      setGlobals(sub);
+      assignmentSchoolQbSelected={ids:s.qs.map(q=>q.id),total:s.qs.length,lang:med===P.medium?P.lang:med==='ENGLISH'?'EN':med==='ASSAMESE'?'AS':'SW',subject:assignmentSchoolQbSubject,subject_name:assignmentSchoolQbSubjectName,medium:med,course_type:'SCHOOL'};
+      $('at').value=s.title;$('adesc').value=text.replace(/#/g,s.n);
+      root.notify=m=>{msgs.push(String(m?.message||m))};root.teacherHome=()=>{ok=true};root.getNewAssignmentRecipients=async()=>({...people,studentIds:s.ids,recipients:(people.recipients||[]).filter(r=>s.ids.includes(r.student_id))});
+      if(seq){ // the lock is saved together with the assignment
+        const before=sets[sets.indexOf(s)-1],prev=before?[...have.get(before.title).keys()]:[];s.id=crypto.randomUUID();
+        sb.from=function(t){const q=real.from.call(sb,t);if(t==='assignments'){const ins=q.insert;q.insert=function(row,o){return ins.call(q,{...row,id:s.id,unlock_after:prev.length?prev:null},o)}}return q};
+      }
+      try{await save()}catch(e){msgs.push(e.message||String(e))}
+      finally{sb.from=real.from;root.notify=real.notify;root.teacherHome=real.home;root.getNewAssignmentRecipients=real.who}
+      if(ok){done.push(s);if(seq)have.get(s.title).set(s.id,new Set(s.ids))}else{failed.push({s,why:msgs[msgs.length-1]||'not saved'});break} // the same problem would stop the others too
+    }
+    const left=line.length-done.length;let linkErr='';
+    if(seq&&done.length)try{await link(sets,people,have)}catch(e){linkErr=e.message||String(e)}
+    allBox(`<h3 style="margin-top:0">${failed.length?'⚠ Stopped':'✔ Finished'}</h3><p><b>${done.length} of ${line.length}</b> assignments were given to the students.</p>
+     ${done.length?`<div class="success small">${(seq?done:[...done].reverse()).map(s=>E(s.title)).join('<br>')}</div>`:''}${seq&&!failed.length&&!linkErr?'<p class="small">They open one by one for each student.</p>':''}${linkErr?`<div class="notice">The order of some older assignments could not be saved: ${E(linkErr)}</div>`:''}
+     ${failed.length?`<div class="notice"><b>${E(failed[0].s.title)}:</b> ${E(failed[0].why)}<br>Correct this and press the button again. Only the ${left} that are left will be made.</div>`:''}
+     <div class="actions" style="margin-top:12px">${failed.length?'<button type="button" onclick="apAllClose()">Close</button>':''}${done.length?`<button type="button" ${failed.length?'class="secondary" ':''}onclick="apAllClose();teacherHome()">${failed.length?'See the assignments':'OK'}</button>`:''}</div>`);
+  }catch(e){apAllClose();say(e.message||e)}
+  finally{
+    root.removeEventListener('beforeunload',stay);allRunning=false;if($('apAllGo'))$('apAllGo').disabled=false;
+    if($('at'))$('at').value=old.title;if($('adesc'))$('adesc').value=old.desc;
+    if(go){setGlobals((schoolSubjects||[]).find(x=>String(x.id)===String(P.subject)));setSelected()}
+  }
 };
 
 /* ---------- 4. selecting ---------- */
