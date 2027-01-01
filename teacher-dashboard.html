@@ -2032,8 +2032,10 @@ function qbTextBookKind(v){const t=String(v??'').trim();return /^old\b/i.test(t)
 // Keeps Textbook_Reference in step with the Text_Book value: OLD adds the mark, YES/NO removes it, blank leaves it as it is.
 function qbRefForKind(kind,ref){const t=String(ref||'').trim(),old=/^OLD\b/i.test(t);if(kind==='OLD')return old?t:(t?'OLD | '+t:'OLD');return kind&&old?qbRefWithoutOld(t):t}
 function qbIsSimilarPyq(q){return !qbIsPyq(q)&&/^\s*similar[\s_-]*pyq/i.test(qbRefWithoutOld(q?.textbook_reference))}
-function gpSourceMatches(q,mode){if(mode==='OLD')return qbIsOld(q);if(mode==='ALL_OLD')return true;if(qbIsOld(q))return false;return !mode||(mode==='PYQ'&&qbIsPyq(q))||(mode==='SIMILAR'&&qbIsSimilarPyq(q))||(mode==='PYQ_SIMILAR'&&(qbIsPyq(q)||qbIsSimilarPyq(q)))}
-const GP_SOURCES=[['','All questions (without OLD)'],['PYQ','PYQ only'],['SIMILAR','Similar PYQ only'],['PYQ_SIMILAR','PYQ + Similar PYQ'],['ALL_OLD','All questions + OLD (removed from the new book)'],['OLD','OLD questions only']];
+// Model Set question (Textbook_Reference "Model MCQ Set 3 - Q17"): kept out of every other paper, so that students do not see it early. See model-sets.js.
+function qbIsModelSet(q){return /^\s*Model\s+MCQ\s+Set\s*\d+/i.test(String(q?.textbook_reference||''))}
+function gpSourceMatches(q,mode){if(mode==='MODEL')return qbIsModelSet(q);if(qbIsModelSet(q))return false;if(mode==='OLD')return qbIsOld(q);if(mode==='ALL_OLD')return true;if(qbIsOld(q))return false;return !mode||(mode==='PYQ'&&qbIsPyq(q))||(mode==='SIMILAR'&&qbIsSimilarPyq(q))||(mode==='PYQ_SIMILAR'&&(qbIsPyq(q)||qbIsSimilarPyq(q)))}
+const GP_SOURCES=[['','All questions (without OLD)'],['PYQ','PYQ only'],['SIMILAR','Similar PYQ only'],['PYQ_SIMILAR','PYQ + Similar PYQ'],['ALL_OLD','All questions + OLD (removed from the new book)'],['OLD','OLD questions only'],['MODEL','Model Set questions only']];
 function gpSourceOptions(selected=''){return GP_SOURCES.map(([v,t])=>`<option value="${v}" ${v===selected?'selected':''}>${t}</option>`).join('')}
 function gpSourceMode(){return document.getElementById('gpSource')?.value||''}
 function gpVariationKey(q){return String(q.variation_group||'').trim().toLowerCase()||null}
@@ -2215,7 +2217,8 @@ async function saveSchoolGeneratedPaper(paper){
         duration:paper.duration||'',
         sets:paper.sets||null,
         setsLocked:!!paper.setsLocked,
-        classTest:paper.classTest||null
+        classTest:paper.classTest||null,
+        modelSet:paper.modelSet||null
       }
     };
     const {data,error}=await sb.from('school_generated_question_papers').insert(payload).select().single();
@@ -2287,6 +2290,7 @@ function restoreSchoolPaperSnapshot(p){
     sets:cfg.sets||null,
     setsLocked:!!cfg.setsLocked,
     classTest:cfg.classTest||null,
+    modelSet:cfg.modelSet||null,
     historyId:p.id||null
   };
 }
@@ -2349,7 +2353,8 @@ function qbPaperSortQuestions(questions){
   const mcq=questions.filter(q=>qbTypeRank(q.question_type)<QB_OBJECTIVE_ORDER.length);
   const non=questions.filter(q=>qbTypeRank(q.question_type)>=QB_OBJECTIVE_ORDER.length);
   const codeCmp=(a,b)=>String(a||'').localeCompare(String(b||''),undefined,{numeric:true,sensitivity:'base'});
-  mcq.sort((a,b)=>qbTypeRank(a.question_type)-qbTypeRank(b.question_type)||codeCmp(qbPaperChapterCode(a),qbPaperChapterCode(b))||Number(a.marks||0)-Number(b.marks||0));
+  // _ms = question number in a Model Set (fixed order); ordinary papers have no _ms
+  mcq.sort((a,b)=>qbTypeRank(a.question_type)-qbTypeRank(b.question_type)||(a._ms??1e9)-(b._ms??1e9)||codeCmp(qbPaperChapterCode(a),qbPaperChapterCode(b))||Number(a.marks||0)-Number(b.marks||0));
   non.sort((a,b)=>Number(a.marks||0)-Number(b.marks||0)||codeCmp(qbPaperChapterCode(a),qbPaperChapterCode(b))||String(a.id).localeCompare(String(b.id)));
   return mcq.concat(non);
 }
@@ -2675,6 +2680,7 @@ async function previewQuestionPaper(){
   };
 
   const _figDims=await qbPaperImgDims((p.blocks||[]).filter(b=>b.block_type==='IMAGE').map(b=>b.image_url));
+  const _ms=window.msPrintPlan?msPrintPlan(mcqs,p,paperTextHtml,_figDims):new Map(); // Model Sets: passage once, part heading
   const qHtml=(q,num,sectionA=false)=>{
     const bs=p.blocks.filter(b=>b.question_id===q.id).sort((a,b)=>a.block_order-b.block_order);
     const os=p.opts.filter(o=>o.question_id===q.id).sort((a,b)=>a.display_order-b.display_order);
@@ -2690,7 +2696,7 @@ async function previewQuestionPaper(){
         : (q.question_text_en||q.question_text_as||'');
     const fallbackText = bs.filter(b=>b.block_type==='TEXT').map(b=>p.lang==='AS'?(b.text_as||b.text_en||''):p.lang==='BOTH'?bilingualHtml(b.text_en||'',b.text_as||''):(b.text_en||b.text_as||'')).filter(Boolean).join('<br>');
     const textHtml = canonicalText ? (p.lang==='BOTH' ? canonicalText : paperTextHtml(canonicalText)) : fallbackText;
-    const _fig=(()=>{const g=qbPickPaperImages(bs,p.lang);return g.length?qbPaperFigureHtml(g,_figDims):{mode:'none',html:''}})();
+    const _fig=(()=>{const g=_ms.get(q.id)?.noFig?[]:qbPickPaperImages(bs,p.lang);return g.length?qbPaperFigureHtml(g,_figDims):{mode:'none',html:''}})();
     const _txt=textHtml?`<div class="q-block">${textHtml}</div>`:'';
     // float figures sit before the text (wrapped beside it); block figures go under the text, above the options
     const blocks=_fig.mode==='block'?_txt+_fig.html:_fig.html+_txt;
@@ -2700,7 +2706,7 @@ async function previewQuestionPaper(){
     return `<div class="q ${sectionA?'section-a-q':''}"><div class="q-num">${num}.</div><div class="q-body">${blocks}${options}</div><div class="q-marks">${sectionA?'':`<b>${Number(q.marks||0)}</b>`}</div></div>`;
   };
   let num=1;
-  const sectionA=mcqs.map(q=>qHtml(q,num++,true)).join('');
+  const sectionA=mcqs.map(q=>{const m=_ms.get(q.id);return (m?m.before(num):'')+qHtml(m?m.q:q,num++,true)}).join('');
   // HSLC board pattern: Fill in the blanks, True/False and One word sections follow the MCQs.
   const objHead={FIB:['Fill in the blanks.','খালী ঠাই পূৰ কৰা।'],TF:['State whether the following statements are true or false.','তলত দিয়া উক্তিবোৰ শুদ্ধ নে অশুদ্ধ লিখা।'],OneWord:['Answer the following questions in one word each.','তলৰ প্ৰশ্নবোৰৰ উত্তৰ এটা শব্দত দিয়া।']};
   const objLetters='ABCDEFGH';let objIdx=mcqs.length?1:0;
@@ -2708,7 +2714,7 @@ async function previewQuestionPaper(){
   const descriptive=others.filter(q=>qbTypeRank(q.question_type)>=QB_OBJECTIVE_ORDER.length);
   const descLetter=objLetters[objIdx];
   const sectionB=descriptive.map(q=>qHtml(q,num++,false)).join('');
-  const body=`<div class="paper"><div class="header"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div>${p.title?`<div style="font-size:18px;font-weight:700;margin:-4px 0 10px">${qbEsc(p.title)}</div>`:''}<div class="meta-row"><div><b>Subject:</b> ${qbEsc(p.subject||'')}</div><div><b>Class:</b> ${qbEsc(p.className||'')}</div><div><b>Medium:</b> ${qbEsc(qbPaperMedium(p.lang))}</div></div><div class="meta-row bottom"><div><b>Time:</b> ${qbEsc(p.duration||'')}</div><div style="text-align:right"><b>Full Marks:</b> ${Number(p.total||0)}</div></div></div>${mcqs.length?`<div class="section">SECTION A</div><div class="section-line"><span>Choose the correct answer.</span><span class="total">${mcqMarkLine}</span></div>${sectionA}`:''}${objSections}${descriptive.length?`<div class="section">${(mcqs.length||objSections)?'SECTION '+descLetter:'QUESTIONS'}</div><div class="instruction">Answer the following questions.</div>${sectionB}`:''}<div class="end">--- End of Question Paper ---</div><div class="footer"><span>(c) Swarup Sir's Knowledge Hub</span><span></span></div></div>`;
+  const body=`<div class="paper"><div class="header"><div class="brand">SWARUP SIR'S KNOWLEDGE HUB</div>${p.title?`<div style="font-size:18px;font-weight:700;margin:-4px 0 10px">${qbEsc(p.title)}</div>`:''}<div class="meta-row"><div><b>Subject:</b> ${qbEsc(p.subject||'')}</div><div><b>Class:</b> ${qbEsc(p.className||'')}</div><div><b>Medium:</b> ${qbEsc(qbPaperMedium(p.lang))}</div></div><div class="meta-row bottom"><div>${p.modelSet&&!p.duration?'':`<b>Time:</b> ${qbEsc(p.duration||'')}`}</div><div style="text-align:right"><b>Full Marks:</b> ${Number(p.total||0)}</div></div></div>${mcqs.length?`<div class="section">SECTION A</div><div class="section-line"><span>Choose the correct answer.</span><span class="total">${mcqMarkLine}</span></div>${sectionA}`:''}${objSections}${descriptive.length?`<div class="section">${(mcqs.length||objSections)?'SECTION '+descLetter:'QUESTIONS'}</div><div class="instruction">Answer the following questions.</div>${sectionB}`:''}<div class="end">--- End of Question Paper ---</div>${p.modelSet?'':`<div class="footer"><span>(c) Swarup Sir's Knowledge Hub</span><span></span></div>`}</div>`;
   await qbOpenPrintWindow('Question Paper',body);
 }
 function gpMcqKeyExcel(p){
@@ -2803,7 +2809,7 @@ function gpRvRecalc(){
 }
 async function gpPersistPaper(){
   const p=window._generatedBankPaper;if(!p||!teacher?.id)return false;
-  const cfg={selected:p.selected,blocks:p.blocks,opts:p.opts,lang:p.lang,total:p.total,report:p.report,chapterRules:p.chapterRules,chapterMarks:p.chapterMarks,fixedIds:p.fixedIds,title:p.title,className:p.className,subject:p.subject,duration:p.duration||'',sets:p.sets||null,setsLocked:!!p.setsLocked,classTest:p.classTest||null};
+  const cfg={selected:p.selected,blocks:p.blocks,opts:p.opts,lang:p.lang,total:p.total,report:p.report,chapterRules:p.chapterRules,chapterMarks:p.chapterMarks,fixedIds:p.fixedIds,title:p.title,className:p.className,subject:p.subject,duration:p.duration||'',sets:p.sets||null,setsLocked:!!p.setsLocked,classTest:p.classTest||null,modelSet:p.modelSet||null};
   const upd={total_questions:p.selected.length,total_marks:Number(p.total||0),question_ids:p.selected.map(q=>q.id),paper_config:cfg};
   try{
     if(p.historyId){const {error}=await sb.from('school_generated_question_papers').update(upd).eq('id',p.historyId).eq('teacher_id',teacher.id);if(error)throw error;return true}
@@ -2985,7 +2991,8 @@ function gpRvPickList(){
 }
 async function gpRvUse(newId){
   const p=window._generatedBankPaper,st=window._gpRv;if(!p||!st)return;
-  const nq=qbQuestions.find(x=>x.id===newId);if(!nq)return;
+  let nq=qbQuestions.find(x=>x.id===newId);if(!nq)return;
+  const _old=st.mode==='replace'?p.selected.find(x=>x.id===st.id):null;if(_old&&_old._ms!=null)nq={...nq,_ms:_old._ms}; // keeps its place in a Model Set
   try{
     const [b,o]=await Promise.all([sb.from('school_question_bank_blocks').select('*').eq('question_id',newId).order('block_order'),sb.from('school_question_bank_options').select('*').eq('question_id',newId).order('display_order')]);
     if(b.error)throw b.error;if(o.error)throw o.error;
@@ -3159,6 +3166,7 @@ async function discussionPdfBuilder(){
    <div><label>Phone number(s) for footer</label><input id="ddPhone" placeholder="Blank = 98643-90279"></div>
    <div><label>PYQ only</label><select id="ddPyq" onchange="ddRender()"><option value="">No filter</option><option value="1">Only questions with a PYQ year</option></select></div>
    <div><label>OLD questions</label><select id="ddOld" onchange="ddRender()"><option value="">Leave out</option><option value="1">Include (removed from the new book)</option></select></div>
+   <div><label>Model Set questions</label><select id="ddModel" onchange="ddRender()"><option value="">Leave out</option><option value="1">Only Model Set questions</option></select></div>
   </div></div>
   <div class="card"><h3>Chapters</h3><div class="actions" style="margin-bottom:6px"><button class="secondary" onclick="ddAll(true)">Select all</button><button class="secondary" onclick="ddAll(false)">Clear</button></div><div id="ddChapters"></div></div>
   <div class="card"><h3>Questions <span id="ddQCount" class="small muted"></span></h3><div class="actions" style="margin-bottom:6px;align-items:center"><input id="ddFind" placeholder="Search questions…" oninput="ddRenderQ()" style="max-width:260px;margin:0"><button class="secondary" onclick="ddQAll(true)">Tick all shown</button><button class="secondary" onclick="ddQAll(false)">Untick all shown</button></div><div id="ddQList" style="max-height:340px;overflow:auto;border:1px solid #e2e8f0;border-radius:8px;padding:4px 8px"></div></div>
@@ -3172,7 +3180,7 @@ function ddAll(on){ddSel=new Set();if(on)qbChapters.forEach(c=>ddSel.add(c.id));
 function ddPool0(){
   const sid=ddSubjectId(),type=document.getElementById('ddType')?.value||'',pyq=document.getElementById('ddPyq')?.value||'';
   return qbQuestions.filter(q=>ddSel.has(q.chapter_id)&&(!sid||!q.subject_id||String(q.subject_id)===String(sid))
-    &&(!type||qbTypeKey(q.question_type).toUpperCase()===type)&&(!pyq||String(q.pyq_year||'').trim())&&(!!document.getElementById('ddOld')?.value||!qbIsOld(q)));
+    &&(!type||qbTypeKey(q.question_type).toUpperCase()===type)&&(!pyq||String(q.pyq_year||'').trim())&&(!!document.getElementById('ddOld')?.value||!qbIsOld(q))&&qbIsModelSet(q)===!!document.getElementById('ddModel')?.value);
 }
 const DD_OBJ=['MCQ','FIB','TF','OneWord'],DD_CHOICE=['MCQ','FIB','OneWord'];
 function ddIsObj(q){return DD_OBJ.includes(qbTypeKey(q.question_type))}
@@ -3182,7 +3190,7 @@ function ddRender(){
   const box=document.getElementById('ddChapters');if(!box)return;
   const roots=ddRoots(),children=new Map();
   qbChapters.filter(c=>c.parent_chapter_id).forEach(c=>{if(!children.has(c.parent_chapter_id))children.set(c.parent_chapter_id,[]);children.get(c.parent_chapter_id).push(c)});
-  const _inclOld=!!document.getElementById('ddOld')?.value;const cnt=id=>qbQuestions.filter(q=>q.chapter_id===id&&(_inclOld||!qbIsOld(q))).length;
+  const _inclOld=!!document.getElementById('ddOld')?.value;const cnt=id=>qbQuestions.filter(q=>q.chapter_id===id&&(_inclOld||!qbIsOld(q))&&qbIsModelSet(q)===!!document.getElementById('ddModel')?.value).length;
   const add=(c,d)=>{const kids=(children.get(c.id)||[]).sort((a,b)=>qbChapterCode(a).localeCompare(qbChapterCode(b),undefined,{numeric:true}));
     return `<label style="display:flex;gap:8px;align-items:flex-start;margin:5px 0 5px ${d*22}px;padding:7px 9px;border:1px solid #e2e8f0;border-radius:8px;background:${d?'#fafcff':'#fff'}"><input type="checkbox" style="width:auto;margin-top:3px" ${ddSel.has(c.id)?'checked':''} onchange="ddToggle('${c.id}',this.checked)"><span><b>${qbEsc(qbChapterCode(c))}. ${qbEsc(c.chapter_name)}</b> <span class="small muted">(${cnt(c.id)} questions${d?'':', main chapter selects its subchapters'})</span></span></label>${kids.map(x=>add(x,d+1)).join('')}`};
   box.innerHTML=roots.length?roots.map(c=>add(c,0)).join(''):'<div class="muted">No chapters found.</div>';
@@ -3246,4 +3254,4 @@ async function ddCreate0(){
 }
 
 </script><script src="end-session.js?v=2"></script><script src="school-enrolment.js?v=3"></script>
-<script src="school-performance.js?v=6"></script><script src="school-blueprint.js?v=4"></script><script src="class-test.js?v=6"></script><script src="textbook-solutions.js?v=1"></script><script src="dashboard-speed.js?v=9"></script></body></html>
+<script src="school-performance.js?v=7"></script><script src="school-blueprint.js?v=5"></script><script src="class-test.js?v=7"></script><script src="model-sets.js?v=1"></script><script src="textbook-solutions.js?v=1"></script><script src="dashboard-speed.js?v=10"></script></body></html>

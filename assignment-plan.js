@@ -22,7 +22,7 @@ const BASIS={
   marks:{name:'Marks',cols:null,label:k=>k+(k==='1'?' mark':' marks'),of:q=>String(q.marks??'')}
 };
 const ANY='*';
-const fresh=()=>({basis:'level',medium:'',lang:'SW',source:'',diff:{Easy:true,Medium:true,Hard:true},onlyMcq:false,sub:false,avoid:true,order:'chapter',plan:{},list:[],loaded:false,subject:''});
+const fresh=()=>({basis:'level',medium:'',lang:'SW',source:'',diff:{Easy:true,Medium:true,Hard:true},onlyMcq:false,sub:false,avoid:true,order:'chapter',plan:{},list:[],ms:0,loaded:false,subject:''});
 let P=fresh();
 let Q=[],CH=[];                                   // question bank and chapters
 const QM=new Map(),CM=new Map(),DET=new Map();    // by id; DET = options and pictures of a question
@@ -75,7 +75,7 @@ async function loadPlan(){
       if(a.error||b.error)throw a.error||b.error;
       Q=a.data||[];CH=b.data||[];QM.clear();CM.clear();DET.clear();Q.forEach(q=>QM.set(q.id,q));CH.forEach(c=>CM.set(c.id,c));P.loaded=true;givenKey=null;
     }
-    if(P.subject!==sid){P.subject=sid;P.plan={};P.list=[];P.medium='';setSelected()}
+    if(P.subject!==sid){P.subject=sid;P.plan={};P.list=[];P.ms=0;P.medium='';setSelected()}
     setGlobals(sub);
     if(!P.medium){const n={};Q.filter(q=>assignmentSchoolQbSubjectMatches(q)).forEach(q=>{const m=mediumOf(q);n[m]=(n[m]||0)+1});P.medium=Object.entries(n).sort((x,y)=>y[1]-x[1])[0]?.[0]||'ENGLISH';langFor();setGlobals(sub)}
     draw();
@@ -118,7 +118,7 @@ function draw(){
   const live=new Set(T.R.flatMap(r=>T.C.map(k=>cellKey(r.id,k))));Object.keys(P.plan).forEach(k=>{if(!live.has(k))delete P.plan[k]});
   const sel=(id,v,opts)=>`<select id="${id}" onchange="apSet('${id}',this.value)">${opts.map(([a,b])=>`<option value="${a}" ${a===v?'selected':''}>${b}</option>`).join('')}</select>`,tick=(id,on,t)=>`<label style="display:flex;gap:7px;align-items:center;font-weight:400;margin:0"><input id="${id}" type="checkbox" style="width:auto;margin:0" ${on?'checked':''} onchange="apSet('${id}',this.checked)">${t}</label>`;
   const saved=plans();
-  box.innerHTML=`<div class="card" style="border:2px solid #0f766e;background:#f0fdfa;margin:0"><h3 style="margin:0">📋 Step 1: Plan</h3><p class="small muted" style="margin:4px 0 10px">Write how many questions you want in each box. The small number shows how many questions are available.</p>
+  box.innerHTML=`${modelCard()}<div class="card" style="border:2px solid #0f766e;background:#f0fdfa;margin:0"><h3 style="margin:0">📋 Step 1: Plan</h3><p class="small muted" style="margin:4px 0 10px">Write how many questions you want in each box. The small number shows how many questions are available.</p>
   <div class="grid"><div><label>Columns show</label>${sel('apBasis',P.basis,Object.entries(BASIS).map(([k,b])=>[k,b.name]))}</div><div><label>Medium</label>${sel('apMedium',P.medium,[['BOTH','English + Assamese'],['ENGLISH','English'],['ASSAMESE','Assamese']])}</div>
   <div><label>Language for students</label>${sel('apLang',P.lang,P.medium==='BOTH'?[['SW','Both, student can switch'],['EN','English'],['AS','Assamese'],['BOTH','Both together']]:P.medium==='ENGLISH'?[['EN','English']]:[['AS','Assamese']])}</div>
   <div><label>Question source</label>${sel('apSource',P.source,[['','All questions (without OLD)'],['PYQ','PYQ only'],['SIMILAR','Similar PYQ only'],['PYQ_SIMILAR','PYQ and Similar PYQ'],['ALL_OLD','All questions with OLD'],['OLD','OLD questions only']])}</div></div>
@@ -160,7 +160,7 @@ root.apDivide=function(){ // one question at a time: every chapter in turn, and 
 };
 const cmp=(a,b)=>{for(let i=0;i<a.length;i++)if(a[i]!==b[i])return a[i]-b[i];return 0};
 root.apSet=function(id,v){
-  if(id==='apBasis'){P.basis=v;P.plan={}}else if(id==='apMedium'){P.medium=v;langFor();P.list=[]}else if(id==='apLang')P.lang=v;else if(id==='apSource')P.source=v;else if(id==='apOnlyMcq')P.onlyMcq=v;
+  if(id==='apBasis'){P.basis=v;P.plan={}}else if(id==='apMedium'){P.medium=v;langFor();P.list=[];P.ms=0}else if(id==='apLang')P.lang=v;else if(id==='apSource')P.source=v;else if(id==='apOnlyMcq')P.onlyMcq=v;
   else if(id==='apSub'){P.sub=v;P.plan={}}else if(id==='apAvoid')P.avoid=v;else if(id==='apOrder'){P.order=v;if(P.list.length){sortList();setSelected();drawList()}return}else if(id.startsWith('apDiff_'))P.diff[id.slice(7)]=v;
   setGlobals((schoolSubjects||[]).find(x=>String(x.id)===String(P.subject)));setSelected();draw();
 };
@@ -171,6 +171,34 @@ const storePlans=l=>{try{localStorage.setItem(PK(),JSON.stringify(l));return tru
 root.apSavePlan=function(){if(!planTotal())return say('Write the numbers first.');const name=(prompt('Name of this plan','Plan '+(plans().length+1))||'').trim();if(!name)return;const l=plans().filter(x=>x.name!==name);l.push({name,basis:P.basis,sub:P.sub,plan:{...P.plan}});if(storePlans(l)){draw();say('Plan saved in this browser.')}};
 root.apLoadPlan=function(){const x=plans()[$('apSaved')?.value];if(!x||$('apSaved').value==='')return say('Choose a saved plan.');P.basis=x.basis;P.sub=!!x.sub;P.plan={...x.plan};draw()};
 root.apDeletePlan=function(){const i=$('apSaved')?.value;if(i===''||i==null)return say('Choose a saved plan.');const l=plans();if(!confirm(`Delete the plan “${l[i].name}”?`))return;l.splice(i,1);if(storePlans(l))draw()};
+
+/* ---------- V83: Model Set — all questions of one set in their fixed order ----------
+   A question belongs to a set when its Textbook_Reference starts with "Model MCQ Set 3 - Q17". */
+const msRef=q=>{const m=/^\s*Model\s+MCQ\s+Set\s*(\d+)\s*[-–—:]\s*Q\s*(\d+)/i.exec(String(q.textbook_reference||''));return m?{set:+m[1],no:+m[2]}:null};
+function modelSets(){ // Map: set number -> Map(question number -> newest copy)
+  const S=new Map();Q.filter(q=>String(q.subject_id||'')===String(P.subject)).forEach(q=>{const r=msRef(q);if(!r)return;if(!S.has(r.set))S.set(r.set,new Map());const m=S.get(r.set),o=m.get(r.no);if(!o||String(q.created_at||'')>String(o.created_at||''))m.set(r.no,q)});
+  return new Map([...S].sort((a,b)=>a[0]-b[0]));
+}
+function modelCard(){
+  const S=modelSets();if(!S.size)return '';
+  return `<div class="card" style="border:2px solid #7c3aed;background:#faf5ff;margin:0 0 12px"><h3 style="margin:0">🎯 Model Set</h3><p class="small muted" style="margin:4px 0 8px">Give a complete model set. No plan is needed. These questions are not used in any other assignment.</p><div class="actions" style="align-items:center;margin:0"><select id="apModel" style="width:auto;margin:0">${[...S].map(([n,m])=>`<option value="${n}" ${n===P.ms?'selected':''}>Set ${n} (${m.size} questions)</option>`).join('')}</select><button type="button" id="apModelGo" onclick="apUseModel()">Use this set</button><span id="apModelMsg" class="small"></span></div></div>`;
+}
+root.apUseModel=async function(){
+  const n=Number($('apModel')?.value),m=modelSets().get(n);if(!m)return say('Choose a model set.');
+  const b=$('apModelGo');b.disabled=true;$('apModelMsg').textContent='Loading…';
+  try{
+    const qs=[...m].sort((a,b)=>a[0]-b[0]).map(x=>x[1]),size=Math.max(...[...modelSets().values()].map(x=>Math.max(...x.keys()))),miss=[];for(let i=1;i<=size;i++)if(!m.has(i))miss.push(i);
+    await details(qs.map(q=>q.id));
+    const bad=qs.filter(q=>DET.get(q.id).bad).map(q=>msRef(q).no);
+    if((miss.length||bad.length)&&!confirm(`Set ${n} is not complete.${miss.length?`\nNot in the Question Bank: Q${miss.join(', ')}.`:''}${bad.length?`\nNo options or answer: Q${bad.join(', ')}.`:''}\n\nUse the other questions?`))return;
+    const count={};qs.forEach(q=>{const k=mediumOf(q);count[k]=(count[k]||0)+1});const med=Object.entries(count).sort((x,y)=>y[1]-x[1])[0][0];
+    if(med!==P.medium){P.medium=med;langFor()}
+    P.plan={};P.ms=n;P.list=qs.filter(q=>!DET.get(q.id).bad).map(q=>({id:q.id,r:rowOf(q),k:ANY,keep:false}));
+    setGlobals((schoolSubjects||[]).find(x=>String(x.id)===String(P.subject)));setSelected();draw();
+    const t=$('at');if(t&&(!t.value.trim()||/^Model MCQ Assignment \d+$/.test(t.value.trim())))t.value=`Model MCQ Assignment ${n}`;
+    $('apList').scrollIntoView({behavior:'smooth',block:'start'});
+  }catch(e){say('Could not load the model set: '+(e.message||e))}finally{if($('apModelGo'))$('apModelGo').disabled=false;if($('apModelMsg'))$('apModelMsg').textContent=''}
+};
 
 /* ---------- 4. selecting ---------- */
 async function loadGiven(){
@@ -216,7 +244,7 @@ root.apSelect=async function(){
       const r=choose(keep);list=r.list;short=r.short;await details(list.map(x=>x.id));if(!list.some(x=>DET.get(x.id).bad))break;
       keep.splice(0,keep.length,...list.filter(x=>x.keep&&!DET.get(x.id).bad));
     }
-    list=list.filter(x=>!DET.get(x.id).bad);P.list=list;P.short=short;sortList();setSelected();draw();
+    list=list.filter(x=>!DET.get(x.id).bad);P.list=list;P.ms=0;P.short=short;sortList();setSelected();draw();
     $('apList').scrollIntoView({behavior:'smooth',block:'start'});
   }catch(e){say('Could not select the questions: '+(e.message||e))}finally{if($('apGo'))$('apGo').disabled=false;msg('')}
 };
@@ -234,6 +262,7 @@ function choose(keep){
 }
 const chapterRow=id=>{const c=CM.get(id);return c?`${code(c)}. ${c.chapter_name}`:'No chapter'};
 function sortList(){
+  if(P.ms)return; // a Model Set keeps its own order
   const d={Easy:0,Medium:1,Hard:2},lv=BASIS.level.cols,ch=q=>{const c=CM.get(q.chapter_id);return c?pathOf(c):'~'};
   if(P.order==='mixed'){P.list=shuffle(P.list);return}
   P.list.sort((x,y)=>{const a=QM.get(x.id),b=QM.get(y.id),c=ch(a).localeCompare(ch(b),undefined,{numeric:true}),e=(d[a.difficulty]??1)-(d[b.difficulty]??1),l=lv.indexOf(a.cognitive_level)-lv.indexOf(b.cognitive_level);return P.order==='easy'?e||l||c:c||l||e});
@@ -260,8 +289,8 @@ function drawList(){
   /* the plan against the list as it is now */
   const diff=[];{const left=P.list.map(x=>QM.get(x.id));Object.entries(P.plan).sort((a,b)=>a[0].endsWith('|*')-b[0].endsWith('|*')).forEach(([key,w])=>{const i=key.lastIndexOf('|'),r=key.slice(0,i),k=key.slice(i+1);let got=0;for(let j=left.length-1;j>=0&&got<w;j--)if(inCell(left[j],r,k)){left.splice(j,1);got++}if(got<w)diff.push(`${chapterRow(r)}, ${colName(k)}: ${w-got} less`)});left.forEach(q=>diff.push(`extra: ${chapterName(q)}, ${C.label?C.label(C.of(q)):C.of(q)||'–'}`))}
   box.innerHTML=`<div class="card" style="border:2px solid #1d4ed8;background:#fff;margin:14px 0 0"><h3 style="margin:0">👁 Step 2: Check the questions</h3>
-  <p style="margin:6px 0"><b>${P.list.length}</b> selected · ${planTotal()} planned · ${names.filter(k=>n[k]).map(k=>`${E(colName(k))}: ${n[k]}`).join(' · ')}</p>
-  ${diff.length?`<div class="notice small"><b>Different from the plan:</b> ${E(diff.slice(0,8).join('; '))}${diff.length>8?` and ${diff.length-8} more`:''}. You can still assign it.</div>`:'<div class="success small">The list matches the plan.</div>'}
+  <p style="margin:6px 0"><b>${P.list.length}</b> selected ${P.ms?'':`· ${planTotal()} planned `}· ${names.filter(k=>n[k]).map(k=>`${E(colName(k))}: ${n[k]}`).join(' · ')}</p>
+  ${P.ms?`<div class="success small"><b>Model Set ${P.ms}</b>, in its own order.</div>`:diff.length?`<div class="notice small"><b>Different from the plan:</b> ${E(diff.slice(0,8).join('; '))}${diff.length>8?` and ${diff.length-8} more`:''}. You can still assign it.</div>`:'<div class="success small">The list matches the plan.</div>'}
   <div class="actions" style="margin:10px 0"><button type="button" class="secondary" onclick="apSelect()">🎲 Select again, except 📌 kept</button><button type="button" class="secondary" onclick="apPick(-1)">+ Add a question</button><button type="button" class="secondary" onclick="apKeepAll(${P.list.every(x=>x.keep)?'false':'true'})">${P.list.every(x=>x.keep)?'Remove 📌 from all':'📌 Keep all'}</button></div>
   ${P.list.map((x,i)=>{const q=QM.get(x.id);return `<div class="assignment" id="apQ${i}" style="margin:10px 0;${x.keep?'border-left:4px solid #1d4ed8;':''}"><div style="display:flex;gap:10px;align-items:flex-start"><b style="min-width:28px">${i+1}.</b><div style="flex:1;min-width:0"><div class="small" style="margin-bottom:5px">${tags(q)}</div>${body(q)}</div></div>
    <div class="actions" style="margin:8px 0 0 38px"><button type="button" onclick="apSwap(${i})" title="Another question of the same chapter and kind">🔄 Change</button><button type="button" class="secondary" onclick="apPick(${i})">🔍 Choose another</button><button type="button" class="secondary" aria-pressed="${!!x.keep}" onclick="apKeep(${i})">${x.keep?'📌 Kept':'📌 Keep'}</button><button type="button" class="secondary" ${i?'':'disabled'} onclick="apMove(${i},-1)" aria-label="Move up">▲</button><button type="button" class="secondary" ${i<P.list.length-1?'':'disabled'} onclick="apMove(${i},1)" aria-label="Move down">▼</button><button type="button" class="secondary" onclick="apRemove(${i})">✕ Remove</button></div></div>`}).join('')}
@@ -322,7 +351,7 @@ if(typeof save==='function'&&!save.__ap){
   const w=async function(){
     if(isPlan()){
       if(!P.list.length)return say('Press “🎲 Select the questions” first, and check the list.');
-      const n=planTotal();if(n!==P.list.length&&!confirm(`The plan has ${n} questions, but the list has ${P.list.length}. Assign ${P.list.length} questions?`))return;
+      const n=planTotal();if(!P.ms&&n!==P.list.length&&!confirm(`The plan has ${n} questions, but the list has ${P.list.length}. Assign ${P.list.length} questions?`))return;
       setGlobals((schoolSubjects||[]).find(x=>String(x.id)===String(P.subject)));setSelected();
     }
     return save.apply(this,arguments);

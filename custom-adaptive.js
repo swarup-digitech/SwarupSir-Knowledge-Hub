@@ -212,7 +212,7 @@ async function loadData(){
     chapters=await fetchAll((a,b)=>sb.from('school_question_bank_chapters').select('id,chapter_number,chapter_name,subject_id').eq('teacher_id',current.id).order('id').range(a,b));
     const chName=new Map(chapters.map(c=>[c.id,`Ch ${c.chapter_number} · ${c.chapter_name}`]));
     const qs=await fetchAll((a,b)=>sb.from('school_question_bank_questions').select('id,chapter_id,topic,subject_id,medium,variation_group,textbook_reference,question_text_en,question_text_as,question_type').eq('teacher_id',current.id).eq('course_type','SCHOOL').eq('question_type','MCQ').order('id').range(a,b));
-    catalog=qs.map(q=>({id:q.id,old:/^\s*OLD\b/i.test(String(q.textbook_reference||'')),area:chName.get(q.chapter_id)||q.topic||'Unspecified',topic:q.topic||'',variation_group:q.variation_group,subject_id:q.subject_id,medium:q.medium||'',text:q.question_text_en||q.question_text_as||'[Image question]'}));
+    catalog=qs.map(q=>({id:q.id,model:/^\s*Model\s+MCQ\s+Set\s*\d+/i.test(String(q.textbook_reference||'')),old:/^\s*OLD\b/i.test(String(q.textbook_reference||'')),area:chName.get(q.chapter_id)||q.topic||'Unspecified',topic:q.topic||'',variation_group:q.variation_group,subject_id:q.subject_id,medium:q.medium||'',text:q.question_text_en||q.question_text_as||'[Image question]'}));
   }else{
     const qs=await fetchAll((a,b)=>sb.from('mock_question_bank').select('id,question_text,option_a,option_b,option_c,option_d,correct_option,image_url,topic,language,passage_id,part_code,variation_group,question_order').eq('teacher_id',current.id).eq('active',true).order('id').range(a,b));
     catalog=qs.filter(q=>!String(q.passage_id||'').trim()&&!/PASSAGE/i.test(String(q.part_code||'')))
@@ -357,7 +357,7 @@ function caProfile(id){
 function currentPool(){
   if(S.school){
     const sub=q$('caSubject')?.value||'',med=q$('caMedium')?.value||'';
-    const withOld=!!q$('caOld')?.checked;return S.catalog.filter(q=>(withOld||!q.old)&&(!sub||String(q.subject_id)===String(sub))&&(!med||q.medium===med));
+    const withOld=!!q$('caOld')?.checked;return S.catalog.filter(q=>!q.model&&(withOld||!q.old)&&(!sub||String(q.subject_id)===String(sub))&&(!med||q.medium===med));
   }
   const part=q$('caPart')?.value||'',lang=String(q$('caLangFilter')?.value||'').toUpperCase();
   return S.catalog.filter(q=>(!part||q.area===part)&&(!lang||String(q.language||'').toUpperCase()===lang));

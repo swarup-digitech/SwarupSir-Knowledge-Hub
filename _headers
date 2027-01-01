@@ -26,6 +26,8 @@
   Cache-Control: public, max-age=600, stale-while-revalidate=86400
 /school-previous-knowledge.js
   Cache-Control: public, max-age=600, stale-while-revalidate=86400
+/model-sets.js
+  Cache-Control: public, max-age=600, stale-while-revalidate=86400
 /class-test.js
   Cache-Control: public, max-age=600, stale-while-revalidate=86400
 /dashboard-speed.js

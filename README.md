@@ -199,3 +199,11 @@ Run `V62_OBJECTIVE_QUESTION_TYPES.sql` once in Supabase. School Question Bank no
 - Warning if numbers are changed in English only.
 - Saving sends only the changed fields. True / False, typed-answer and text-with-picture questions are no longer damaged by "Save All Changes".
 - View Assignment shows both languages.
+
+## V83 - Model Sets
+- A question belongs to a model set when its Textbook_Reference starts with `Model MCQ Set 3 - Q17` (any subject, any number of sets). No SQL needed.
+- Generate Question Paper has a third tab, **Model Sets**: one click makes the paper of a set in its fixed question order and saves it to Previous Papers (`paper_config.modelSet`). "Make all" makes every paper that is not made yet.
+- Questions with the same passage (case study) are printed under it; the passage and its picture are printed once. Sets B-D shuffle the other questions and keep the case study together at the end.
+- New Assignment -> Planned Assignment -> **Model Set** gives a complete set online. Every question shows its own passage there, because students see one question at a time.
+- Model Set questions are left out of Generate Paper, Class Test, Paper by Blueprint, Error Bank replacements, normal / adaptive / custom adaptive assignments. In printed papers, "Model Set questions only" in Question Source shows them.
+- Files: model-sets.js (v=1, new), teacher-dashboard.html, class-test.js v7, school-performance.js v7, school-blueprint.js v5, dashboard-speed.js v10, main.html, teacher-app.js v101, assignment-plan.js v3, custom-adaptive.js v10, _headers.

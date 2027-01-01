@@ -4425,7 +4425,9 @@ function asqbIsPyq(q){return !!String(q?.pyq_year||'').trim()}
 function asqbIsSimilar(q){return !asqbIsPyq(q)&&/^\s*similar[\s_-]*pyq/i.test(String(q?.textbook_reference||'').replace(/^\s*OLD\b[^|]*(\|\s*|$)/i,''))}
 // OLD question = topic removed from the new edition; Textbook_Reference starts with "OLD". Left out unless chosen in Question Source.
 function asqbIsOld(q){return /^\s*OLD\b/i.test(String(q?.textbook_reference||''))}
-function asqbSourceOk(q){const m=window.assignmentSchoolQbSource;if(m==='OLD')return asqbIsOld(q);if(m==='ALL_OLD')return true;if(asqbIsOld(q))return false;return !m||(m==='PYQ'&&asqbIsPyq(q))||(m==='SIMILAR'&&asqbIsSimilar(q))||(m==='PYQ_SIMILAR'&&(asqbIsPyq(q)||asqbIsSimilar(q)))}
+// Model Set question ("Model MCQ Set 3 - Q17"): given only through Planned Assignment -> Model Set, never picked at random.
+function asqbIsModelSet(q){return /^\s*Model\s+MCQ\s+Set\s*\d+/i.test(String(q?.textbook_reference||''))}
+function asqbSourceOk(q){const m=window.assignmentSchoolQbSource;if(asqbIsModelSet(q))return false;if(m==='OLD')return asqbIsOld(q);if(m==='ALL_OLD')return true;if(asqbIsOld(q))return false;return !m||(m==='PYQ'&&asqbIsPyq(q))||(m==='SIMILAR'&&asqbIsSimilar(q))||(m==='PYQ_SIMILAR'&&(asqbIsPyq(q)||asqbIsSimilar(q)))}
 function asqbChapterById(id){return (assignmentSchoolQbChapters||[]).find(c=>c.id===id)||null}
 function asqbRoots(){
  const chs=assignmentSchoolQbChapters||[],sel=assignmentSchoolQbLessons;

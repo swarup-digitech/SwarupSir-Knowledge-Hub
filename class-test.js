@@ -20,7 +20,7 @@ const HT='school_generated_question_papers';
 
 /* ---------- tab bar shared with the Full Paper screen ---------- */
 window.gpTabsHtml=function(active){
-  return `<div class="tabs"><button class="${active==='full'?'active':'secondary'}" onclick="generateBankPaper()">📄 Full Paper</button><button class="${active==='class'?'active':'secondary'}" onclick="classTestHome()">📝 Class Test</button></div>`;
+  return `<div class="tabs"><button class="${active==='full'?'active':'secondary'}" onclick="generateBankPaper()">📄 Full Paper</button><button class="${active==='class'?'active':'secondary'}" onclick="classTestHome()">📝 Class Test</button>${window.modelSetsHome?`<button class="${active==='model'?'active':'secondary'}" onclick="modelSetsHome()">🎯 Model Sets</button>`:''}</div>`;
 };
 
 /* ---------- styles (screen measuring + print) ---------- */

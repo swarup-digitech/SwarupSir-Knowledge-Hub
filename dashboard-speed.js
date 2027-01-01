@@ -77,7 +77,7 @@ if(typeof _fetch==='function')window.fetch=function(){
 
 /* screen openers: bar at once, repeat clicks ignored, wait for dashboard data, warm the library the screen needs */
 const SCREENS=[
- ['questionBankHome','Opening Question Bank…',['xlsx']],['generateBankPaper','Opening Generate Paper…',['xlsx']],['classTestHome','Opening Class Test…',[]],
+ ['questionBankHome','Opening Question Bank…',['xlsx']],['generateBankPaper','Opening Generate Paper…',['xlsx']],['classTestHome','Opening Class Test…',[]],['modelSetsHome','Opening Model Sets…',[]],
  ['qbChapterManager','Opening Chapters…',['xlsx']],['qbBulkUpload','Opening Bulk Upload…',['xlsx']],['bulkQuestionUpload','Opening Bulk Questions Upload…',['xlsx']],
  ['qbEditor','Opening question editor…',['mathlive']],
  ['newAssessment','Opening New Assessment…',['xlsx']],['manageSchoolAssessments','Opening Assessments…',[]],['manageSchoolSubjects','Opening Subjects…',[]],

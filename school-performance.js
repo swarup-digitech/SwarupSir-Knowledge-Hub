@@ -42,12 +42,14 @@ window.qbOpenPrintWindow=function(t,b,c){
 };
 function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
 function makeSets(selected){
-  const base=_sort(selected).filter(isMcq).map(q=>q.id),sets={A:base},seen=[base.join()];
-  for(const c of ['B','C','D']){let o,t=0;do{o=shuffle(base.slice());t++}while(base.length>1&&seen.includes(o.join())&&t<30);sets[c]=o;seen.push(o.join())}
+  const mcqs=_sort(selected).filter(isMcq),base=mcqs.map(q=>q.id),sets={A:base},seen=[base.join()];
+  /* V83: Model Sets keep the case-study questions together (model-sets.js) */
+  for(const c of ['B','C','D']){let o,t=0;do{o=window.msShuffle&&window.msShuffle(mcqs,shuffle)||shuffle(base.slice());t++}while(base.length>1&&seen.includes(o.join())&&t<30);sets[c]=o;seen.push(o.join())}
   return sets;
 }
 /* V64: keep the saved set orders in step with the paper. A = current paper order; B–D keep their order,
    a replaced question takes the old one's place, removed ones are dropped, new ones go to the end. */
+window.spMakeSets=makeSets;
 window.spSwapInSets=function(oldId,newId){const p=window._generatedBankPaper;if(!p||!p.sets)return;
   for(const c of ['B','C','D']){const a=p.sets[c];if(!Array.isArray(a))continue;const i=a.indexOf(oldId);if(i>=0)a[i]=newId}};
 function syncSets(p){if(!p||!p.sets||!p.sets.A)return false;const base=_sort(p.selected||[]).filter(isMcq).map(q=>q.id),have=new Set(base);let ch=false;
@@ -345,7 +347,7 @@ window.spEbPaper=async function(){
     const sim=!!$('ebSim')?.checked,lang=$('ebLang')?.value||'EN',title=$('ebTitle')?.value.trim()||'Error Bank Practice Paper';
     const byId=new Map(qbQuestions.map(q=>[q.id,q])),chosen=[],used=new Set();let swapped=0;
     ids.forEach(id=>{let q=byId.get(id);if(!q)return;
-      if(sim&&q.variation_group){const c=qbQuestions.filter(x=>x.id!==q.id&&!qbIsOld(x)&&x.variation_group===q.variation_group&&x.question_type===q.question_type&&Number(x.marks)===Number(q.marks)&&!ids.includes(x.id)&&!used.has(x.id));if(c.length){q=c[Math.floor(Math.random()*c.length)];swapped++}}
+      if(sim&&q.variation_group){const c=qbQuestions.filter(x=>x.id!==q.id&&!qbIsOld(x)&&!qbIsModelSet(x)&&x.variation_group===q.variation_group&&x.question_type===q.question_type&&Number(x.marks)===Number(q.marks)&&!ids.includes(x.id)&&!used.has(x.id));if(c.length){q=c[Math.floor(Math.random()*c.length)];swapped++}}
       if(!used.has(q.id)){used.add(q.id);chosen.push(q)}});
     const ok=new Set(chosen.map(q=>q.id)),sub=schoolSubjectName(chosen[0]?.subject_id)||'Mathematics';
     const paper={selected:chosen,blocks:(qbBlocks||[]).filter(b=>ok.has(b.question_id)),opts:(qbOptions||[]).filter(o=>ok.has(o.question_id)),lang,total:chosen.reduce((a,q)=>a+Number(q.marks||0),0),report:[],chapterRules:[],chapterMarks:{},fixedIds:[],title,className:'',subject:sub,duration:''};

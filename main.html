@@ -356,7 +356,7 @@ function loadTeacherApp(){
   if(!__teacherAppPromise){
     __teacherAppPromise=new Promise((resolve,reject)=>{
       const s=document.createElement("script");
-      s.src="teacher-app.js?v=100";
+      s.src="teacher-app.js?v=101";
       s.onload=()=>{
         // AISSEE: own subjects, question bank, tests and results (optional)
         const ai=document.createElement("script");ai.src="aissee.js?v=13";
@@ -364,7 +364,7 @@ function loadTeacherApp(){
         document.head.appendChild(ai);
         // V15: Custom Adaptive Assignment module (optional — teacher tools still work without it)
         const c=document.createElement("script");
-        c.src="custom-adaptive.js?v=9";
+        c.src="custom-adaptive.js?v=10";
         c.onload=c.onerror=()=>{
           // V16: Custom Adaptive Question Paper module (needs custom-adaptive.js; optional)
           const p=document.createElement("script");
@@ -405,7 +405,7 @@ function loadTeacherApp(){
                         const sc=document.createElement("script");
                         sc.src="assignment-schedule.js?v=5";
                         sc.onload=sc.onerror=()=>{
-                          {const ap=document.createElement("script");ap.src="assignment-plan.js?v=2";document.head.appendChild(ap)} // V81: planned assignment (chapter x cognitive level)
+                          {const ap=document.createElement("script");ap.src="assignment-plan.js?v=3";document.head.appendChild(ap)} // V81: planned assignment (chapter x cognitive level)
                           // V32: answer key change → earlier results re-marked (optional)
                           const rk=document.createElement("script");
                           rk.src="answer-key-remark.js?v=2";
